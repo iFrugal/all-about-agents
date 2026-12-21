@@ -61,9 +61,14 @@ public class ApiController {
     private final Map<String, Map<String, Object>> jobs = new ConcurrentHashMap<>();
     private final ReviewService reviews;
     private final Promoter promoter;
+    private final dev.agentrel.app.platform.Metering metering;
+    private final dev.agentrel.app.platform.Retention retention;
 
     public ApiController(EvalService eval, ResultStore store, TraceStore traces, CanaryService canaries, Workspace workspace,
-                         ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter) {
+                         ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter,
+                         dev.agentrel.app.platform.Metering metering, dev.agentrel.app.platform.Retention retention) {
+        this.metering = metering;
+        this.retention = retention;
         this.reviews = reviews;
         this.promoter = promoter;
         this.eval = eval;
@@ -363,6 +368,37 @@ public class ApiController {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("error", SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
+    }
+
+    @ExceptionHandler(dev.agentrel.app.platform.Metering.QuotaExceeded.class)
+    public ResponseEntity<Map<String, String>> quota(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", e.getMessage()));
+    }
+
+    // ---- usage and retention ------------------------------------------------------------------------
+
+    @GetMapping("/usage")
+    public Map<String, Object> usage(HttpServletRequest req, @RequestParam(defaultValue = "30") int days) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return Map.of("days", metering.recent(p.tenant(), Math.min(days, 366)), "limits", metering.limits());
+    }
+
+    @GetMapping("/retention")
+    public Map<String, Object> retentionPlan(HttpServletRequest req) {
+        Principal p = Principal.of(req).require(Role.ADMIN);
+        return Map.of("settings", retention.settings(), "wouldDelete", retention.plan(p.tenant(), java.time.Instant.now()));
+    }
+
+    @PostMapping("/retention/purge")
+    public dev.agentrel.app.platform.Retention.Plan purge(HttpServletRequest req) {
+        Principal p = Principal.of(req).require(Role.ADMIN);
+        return retention.purge(p.tenant(), p.actor(), java.time.Instant.now());
+    }
+
+    @GetMapping("/me")
+    public Map<String, Object> me(HttpServletRequest req) {
+        Principal p = Principal.of(req);
+        return Map.of("tenant", p.tenant(), "role", p.role(), "name", p.name());
     }
 
     @ExceptionHandler(java.io.IOException.class)

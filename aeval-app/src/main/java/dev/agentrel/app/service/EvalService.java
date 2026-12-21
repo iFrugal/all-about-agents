@@ -46,7 +46,11 @@ public class EvalService {
     private final TraceStore traces;
     private final ReviewService reviews;
 
-    public EvalService(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache, TraceStore traces, ReviewService reviews) {
+    private final dev.agentrel.app.platform.Metering metering;
+
+    public EvalService(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache, TraceStore traces, ReviewService reviews,
+                       dev.agentrel.app.platform.Metering metering) {
+        this.metering = metering;
         this.store = store;
         this.judge = judge;
         this.cache = cache;
@@ -64,11 +68,13 @@ public class EvalService {
 
     public ExperimentResult run(String tenant, Prepared p, Runner.Listener listener) {
         var cfg = p.loaded().config();
+        metering.check(tenant, p.dataset().cases().size() * cfg.trialsOrDefault());
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
         ExperimentResult r = runner.run(cfg, p.loaded().configHash(), p.dataset(), targets(tenant).create(cfg.target()), listener,
                 advisoryJudges(tenant, p));
         store.save(tenant, r);
+        metering.record(tenant, r);
         return r;
     }
 

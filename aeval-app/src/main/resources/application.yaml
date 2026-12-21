@@ -31,6 +31,23 @@ aeval:
     # Bearer token for the API. If unset, a random token is generated at startup and printed once.
     token: ${AEVAL_API_TOKEN:}
     max-body-bytes: 5242880
+  sso:
+    # Single sign-on through an authenticating proxy. Off unless a secret (24+ chars) is set.
+    proxy-secret: ${AEVAL_SSO_PROXY_SECRET:}
+    group-roles: ${AEVAL_SSO_GROUP_ROLES:}
+  calibration:
+    # LLM judges below this agreement with human labels (or never measured) report but do not gate.
+    kappa-threshold: 0.7
+    min-items: 30
+    required: ${AEVAL_REQUIRE_JUDGE_CALIBRATION:true}
+  privacy:
+    redact-pii: ${AEVAL_REDACT_PII:true}
+  retention:
+    trace-days: ${AEVAL_TRACE_RETENTION_DAYS:30}
+    experiment-days: ${AEVAL_EXPERIMENT_RETENTION_DAYS:0}
+  limits:
+    case-runs-per-day: ${AEVAL_MAX_CASE_RUNS_PER_DAY:0}
+    cost-usd-per-day: ${AEVAL_MAX_COST_PER_DAY:0}
   alerts:
     # Webhook hosts that drift alerts may be sent to (egress allowlist).
     allowed-hosts: ${AEVAL_ALERT_HOSTS:}

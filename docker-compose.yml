@@ -1,0 +1,31 @@
+# Local self-hosted stack: aeval with Postgres. Put a TLS proxy (and your SSO proxy) in front before exposing it.
+# Secrets come from a .env file next to this one (never committed): AEVAL_API_TOKEN, POSTGRES_PASSWORD,
+# and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, AEVAL_SSO_PROXY_SECRET.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: aeval
+      POSTGRES_USER: aeval
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U aeval"], interval: 5s, retries: 10}
+  aeval:
+    build: .
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      AEVAL_DB_URL: jdbc:postgresql://db:5432/aeval
+      AEVAL_DB_USER: aeval
+      AEVAL_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      AEVAL_API_TOKEN: ${AEVAL_API_TOKEN:?set AEVAL_API_TOKEN in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-not-set}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-not-set}
+      AEVAL_SSO_PROXY_SECRET: ${AEVAL_SSO_PROXY_SECRET:-}
+    volumes: ["./workspace:/workspace:ro"]
+    ports: ["127.0.0.1:8787:8787"]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  pgdata:

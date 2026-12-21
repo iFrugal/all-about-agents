@@ -18,7 +18,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * Authenticates every API request with a bearer token (constant-time comparison), limits body size and sets
  * security headers. If no token is configured, a random one is generated at startup and printed once, so the
- * API is never open by accident. Phase 3 replaces this with per-tenant hashed API keys and roles.
+ * API is never open by accident. Per-tenant hashed API keys and single sign-on (IdentityProvider) also resolve
+ * a principal; every handler then checks the role.
  */
 @Component
 public class ApiTokenFilter extends OncePerRequestFilter {
@@ -26,9 +27,11 @@ public class ApiTokenFilter extends OncePerRequestFilter {
     private final byte[] tokenHash;
     private final long maxBody;
     private final dev.agentrel.app.tenancy.ApiKeyService keys;
+    private final java.util.List<dev.agentrel.app.tenancy.IdentityProvider> sso;
 
     public ApiTokenFilter(@Value("${aeval.api.token:}") String token, @Value("${aeval.api.max-body-bytes}") long maxBody,
-                          dev.agentrel.app.tenancy.ApiKeyService keys) {
+                          dev.agentrel.app.tenancy.ApiKeyService keys, java.util.List<dev.agentrel.app.tenancy.IdentityProvider> sso) {
+        this.sso = sso;
         String t = token;
         if (t == null || t.isBlank()) {
             byte[] b = new byte[24];
@@ -57,6 +60,14 @@ public class ApiTokenFilter extends OncePerRequestFilter {
             return;
         }
         String auth = req.getHeader("Authorization");
+        if (auth == null) {
+            var viaSso = sso.stream().map(p -> p.authenticate(req)).flatMap(java.util.Optional::stream).findFirst();
+            if (viaSso.isPresent()) {
+                req.setAttribute(dev.agentrel.app.tenancy.Principal.ATTRIBUTE, viaSso.get());
+                chain.doFilter(req, res);
+                return;
+            }
+        }
         if (auth == null || !auth.startsWith("Bearer ")) {
             res.setHeader("WWW-Authenticate", "Bearer");
             res.sendError(401);
