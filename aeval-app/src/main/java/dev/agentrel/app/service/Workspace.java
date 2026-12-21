@@ -31,6 +31,23 @@ public class Workspace {
         return p;
     }
 
+    /**
+     * A file the API may create or append to: inside the workspace after resolving its folder's real path,
+     * with the given extension, and not a symlink.
+     */
+    public Path resolveForWrite(String relative, String extension) throws IOException {
+        if (relative == null || relative.isBlank() || relative.indexOf('\0') >= 0 || !relative.endsWith(extension)) {
+            throw new IllegalArgumentException("a " + extension + " path inside the workspace is required");
+        }
+        Path p = root.resolve(relative).normalize();
+        Path parent = p.getParent();
+        if (!p.startsWith(root) || parent == null || !Files.isDirectory(parent) || !parent.toRealPath().startsWith(root)
+                || Files.isSymbolicLink(p) || (Files.exists(p) && !Files.isRegularFile(p))) {
+            throw new IllegalArgumentException("path is not a writable file inside the workspace");
+        }
+        return parent.toRealPath().resolve(p.getFileName());
+    }
+
     public Path root() {
         return root;
     }

@@ -32,6 +32,12 @@ public class CompareCommand implements Callable<Integer> {
         System.out.println(rep.headline());
         System.out.println("attribution: " + rep.attribution().summary());
         System.out.print(ConsoleReport.comparison(rep.comparison()));
+        var deps = dev.agentrel.core.drift.DependencyDrift.compare(b, c).stream().filter(d -> d.changedResults() > 0).toList();
+        if (!deps.isEmpty()) {
+            System.out.println("tool results that changed for identical calls (dependency drift):");
+            deps.forEach(d -> System.out.printf("  %-28s %d of %d calls changed, e.g. %s%n", d.tool(), d.changedResults(), d.comparedCalls(),
+                    d.examples().isEmpty() ? "" : d.examples().get(0)));
+        }
         return 0;
     }
 }

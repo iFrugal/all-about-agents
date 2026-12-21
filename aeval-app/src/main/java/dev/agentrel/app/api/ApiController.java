@@ -23,7 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import dev.agentrel.app.canary.CanaryService;
+import dev.agentrel.app.review.ReviewService;
 import dev.agentrel.app.service.EvalService;
+import dev.agentrel.app.service.Promoter;
 import dev.agentrel.app.service.Workspace;
 import dev.agentrel.app.store.ResultStore;
 import dev.agentrel.app.store.TraceStore;
@@ -57,9 +59,13 @@ public class ApiController {
     private final ApiKeyService keys;
     private final PlatformAudit audit;
     private final Map<String, Map<String, Object>> jobs = new ConcurrentHashMap<>();
+    private final ReviewService reviews;
+    private final Promoter promoter;
 
     public ApiController(EvalService eval, ResultStore store, TraceStore traces, CanaryService canaries, Workspace workspace,
-                         ApiKeyService keys, PlatformAudit audit) {
+                         ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter) {
+        this.reviews = reviews;
+        this.promoter = promoter;
         this.eval = eval;
         this.store = store;
         this.traces = traces;
@@ -121,6 +127,7 @@ public class ApiController {
         out.put("regressed", rep.comparison().regressions());
         out.put("improved", rep.comparison().improvements());
         out.put("scorerDeltas", rep.scorerDeltas());
+        out.put("dependencyDrift", dev.agentrel.core.drift.DependencyDrift.compare(find(p, baseline), find(p, current)));
         return out;
     }
 
@@ -189,14 +196,89 @@ public class ApiController {
 
     @PostMapping(value = {"/traces", "/otlp/v1/traces"}, consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> ingest(HttpServletRequest req, @RequestBody JsonNode otlp,
-                                      @RequestParam(defaultValue = "otel") String source) {
+                                      @RequestParam(defaultValue = "otel") String source,
+                                      @RequestParam(defaultValue = "1.0") double sampleRate) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         if (!source.matches("[a-z0-9_-]{1,32}")) {
             throw new IllegalArgumentException("source must be 1-32 lowercase letters, digits, '-' or '_'");
         }
         var mapped = new OtelTraceMapper().map(otlp);
-        List<String> ids = mapped.stream().map(m -> traces.save(p.tenant(), source, m.traceId(), m.trace(), m.raw())).toList();
-        return Map.of("stored", ids.size(), "ids", ids);
+        List<String> ids = mapped.stream().filter(m -> TraceStore.sampled(m.traceId(), sampleRate))
+                .map(m -> traces.save(p.tenant(), source, m.traceId(), m.trace(), m.raw())).toList();
+        return Map.of("received", mapped.size(), "stored", ids.size(), "ids", ids);
+    }
+
+    @GetMapping("/traces")
+    public List<TraceStore.Row> listTraces(HttpServletRequest req, @RequestParam(required = false) String source,
+                                           @RequestParam(defaultValue = "50") int limit) {
+        return traces.list(Principal.of(req).require(Role.VIEWER).tenant(), source, Math.min(limit, 500));
+    }
+
+    public record PromoteRequest(String dataset, String caseId, List<String> expect) {}
+
+    @PostMapping("/traces/{id}/promote")
+    public JsonNode promote(HttpServletRequest req, @PathVariable String id, @RequestBody PromoteRequest body) throws Exception {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        return promoter.promote(p.tenant(), p.actor(), id, body.dataset(), body.caseId(),
+                body.expect() == null ? List.of("end_state", "tool_calls") : body.expect());
+    }
+
+    // ---- human review and judge calibration ---------------------------------------------------------
+
+    public record EnqueueRequest(String experimentId, String config, Double sampleRate, Double band) {}
+
+    @PostMapping("/reviews")
+    public Map<String, Object> enqueue(HttpServletRequest req, @RequestBody EnqueueRequest body) throws Exception {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        var prepared = eval.prepare(workspace.resolve(body.config()));
+        String id = find(p, body.experimentId()).id();
+        int n = reviews.enqueue(p.tenant(), p.actor(), id, prepared.loaded().config().scorers(), prepared.loaded().config().judgeOrDefault(),
+                body.sampleRate() == null ? 0.2 : body.sampleRate(), body.band() == null ? 0.15 : body.band());
+        return Map.of("queued", n, "experimentId", id);
+    }
+
+    @GetMapping("/reviews")
+    public List<ReviewService.Item> reviewQueue(HttpServletRequest req, @RequestParam(defaultValue = "open") String status,
+                                                @RequestParam(defaultValue = "50") int limit) {
+        Principal p = Principal.of(req).require(Role.REVIEWER);
+        return reviews.queue(p.tenant(), "all".equals(status) ? null : status, Math.min(limit, 500));
+    }
+
+    @GetMapping("/reviews/{id}")
+    public Map<String, Object> reviewItem(HttpServletRequest req, @PathVariable String id) {
+        Principal p = Principal.of(req).require(Role.REVIEWER);
+        return reviews.detail(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    public record LabelRequest(Boolean pass, String comment) {}
+
+    @PutMapping("/reviews/{id}/label")
+    public Map<String, Object> label(HttpServletRequest req, @PathVariable String id, @RequestBody LabelRequest body) {
+        Principal p = Principal.of(req).require(Role.REVIEWER);
+        if (body.pass() == null) {
+            throw new IllegalArgumentException("pass (true or false) is required");
+        }
+        reviews.label(p.tenant(), p.actor(), id, body.pass(), body.comment());
+        return Map.of("item", id, "pass", body.pass());
+    }
+
+    @GetMapping("/calibrations")
+    public List<ReviewService.Calibration> calibrations(HttpServletRequest req) {
+        return reviews.calibrations(Principal.of(req).require(Role.VIEWER).tenant());
+    }
+
+    public record CalibrateRequest(String config, String scorer, Boolean recheck) {}
+
+    @PostMapping("/calibrations")
+    public ReviewService.Calibration calibrate(HttpServletRequest req, @RequestBody CalibrateRequest body) throws Exception {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        var prepared = eval.prepare(workspace.resolve(body.config()));
+        var cfg = prepared.loaded().config();
+        var spec = cfg.scorers().stream().filter(s -> s.effectiveName().equals(body.scorer())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("no scorer named " + body.scorer()));
+        return Boolean.TRUE.equals(body.recheck())
+                ? reviews.recheck(p.tenant(), p.actor(), prepared, body.scorer(), eval.uncachedJudge())
+                : reviews.calibrate(p.tenant(), p.actor(), ReviewService.judgeKey(spec, cfg.judgeOrDefault()));
     }
 
     // ---- canaries and alerts ------------------------------------------------------------------------

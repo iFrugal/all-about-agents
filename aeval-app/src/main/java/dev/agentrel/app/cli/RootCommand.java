@@ -10,7 +10,8 @@ import picocli.CommandLine.Command;
         subcommands = {RunCommand.class, ResultsCommand.class, ListCommand.class, CompareCommand.class,
                 BaselineCommand.class, CanaryCommand.class, GateCommand.class, ReportCommand.class,
                 AuditCommand.class, DemoCommand.class, IngestCommand.class, PairwiseCommand.class,
-                DatasetDiffCommand.class, ScheduleCommand.class})
+                DatasetDiffCommand.class, ScheduleCommand.class, ReviewCommand.class, CalibrateCommand.class,
+                PromoteCommand.class})
 public class RootCommand implements Runnable {
     @Override
     public void run() {
