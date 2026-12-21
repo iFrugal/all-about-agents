@@ -14,6 +14,7 @@
   <dependencies>
     <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-core</artifactId></dependency>
     <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-demo</artifactId></dependency>
+    <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-harness</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>

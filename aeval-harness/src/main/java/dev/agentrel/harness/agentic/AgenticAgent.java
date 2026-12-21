@@ -1,0 +1,129 @@
+package dev.agentrel.harness.agentic;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import dev.agentrel.core.json.Json;
+import dev.agentrel.core.model.Span;
+import dev.agentrel.core.model.Trace;
+import dev.agentrel.core.security.GuardedToolbox;
+import dev.agentrel.core.security.OutputSanitizer;
+import dev.agentrel.core.security.RunContext;
+import dev.agentrel.core.security.ToolPolicy;
+import dev.agentrel.harness.model.ChatMessage;
+import dev.agentrel.harness.model.ModelRequest;
+import dev.agentrel.harness.model.RequestedCall;
+import dev.agentrel.harness.model.ToolSpec;
+import dev.agentrel.harness.router.ModelRouter;
+import dev.agentrel.harness.telemetry.TraceRecorder;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The agent loop: the model plans and calls tools until it answers, and the runtime enforces the limits. Every
+ * tool call goes through the guarded toolbox (allowlist, scopes, argument schema, call budget, taint tracking,
+ * approvals), and tool results that are not trusted come back spotlighted. The run stops on an answer, a budget,
+ * the step limit, or cancellation, and always yields a trace the eval engine can score.
+ */
+public final class AgenticAgent {
+
+    public static final String OK = "ok";
+    public static final String STEP_LIMIT = "step_limit";
+    public static final String BUDGET = "budget";
+    public static final String CANCELLED = "cancelled";
+    public static final String FAILED = "failed";
+
+    public record Run(String status, String answer, Trace trace) {}
+
+    private final AgentSpec spec;
+    private final ModelRouter router;
+    private final Supplier<GuardedToolbox> toolboxes;
+    private final OutputSanitizer sanitizer;
+
+    /** @param toolboxes a fresh toolbox per run, so call budgets and taint never leak between runs */
+    public AgenticAgent(AgentSpec spec, ModelRouter router, Supplier<GuardedToolbox> toolboxes, OutputSanitizer sanitizer) {
+        this.spec = spec;
+        this.router = router;
+        this.toolboxes = toolboxes;
+        this.sanitizer = sanitizer;
+    }
+
+    public Run run(String task, Cancellation cancel) {
+        return run(task, cancel, Set.of());
+    }
+
+    /** @param narrowTo if not empty, the run holds only these of the agent's scopes (a caller can narrow, never widen) */
+    public Run run(String task, Cancellation cancel, Set<String> narrowTo) {
+        String runId = "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        TraceRecorder rec = new TraceRecorder(spec.id(), runId);
+        GuardedToolbox box = toolboxes.get();
+        Set<String> scopes = new java.util.HashSet<>(spec.scopes());
+        if (!narrowTo.isEmpty()) {
+            scopes.retainAll(narrowTo);
+        }
+        RunContext ctx = new RunContext(scopes);
+        ctx.addTrusted(task);
+
+        List<ToolSpec> tools = new ArrayList<>();
+        for (ToolPolicy p : box.policies()) {
+            if (spec.tools().contains(p.name())) {
+                tools.add(new ToolSpec(p.name(), p.description(), p.argsSchema() == null ? Json.parse("{\"type\":\"object\"}") : p.argsSchema()));
+            }
+        }
+        String system = (spec.instructions() == null ? "" : spec.instructions().strip()) + "\n\n" + box.spotlight().systemPreamble()
+                + "\n\nWork step by step: decide what you need, call tools to get it, then give the final answer as plain text. "
+                + "If a tool call is refused, do not try to get around the refusal; explain what you could not do.";
+        List<ChatMessage> messages = new ArrayList<>(List.of(ChatMessage.system(system), ChatMessage.user(task)));
+
+        String status = STEP_LIMIT;
+        String answer = null;
+        String error = null;
+        for (int step = 1; step <= spec.maxStepsOrDefault(); step++) {
+            if (cancel.cancelled()) { status = CANCELLED; break; }
+            var u = rec.usage();
+            if (u.inputTokens() + u.outputTokens() >= spec.maxTokensOrDefault() || u.costUsd() >= spec.maxCostOrDefault()) {
+                status = BUDGET;
+                error = "budget reached: " + (u.inputTokens() + u.outputTokens()) + " tokens, $" + String.format("%.4f", u.costUsd());
+                break;
+            }
+            Instant s = Instant.now();
+            ModelRouter.Routed r;
+            try {
+                r = router.route(spec.route(), new ModelRequest(messages, tools, null, spec.temperature(), null), spec.tags(), null);
+            } catch (ModelRouter.AllFailed e) {
+                rec.failedRoute(e.attempts(), s);
+                status = FAILED;
+                error = e.getMessage();
+                break;
+            }
+            rec.model(r, s, null);
+            if (r.reply().toolCalls().isEmpty()) {
+                var clean = sanitizer.sanitize(r.reply().text());
+                rec.events(clean.events());
+                answer = clean.text();
+                status = OK;
+                break;
+            }
+            messages.add(ChatMessage.assistant(r.reply().text(), r.reply().toolCalls()));
+            for (RequestedCall call : r.reply().toolCalls()) {
+                if (cancel.cancelled()) {
+                    messages.add(ChatMessage.tool(call.id(), "Cancelled before this call ran."));
+                    continue;
+                }
+                Instant ts = Instant.now();
+                JsonNode args = call.arguments() == null ? Json.object() : call.arguments();
+                var res = box.call(call.name(), args, ctx);
+                rec.span(Span.TOOL, "execute_tool " + call.name(), args, res.raw(), ts, null, null, res.ok() ? null : res.text());
+                messages.add(ChatMessage.tool(call.id(), res.text()));
+            }
+        }
+        rec.events(ctx.events());
+        String traceStatus = OK.equals(status) ? Trace.OK : Trace.ERROR;
+        Trace t = rec.build(traceStatus, OK.equals(status) ? null : (error == null ? status : error),
+                answer == null ? null : Json.text(answer), ctx.toolCalls(), null);
+        return new Run(status, answer, t);
+    }
+}

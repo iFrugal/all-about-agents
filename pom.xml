@@ -21,6 +21,7 @@
   <modules>
     <module>aeval-core</module>
     <module>aeval-demo</module>
+    <module>aeval-harness</module>
     <module>aeval-app</module>
     
     
@@ -62,6 +63,11 @@
       <dependency>
         <groupId>dev.agentrel</groupId>
         <artifactId>aeval-demo</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.agentrel</groupId>
+        <artifactId>aeval-harness</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>
