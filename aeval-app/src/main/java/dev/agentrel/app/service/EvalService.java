@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import dev.agentrel.app.store.JdbcJudgeCache;
 import dev.agentrel.app.store.ResultStore;
+import dev.agentrel.app.store.TraceStore;
 import dev.agentrel.core.config.ConfigLoader;
 import dev.agentrel.core.config.ScorerSpec;
 import dev.agentrel.core.dataset.Dataset;
@@ -30,12 +31,13 @@ public class EvalService {
     private final JudgeGateway judge;
     private final JdbcJudgeCache cache;
     private final ScorerRegistry scorers = ScorerRegistry.withBuiltins();
-    private final TargetRegistry targets = new TargetRegistry().register("retail-sim", RetailTarget::new);
+    private final TraceStore traces;
 
-    public EvalService(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache) {
+    public EvalService(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache, TraceStore traces) {
         this.store = store;
         this.judge = judge;
         this.cache = cache;
+        this.traces = traces;
     }
 
     public record Prepared(ConfigLoader.Loaded loaded, Dataset dataset) {}
@@ -50,7 +52,7 @@ public class EvalService {
         var cfg = p.loaded().config();
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
-        ExperimentResult r = runner.run(cfg, p.loaded().configHash(), p.dataset(), targets.create(cfg.target()), listener);
+        ExperimentResult r = runner.run(cfg, p.loaded().configHash(), p.dataset(), targets(tenant).create(cfg.target()), listener);
         store.save(tenant, r);
         return r;
     }
@@ -64,7 +66,10 @@ public class EvalService {
         return scorers;
     }
 
-    public TargetRegistry targets() {
-        return targets;
+    /** Targets are built per tenant, so an imported-trace target only ever sees its own tenant's traces. */
+    public TargetRegistry targets(String tenant) {
+        return new TargetRegistry()
+                .register("retail-sim", RetailTarget::new)
+                .register("traces", spec -> new ImportedTraceTarget(spec, traces, tenant));
     }
 }

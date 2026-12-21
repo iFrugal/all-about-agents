@@ -25,6 +25,22 @@ spring:
       audio.transcription: none
 aeval:
   home: ${AEVAL_HOME:${user.home}/.aeval}
+  # Configs and datasets the API may read. Requests cannot reach files outside this folder.
+  workspace: ${AEVAL_WORKSPACE:.}
+  api:
+    # Bearer token for the API. If unset, a random token is generated at startup and printed once.
+    token: ${AEVAL_API_TOKEN:}
+    max-body-bytes: 5242880
+  alerts:
+    # Webhook hosts that drift alerts may be sent to (egress allowlist).
+    allowed-hosts: ${AEVAL_ALERT_HOSTS:}
+server:
+  # Local only by default. Bind to 0.0.0.0 deliberately, behind TLS, when you deploy.
+  address: ${AEVAL_BIND:127.0.0.1}
+  port: ${AEVAL_PORT:8787}
+  error:
+    include-message: never
+    include-stacktrace: never
 logging:
   level:
     root: WARN

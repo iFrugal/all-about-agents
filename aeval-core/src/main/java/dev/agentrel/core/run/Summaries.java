@@ -14,6 +14,19 @@ public final class Summaries {
 
     private Summaries() {}
 
+    /** 95% Wilson score interval for a proportion; well behaved at small n and near 0 or 1. */
+    public static double[] wilson(int successes, int n) {
+        if (n == 0) {
+            return new double[] {0, 0};
+        }
+        double z = 1.959964;
+        double p = (double) successes / n;
+        double denom = 1 + z * z / n;
+        double centre = (p + z * z / (2.0 * n)) / denom;
+        double half = z * Math.sqrt(p * (1 - p) / n + z * z / (4.0 * n * n)) / denom;
+        return new double[] {Math.max(0, centre - half), Math.min(1, centre + half)};
+    }
+
     public static Summary of(List<CaseResult> results) {
         int total = results.size();
         int passed = 0;
@@ -46,7 +59,18 @@ public final class Summaries {
         scorer.forEach((k, v) -> means.put(k, v[1] == 0 ? 0 : v[0] / v[1]));
         Map<String, Double> tagRates = new LinkedHashMap<>();
         tags.forEach((k, v) -> tagRates.put(k, (double) v[0] / v[1]));
+        Map<String, int[]> perCase = new LinkedHashMap<>();
+        for (CaseResult r : results) {
+            int[] acc = perCase.computeIfAbsent(r.caseId(), k -> new int[2]);
+            acc[1]++;
+            if (r.passed()) acc[0]++;
+        }
+        List<String> flaky = new java.util.ArrayList<>();
+        perCase.forEach((k, v) -> {
+            if (v[0] > 0 && v[0] < v[1]) flaky.add(k);
+        });
+        double[] ci = wilson(passed, total);
         return new Summary(total, passed, total - passed - errors, errors, total == 0 ? 0 : (double) passed / total,
-                means, tagRates, total == 0 ? 0 : latency / total, cost, security);
+                means, tagRates, total == 0 ? 0 : latency / total, cost, security, ci[0], ci[1], flaky);
     }
 }

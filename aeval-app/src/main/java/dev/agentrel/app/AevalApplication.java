@@ -14,6 +14,10 @@ public class AevalApplication {
 
     public static void main(String[] args) {
         boolean serve = args.length > 0 && args[0].equals("serve");
+        if (serve) {
+            // The server creates its beans eagerly so the canary scheduler starts; the CLI stays lazy and fast.
+            System.setProperty("spring.main.lazy-initialization", "false");
+        }
         SpringApplication app = new SpringApplication(AevalApplication.class);
         app.setBannerMode(Banner.Mode.OFF);
         app.setWebApplicationType(serve ? WebApplicationType.SERVLET : WebApplicationType.NONE);

@@ -9,7 +9,8 @@ import picocli.CommandLine.Command;
         description = "Evals, drift detection and release gates for AI agents.",
         subcommands = {RunCommand.class, ResultsCommand.class, ListCommand.class, CompareCommand.class,
                 BaselineCommand.class, CanaryCommand.class, GateCommand.class, ReportCommand.class,
-                AuditCommand.class, DemoCommand.class})
+                AuditCommand.class, DemoCommand.class, IngestCommand.class, PairwiseCommand.class,
+                DatasetDiffCommand.class, ScheduleCommand.class})
 public class RootCommand implements Runnable {
     @Override
     public void run() {

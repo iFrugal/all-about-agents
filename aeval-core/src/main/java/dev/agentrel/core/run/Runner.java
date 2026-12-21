@@ -70,6 +70,7 @@ public final class Runner {
         List<CaseResult> results = new ArrayList<>();
         int timeout = cfg.target().timeoutOrDefault();
         int retries = cfg.target().retriesOrDefault();
+        RateLimiter limiter = new RateLimiter(cfg.target().rateLimitPerSecond());
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<CaseResult>> futures = new ArrayList<>();
             for (EvalCase c : dataset.cases()) {
@@ -78,6 +79,7 @@ public final class Runner {
                     futures.add(pool.submit(() -> {
                         permits.acquire();
                         try {
+                            limiter.acquire();
                             Trace trace = invoke(target, c, tr, timeout, retries, pool);
                             return scorer.score(c, trace);
                         } finally {

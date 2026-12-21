@@ -42,7 +42,8 @@ public final class ReliabilityReport {
 
         var s = r.summary();
         h.append("<section class=\"tiles\">")
-                .append(tile("Pass rate", pct(s.passRate()), s.passed() + " of " + s.total() + " runs"))
+                .append(tile("Pass rate", pct(s.passRate()), "95% CI " + pct(s.passRateCiLow()) + " to " + pct(s.passRateCiHigh())))
+                .append(tile("Flaky cases", String.valueOf(s.flakyCases() == null ? 0 : s.flakyCases().size()), "trials disagree"))
                 .append(tile("Errors", String.valueOf(s.errors()), "agent errors or timeouts"))
                 .append(tile("Trials per case", String.valueOf(r.trials()), "threshold " + pct(r.experimentThreshold())))
                 .append(tile("Mean latency", String.format("%.0f ms", s.meanLatencyMs()), "per run"))

@@ -5,6 +5,8 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import dev.agentrel.core.scoring.builtin.BudgetScorer;
+import dev.agentrel.core.scoring.builtin.CommandScorer;
+import dev.agentrel.core.scoring.builtin.SimilarityScorer;
 import dev.agentrel.core.scoring.builtin.ContainsScorer;
 import dev.agentrel.core.scoring.builtin.EndStateScorer;
 import dev.agentrel.core.scoring.builtin.ExactScorer;
@@ -34,6 +36,8 @@ public final class ScorerRegistry {
         r.register(new LlmJudgeScorer());
         r.register(new InjectionScorer());
         r.register(new BudgetScorer());
+        r.register(new SimilarityScorer());
+        r.register(new CommandScorer());
         return r;
     }
 

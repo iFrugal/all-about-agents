@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode;
  */
 public record TargetSpec(String type, String url, String method, Map<String, String> headers, JsonNode request,
                          Map<String, String> response, String version, Integer timeoutSeconds, Integer retries,
-                         List<String> allowedHosts, JsonNode options) {
+                         List<String> allowedHosts, JsonNode options, Double rateLimitPerSecond) {
     public TargetSpec {
         headers = headers == null ? Map.of() : Map.copyOf(headers);
         response = response == null ? Map.of() : Map.copyOf(response);

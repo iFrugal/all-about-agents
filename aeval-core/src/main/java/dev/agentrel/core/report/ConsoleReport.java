@@ -19,8 +19,9 @@ public final class ConsoleReport {
         var s = r.summary();
         StringBuilder b = new StringBuilder();
         b.append(String.format("%s  %s%n", r.id(), r.name()));
-        b.append(String.format("  pass rate %s  (%d passed, %d failed, %d errors of %d runs; threshold %s)  %s%n",
-                ReliabilityReport.pct(s.passRate()), s.passed(), s.failed(), s.errors(), s.total(),
+        b.append(String.format("  pass rate %s [95%% CI %s-%s]  (%d passed, %d failed, %d errors of %d runs; threshold %s)  %s%n",
+                ReliabilityReport.pct(s.passRate()), ReliabilityReport.pct(s.passRateCiLow()), ReliabilityReport.pct(s.passRateCiHigh()),
+                s.passed(), s.failed(), s.errors(), s.total(),
                 ReliabilityReport.pct(r.experimentThreshold()), r.passed() ? "PASS" : "BELOW THRESHOLD"));
         for (Map.Entry<String, Double> e : s.scorerMeans().entrySet()) {
             b.append(String.format("  %-14s mean %.3f%n", e.getKey(), e.getValue()));
@@ -29,6 +30,10 @@ public final class ConsoleReport {
             b.append("  slices: ");
             s.tagPassRates().forEach((k, v) -> b.append(k).append(' ').append(ReliabilityReport.pct(v)).append("  "));
             b.append('\n');
+        }
+        if (s.flakyCases() != null && !s.flakyCases().isEmpty()) {
+            b.append("  flaky (trials disagree): ").append(s.flakyCases().size()).append(" cases ")
+                    .append(Json.abbreviate(s.flakyCases().toString())).append('\n');
         }
         b.append(String.format("  agent %s | dataset %s | config %s | models %s%n", r.stamp().agentVersion(),
                 r.stamp().datasetHash(), r.stamp().configHash(), r.stamp().observedModels()));
