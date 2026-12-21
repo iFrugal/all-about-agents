@@ -1,0 +1,191 @@
+package dev.agentrel.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import dev.agentrel.core.config.ConfigLoader;
+import dev.agentrel.core.config.JudgeSpec;
+import dev.agentrel.core.dataset.DatasetException;
+import dev.agentrel.core.dataset.DatasetLoader;
+import dev.agentrel.core.drift.Attribution;
+import dev.agentrel.core.drift.DriftDetector;
+import dev.agentrel.core.drift.FisherExact;
+import dev.agentrel.core.drift.RunComparison;
+import dev.agentrel.core.gate.ReleaseGate;
+import dev.agentrel.core.judge.OfflineJudge;
+import dev.agentrel.core.json.Json;
+import dev.agentrel.core.model.CaseResult;
+import dev.agentrel.core.model.EvalCase;
+import dev.agentrel.core.model.ExperimentResult;
+import dev.agentrel.core.model.ModelInfo;
+import dev.agentrel.core.model.Usage;
+import dev.agentrel.core.model.VersionStamp;
+import dev.agentrel.core.run.Runner;
+import dev.agentrel.core.run.Summaries;
+import dev.agentrel.core.scoring.ScorerContext;
+import dev.agentrel.core.scoring.ScorerRegistry;
+import dev.agentrel.core.security.SecretRedactor;
+import dev.agentrel.core.target.Target;
+import dev.agentrel.core.target.TargetResponse;
+
+class EngineAndDriftTest {
+
+    static final String CONFIG = """
+            name: unit
+            dataset: cases.jsonl
+            target: {type: fake, version: "agent@1", timeoutSeconds: 2, retries: 0}
+            trials: 2
+            passThreshold: 0.75
+            scorers:
+              - {name: format, type: contains, gate: true}
+              - {name: answer, type: exact, weight: 3}
+              - {name: judge, type: llm_judge, config: {rubric: "is it right?"}}
+            """;
+
+    static final String CASES = """
+            {"id":"a","input":"2+2","expectations":{"format":"Answer","answer":"Answer: 4","judge":{"mustMention":["4"]}}}
+            {"id":"b","input":"3+3","expectations":{"format":"Answer","answer":"Answer: 6"}}
+            {"id":"c","input":"boom","expectations":{"format":"Answer","answer":"x"}}
+            {"id":"d","input":"no format","expectations":{"format":"Answer","answer":"x","judge":{"mustMention":["x"]}}}
+            """;
+
+    Target fake = new Target() {
+        public String version() { return "agent@1"; }
+        public TargetResponse invoke(EvalCase c, int trial) {
+            String in = c.input().asString();
+            return switch (in) {
+                case "2+2" -> TargetResponse.ofOutput(Json.text("Answer: 4"));
+                case "3+3" -> TargetResponse.ofOutput(Json.text("Answer: 7"));
+                case "boom" -> throw new IllegalStateException("agent crashed with key sk-ant-abcdefghijklmnopqrstuvwxyz12345");
+                default -> TargetResponse.ofOutput(Json.text("x"));
+            };
+        }
+    };
+
+    @Test
+    void runnerScoresGatesWeightsAndIsolatesErrors() {
+        var loaded = new ConfigLoader(k -> null, new SecretRedactor()).parse(CONFIG, Path.of("."));
+        var ds = new DatasetLoader().fromJsonl("cases", CASES);
+        var runner = new Runner(ScorerRegistry.withBuiltins(), new ScorerContext(new OfflineJudge(), JudgeSpec.OFFLINE), SecretRedactor.global());
+        ExperimentResult r = runner.run(loaded.config(), loaded.configHash(), ds, fake, Runner.Listener.NONE);
+        assertThat(r.results()).hasSize(8);
+        Map<String, String> outcome = new java.util.HashMap<>();
+        r.results().forEach(x -> outcome.put(x.caseId(), x.outcome()));
+        assertThat(outcome).containsEntry("a", "pass").containsEntry("b", "fail").containsEntry("c", "error").containsEntry("d", "fail");
+        CaseResult d = r.results().stream().filter(x -> x.caseId().equals("d")).findFirst().orElseThrow();
+        assertThat(d.gateFailed()).isEqualTo("format");
+        assertThat(d.scores().get("judge").label()).isEqualTo("skipped");
+        CaseResult c = r.results().stream().filter(x -> x.caseId().equals("c")).findFirst().orElseThrow();
+        assertThat(c.trace().error()).contains("[REDACTED]").doesNotContain("sk-ant-");
+        assertThat(r.summary().errors()).isEqualTo(2);
+        assertThat(r.stamp().judgeModel()).isEqualTo("offline:offline-heuristic");
+        // Reproducible: a deterministic rerun gives identical scores.
+        ExperimentResult r2 = runner.run(loaded.config(), loaded.configHash(), ds, fake, Runner.Listener.NONE);
+        assertThat(r2.summary().passRate()).isEqualTo(r.summary().passRate());
+        assertThat(r2.stamp()).isEqualTo(r.stamp());
+    }
+
+    @Test
+    void configChangesChangeResultsWithoutCode() {
+        var loaded = new ConfigLoader(k -> null, new SecretRedactor()).parse(CONFIG.replace("passThreshold: 0.75", "passThreshold: 0.2"), Path.of("."));
+        var ds = new DatasetLoader().fromJsonl("cases", CASES);
+        var runner = new Runner(ScorerRegistry.withBuiltins(), new ScorerContext(new OfflineJudge(), JudgeSpec.OFFLINE), new SecretRedactor());
+        var r = runner.run(loaded.config(), loaded.configHash(), ds, fake, Runner.Listener.NONE);
+        assertThat(r.results().stream().filter(x -> x.caseId().equals("b")).allMatch(CaseResult::passed)).isTrue();
+    }
+
+    @Test
+    void configSecretsComeFromEnvAndAreRedacted() {
+        SecretRedactor red = new SecretRedactor();
+        var loader = new ConfigLoader(k -> k.equals("AGENT_TOKEN") ? "tok-1234567890abcdef" : null, red);
+        var l = loader.parse(CONFIG.replace("type: fake,", "type: fake, headers: {Authorization: \"${env:AGENT_TOKEN}\"},"), Path.of("."));
+        assertThat(l.config().target().headers().get("Authorization")).isEqualTo("tok-1234567890abcdef");
+        assertThat(red.redact("Authorization: tok-1234567890abcdef")).doesNotContain("tok-1234567890abcdef");
+        assertThatThrownBy(() -> new ConfigLoader(k -> null, red).parse(CONFIG.replace("type: fake,", "type: fake, url: \"${env:MISSING}\","), Path.of(".")))
+                .hasMessageContaining("MISSING");
+    }
+
+    @Test
+    void datasetErrorsCarryLineNumbers() {
+        assertThatThrownBy(() -> new DatasetLoader().fromJsonl("x", "{\"id\":\"a\",\"input\":1}\n{bad json\n{\"id\":\"a\",\"input\":2}\n{\"id\":\"z\"}"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("line 2: invalid JSON")
+                .hasMessageContaining("line 4: missing 'input'")
+                .hasMessageContaining("duplicate id 'a'");
+        var csv = new DatasetLoader().fromCsv("x", "id,input,expected,tags,expect.judge\n1,\"hello, world\",hi,a|b,\"{\"\"mustMention\"\":[\"\"hi\"\"]}\"\n");
+        assertThat(csv.cases().get(0).input().asString()).isEqualTo("hello, world");
+        assertThat(csv.cases().get(0).tags()).containsExactly("a", "b");
+        assertThat(csv.cases().get(0).expectations().get("judge").path("mustMention").get(0).asString()).isEqualTo("hi");
+        assertThatThrownBy(() -> new DatasetLoader().fromCsv("x", "id,input\n1,a,extra\n")).hasMessageContaining("line 2");
+    }
+
+    @Test
+    void fisherMatchesKnownValues() {
+        // R: fisher.test(matrix(c(3,1,1,3),2))$p.value = 0.4857
+        assertThat(FisherExact.twoSided(3, 1, 1, 3)).isCloseTo(0.4857, org.assertj.core.data.Offset.offset(1e-3));
+        // R: fisher.test(matrix(c(45,5,25,25),2))$p.value ~= 1.2e-05
+        assertThat(FisherExact.twoSided(45, 5, 25, 25)).isLessThan(1e-4);
+        assertThat(FisherExact.twoSided(10, 0, 10, 0)).isCloseTo(1.0, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    static VersionStamp stamp(String agent, String config, Set<String> models) {
+        return new VersionStamp("aeval/0.1.0", "ds1", config, agent, Map.of("x", "exact/1"), null, null, Map.of(), models);
+    }
+
+    static ExperimentResult result(String id, VersionStamp s, int cases, int trials, double passRate, int seed) {
+        List<CaseResult> rs = new ArrayList<>();
+        java.util.Random rnd = new java.util.Random(seed);
+        for (int i = 0; i < cases; i++) {
+            for (int t = 1; t <= trials; t++) {
+                boolean pass = rnd.nextDouble() < passRate;
+                var trace = new dev.agentrel.core.model.Trace("trace/v1", "c" + i, t, "v", "ok", null, Json.text(""),
+                        List.of(), null, ModelInfo.UNKNOWN, Usage.ZERO, null, null, List.of(), List.of());
+                rs.add(new CaseResult("c" + i, t, List.of(), pass ? "pass" : "fail", pass ? 1 : 0, null, Map.of(), trace));
+            }
+        }
+        return new ExperimentResult(id, "canary", null, null, s, trials, 1, 0.8, rs, Summaries.of(rs));
+    }
+
+    @Test
+    void driftIsDetectedAndAttributedExternalWhenOnlyTheModelChanged() {
+        var base = result("b", stamp("agent@1", "cfg1", Set.of("gpt#fp_a")), 30, 3, 0.92, 1);
+        var same = result("s", stamp("agent@1", "cfg1", Set.of("gpt#fp_a")), 30, 3, 0.92, 2);
+        var swapped = result("w", stamp("agent@1", "cfg1", Set.of("gpt#fp_b")), 30, 3, 0.62, 3);
+        var det = new DriftDetector(DriftDetector.Settings.DEFAULT);
+        assertThat(det.compare(base, same).alert()).isFalse();
+        var rep = det.compare(base, swapped);
+        assertThat(rep.alert()).isTrue();
+        assertThat(rep.direction()).isEqualTo("down");
+        assertThat(rep.attribution().label()).isEqualTo(Attribution.Label.EXTERNAL);
+        assertThat(rep.attribution().summary()).contains("fp_b");
+        assertThat(rep.comparison().regressed()).isPositive();
+    }
+
+    @Test
+    void attributionIsInternalWhenTheTeamChangedSomething() {
+        var base = result("b", stamp("agent@1", "cfg1", Set.of("m")), 30, 3, 0.9, 1);
+        var cur = result("c", stamp("agent@2", "cfg1", Set.of("m")), 30, 3, 0.5, 4);
+        var rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(base, cur);
+        assertThat(rep.attribution().label()).isEqualTo(Attribution.Label.INTERNAL);
+        assertThat(rep.attribution().summary()).contains("agent version agent@1 -> agent@2");
+        var gate = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(cur, base, List.of());
+        assertThat(gate.pass()).isFalse();
+        assertThat(gate.exitCode()).isEqualTo(1);
+    }
+
+    @Test
+    void comparisonListsRegressionsAndImprovements() {
+        var base = result("b", stamp("a", "c", Set.of()), 20, 1, 0.5, 7);
+        var cur = result("c", stamp("a", "c", Set.of()), 20, 1, 0.5, 8);
+        var cmp = RunComparison.compare(base, cur);
+        assertThat(cmp.regressed() + cmp.improved() + cmp.same()).isEqualTo(20);
+    }
+}

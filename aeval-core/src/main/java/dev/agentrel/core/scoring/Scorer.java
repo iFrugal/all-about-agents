@@ -1,0 +1,31 @@
+package dev.agentrel.core.scoring;
+
+import dev.agentrel.core.model.EvalCase;
+import dev.agentrel.core.model.ScoreResult;
+import dev.agentrel.core.model.Trace;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * A pluggable function from a case, a trace and its expectation to a score.
+ * Scorers read the trace only; they never call the agent.
+ */
+public interface Scorer {
+
+    /** Type name used in config. */
+    String type();
+
+    /** Bumped whenever the scoring logic changes, so results stay comparable. */
+    String version();
+
+    /** Expensive scorers (judges) run after the gates and are skipped when a gate fails. */
+    default boolean expensive() {
+        return false;
+    }
+
+    /** Whether the scorer can run without a per-case expectation (for example, using config only). */
+    default boolean needsExpectation() {
+        return true;
+    }
+
+    ScoreResult score(EvalCase evalCase, Trace trace, JsonNode expectation, JsonNode config, ScorerContext ctx);
+}

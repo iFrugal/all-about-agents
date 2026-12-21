@@ -1,0 +1,6 @@
+target/
+.aeval/
+*.log
+.idea/
+*.iml
+.env

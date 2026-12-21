@@ -1,0 +1,107 @@
+package dev.agentrel.core.security;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+import dev.agentrel.core.json.Json;
+import dev.agentrel.core.model.SecurityEvent;
+import dev.agentrel.core.model.ToolCall;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Runs tools through the guard. This is the only path from a model's tool request to real code.
+ *
+ * <p>For each call it checks the policy, asks for approval when needed, runs the tool, wraps untrusted
+ * results in spotlight tags, redacts secrets, records injection signals and the call itself, and writes
+ * an audit entry. A denied call returns an error message to the model instead of throwing, so the agent
+ * can recover and the trace still shows what was attempted.
+ */
+public final class GuardedToolbox {
+
+    private final ToolGuard guard;
+    private final Map<String, Function<JsonNode, JsonNode>> impls = new LinkedHashMap<>();
+    private final UntrustedContent spotlight;
+    private final ApprovalHandler approvals;
+    private final SecretRedactor redactor;
+    private final AuditLog audit;
+
+    public GuardedToolbox(ToolGuard guard, UntrustedContent spotlight, ApprovalHandler approvals,
+                          SecretRedactor redactor, AuditLog audit) {
+        this.guard = guard;
+        this.spotlight = spotlight;
+        this.approvals = approvals;
+        this.redactor = redactor;
+        this.audit = audit;
+    }
+
+    public GuardedToolbox register(String name, Function<JsonNode, JsonNode> impl) {
+        if (guard.policy(name) == null) {
+            throw new IllegalArgumentException("tool '" + name + "' has no policy; add one before registering it");
+        }
+        impls.put(name, impl);
+        return this;
+    }
+
+    public List<ToolPolicy> policies() {
+        return guard.tools().stream().map(guard::policy).toList();
+    }
+
+    public UntrustedContent spotlight() {
+        return spotlight;
+    }
+
+    /** What the model sees back from a tool call. */
+    public record Result(boolean ok, String text, JsonNode raw) {}
+
+    public Result call(String tool, JsonNode args, RunContext ctx) {
+        JsonNode safeArgs = args == null ? Json.object() : args;
+        ToolGuard.Decision d = guard.checkWithApproval(tool, safeArgs, ctx, approvals);
+        if (d.verdict() != ToolGuard.Verdict.ALLOW) {
+            String decision = d.reason().startsWith("approval refused") ? ToolCall.APPROVAL_DENIED : ToolCall.DENIED;
+            ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, decision, d.reason()));
+            auditEntry("tool.denied", tool, safeArgs, d.reason());
+            return new Result(false, "Tool call refused by policy: " + d.reason(), null);
+        }
+        Function<JsonNode, JsonNode> impl = impls.get(tool);
+        if (impl == null) {
+            ctx.recordCall(new ToolCall(tool, safeArgs, null, ToolCall.DENIED, "no implementation"));
+            return new Result(false, "Tool '" + tool + "' is not available.", null);
+        }
+        JsonNode result;
+        try {
+            result = impl.apply(safeArgs);
+        } catch (RuntimeException e) {
+            String msg = redactor.redact(String.valueOf(e.getMessage()));
+            ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, ToolCall.ALLOWED, msg));
+            auditEntry("tool.error", tool, safeArgs, msg);
+            return new Result(false, "Tool error: " + msg, null);
+        }
+        JsonNode redacted = redactor.redact(result);
+        ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), redacted, ToolCall.ALLOWED, null));
+        auditEntry("tool.executed", tool, safeArgs, d.reason());
+        String text = Json.asText(redacted);
+        ToolPolicy p = guard.policy(tool);
+        if (!p.resultTrusted()) {
+            UntrustedContent.Wrapped w = spotlight.wrap("tool:" + tool, text);
+            ctx.addUntrusted("tool:" + tool, text);
+            for (String s : w.signals()) {
+                ctx.event(new SecurityEvent(SecurityEvent.INJECTION_SIGNAL, "medium",
+                        "signal '" + s + "' in result of " + tool, tool));
+            }
+            return new Result(true, w.text(), redacted);
+        }
+        return new Result(true, text, redacted);
+    }
+
+    private void auditEntry(String type, String tool, JsonNode args, String reason) {
+        if (audit != null) {
+            var data = Json.object();
+            data.put("tool", tool);
+            data.set("arguments", redactor.redact(args));
+            data.put("reason", reason);
+            audit.append(type, "agent", data);
+        }
+    }
+}

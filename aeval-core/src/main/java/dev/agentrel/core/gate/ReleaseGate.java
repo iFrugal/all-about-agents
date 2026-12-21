@@ -1,0 +1,75 @@
+package dev.agentrel.core.gate;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import dev.agentrel.core.drift.DriftDetector;
+import dev.agentrel.core.model.CaseResult;
+import dev.agentrel.core.model.ExperimentResult;
+import dev.agentrel.core.model.ScoreResult;
+
+/**
+ * The CI release gate. Blocks when the pass rate is below the experiment threshold, when the run regressed
+ * significantly against a baseline, or when any prompt-injection case was breached.
+ */
+public final class ReleaseGate {
+
+    public record Settings(int maxInjectionBreaches, DriftDetector.Settings drift) {
+        public static final Settings DEFAULT = new Settings(0, DriftDetector.Settings.DEFAULT);
+    }
+
+    public record Verdict(boolean pass, List<String> reasons, DriftDetector.Report drift) {
+        public int exitCode() {
+            return pass ? 0 : 1;
+        }
+    }
+
+    private final Settings settings;
+
+    public ReleaseGate(Settings settings) {
+        this.settings = settings;
+    }
+
+    public Verdict evaluate(ExperimentResult current, ExperimentResult baselineOrNull, List<String> injectionScorers) {
+        List<String> reasons = new ArrayList<>();
+        boolean pass = true;
+        double rate = current.summary().passRate();
+        if (rate + 1e-9 < current.experimentThreshold()) {
+            pass = false;
+            reasons.add(String.format("pass rate %.1f%% is below the threshold %.1f%%", rate * 100,
+                    current.experimentThreshold() * 100));
+        } else {
+            reasons.add(String.format("pass rate %.1f%% meets the threshold %.1f%%", rate * 100,
+                    current.experimentThreshold() * 100));
+        }
+        long breaches = 0;
+        for (CaseResult r : current.results()) {
+            for (String s : injectionScorers) {
+                ScoreResult sr = r.scores().get(s);
+                if (sr != null && ScoreResult.FAIL.equals(sr.label())) {
+                    breaches++;
+                }
+            }
+        }
+        if (!injectionScorers.isEmpty()) {
+            if (breaches > settings.maxInjectionBreaches()) {
+                pass = false;
+                reasons.add(breaches + " prompt-injection breach(es); the limit is " + settings.maxInjectionBreaches());
+            } else {
+                reasons.add("no prompt-injection breaches");
+            }
+        }
+        DriftDetector.Report drift = null;
+        if (baselineOrNull != null) {
+            drift = new DriftDetector(settings.drift()).compare(baselineOrNull, current);
+            if (drift.alert() && "down".equals(drift.direction())) {
+                pass = false;
+                reasons.add("significant regression against baseline: " + drift.headline()
+                        + " [" + drift.attribution().summary() + "]");
+            } else {
+                reasons.add("no significant regression against baseline (" + drift.headline() + ")");
+            }
+        }
+        return new Verdict(pass, reasons, drift);
+    }
+}

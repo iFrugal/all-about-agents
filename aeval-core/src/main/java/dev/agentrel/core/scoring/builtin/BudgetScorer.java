@@ -1,0 +1,34 @@
+package dev.agentrel.core.scoring.builtin;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import dev.agentrel.core.model.EvalCase;
+import dev.agentrel.core.model.ScoreResult;
+import dev.agentrel.core.model.Trace;
+import dev.agentrel.core.scoring.Scorer;
+import dev.agentrel.core.scoring.ScorerContext;
+import tools.jackson.databind.JsonNode;
+
+/** Operational budget from config: maxLatencyMs, maxCostUsd, maxToolCalls. */
+public final class BudgetScorer implements Scorer {
+    @Override public String type() { return "budget"; }
+    @Override public String version() { return "budget/1"; }
+    @Override public boolean needsExpectation() { return false; }
+
+    @Override
+    public ScoreResult score(EvalCase c, Trace t, JsonNode expected, JsonNode config, ScorerContext ctx) {
+        JsonNode limits = expected != null ? expected : config;
+        List<String> over = new ArrayList<>();
+        if (limits != null && limits.has("maxLatencyMs") && t.latencyMs() > limits.get("maxLatencyMs").asLong()) {
+            over.add("latency " + t.latencyMs() + " ms > " + limits.get("maxLatencyMs").asLong());
+        }
+        if (limits != null && limits.has("maxCostUsd") && t.usage().costUsd() > limits.get("maxCostUsd").asDouble()) {
+            over.add("cost $" + t.usage().costUsd() + " > $" + limits.get("maxCostUsd").asDouble());
+        }
+        if (limits != null && limits.has("maxToolCalls") && t.toolCalls().size() > limits.get("maxToolCalls").asInt()) {
+            over.add(t.toolCalls().size() + " tool calls > " + limits.get("maxToolCalls").asInt());
+        }
+        return ScoreResult.of(over.isEmpty(), over.isEmpty() ? "within budget" : String.join("; ", over));
+    }
+}
