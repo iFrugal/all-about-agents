@@ -27,12 +27,23 @@ public final class CaseScorer {
     private final List<ScorerSpec> specs;
     private final double passThreshold;
     private final ScorerContext ctx;
+    private final java.util.Set<String> advisory;
 
     public CaseScorer(ScorerRegistry registry, List<ScorerSpec> specs, double passThreshold, ScorerContext ctx) {
+        this(registry, specs, passThreshold, ctx, java.util.Set.of());
+    }
+
+    /**
+     * @param advisory scorers that report but do not count toward the case score or gate it, such as an LLM judge
+     *                 whose agreement with human labels is below the threshold or not yet measured
+     */
+    public CaseScorer(ScorerRegistry registry, List<ScorerSpec> specs, double passThreshold, ScorerContext ctx,
+                      java.util.Set<String> advisory) {
         this.registry = registry;
         this.specs = specs;
         this.passThreshold = passThreshold;
         this.ctx = ctx;
+        this.advisory = java.util.Set.copyOf(advisory);
         specs.forEach(s -> registry.get(s.type()));
     }
 
@@ -63,8 +74,11 @@ public final class CaseScorer {
             } catch (RuntimeException e) {
                 r = ScoreResult.error("scorer failed: " + e.getMessage());
             }
+            if (advisory.contains(name)) {
+                r = r.withMetadata(java.util.Map.of("advisory", true));
+            }
             results.put(name, r);
-            if (spec.isGate() && !r.passed() && gateFailed == null) {
+            if (spec.isGate() && !advisory.contains(name) && !r.passed() && gateFailed == null) {
                 gateFailed = name;
             }
         }
@@ -72,7 +86,7 @@ public final class CaseScorer {
         double den = 0;
         for (ScorerSpec spec : specs) {
             ScoreResult r = results.get(spec.effectiveName());
-            if (r != null && r.counted()) {
+            if (r != null && r.counted() && !advisory.contains(spec.effectiveName())) {
                 num += spec.effectiveWeight() * r.value();
                 den += spec.effectiveWeight();
             }

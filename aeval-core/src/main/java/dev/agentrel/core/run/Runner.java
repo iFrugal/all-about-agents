@@ -62,8 +62,13 @@ public final class Runner {
 
     public ExperimentResult run(ExperimentConfig cfg, String configHash, Dataset dataset, Target target,
                                 Listener listener) {
+        return run(cfg, configHash, dataset, target, listener, java.util.Set.of());
+    }
+
+    public ExperimentResult run(ExperimentConfig cfg, String configHash, Dataset dataset, Target target,
+                                Listener listener, java.util.Set<String> advisoryScorers) {
         Instant started = Instant.now();
-        CaseScorer scorer = new CaseScorer(registry, cfg.scorers(), cfg.passThresholdOrDefault(), scorerContext);
+        CaseScorer scorer = new CaseScorer(registry, cfg.scorers(), cfg.passThresholdOrDefault(), scorerContext, advisoryScorers);
         int trials = cfg.trialsOrDefault();
         int total = dataset.cases().size() * trials;
         Semaphore permits = new Semaphore(cfg.concurrencyOrDefault());
