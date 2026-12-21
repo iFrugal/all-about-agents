@@ -1,0 +1,80 @@
+package dev.agentrel.core.report;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import dev.agentrel.core.drift.RunComparison;
+import dev.agentrel.core.json.Json;
+import dev.agentrel.core.model.CaseResult;
+import dev.agentrel.core.model.ExperimentResult;
+import dev.agentrel.core.model.ScoreResult;
+
+/** Plain-text tables for the terminal and CI logs. */
+public final class ConsoleReport {
+
+    private ConsoleReport() {}
+
+    public static String summary(ExperimentResult r) {
+        var s = r.summary();
+        StringBuilder b = new StringBuilder();
+        b.append(String.format("%s  %s%n", r.id(), r.name()));
+        b.append(String.format("  pass rate %s  (%d passed, %d failed, %d errors of %d runs; threshold %s)  %s%n",
+                ReliabilityReport.pct(s.passRate()), s.passed(), s.failed(), s.errors(), s.total(),
+                ReliabilityReport.pct(r.experimentThreshold()), r.passed() ? "PASS" : "BELOW THRESHOLD"));
+        for (Map.Entry<String, Double> e : s.scorerMeans().entrySet()) {
+            b.append(String.format("  %-14s mean %.3f%n", e.getKey(), e.getValue()));
+        }
+        if (!s.tagPassRates().isEmpty()) {
+            b.append("  slices: ");
+            s.tagPassRates().forEach((k, v) -> b.append(k).append(' ').append(ReliabilityReport.pct(v)).append("  "));
+            b.append('\n');
+        }
+        b.append(String.format("  agent %s | dataset %s | config %s | models %s%n", r.stamp().agentVersion(),
+                r.stamp().datasetHash(), r.stamp().configHash(), r.stamp().observedModels()));
+        return b.toString();
+    }
+
+    public static String results(ExperimentResult r, Predicate<CaseResult> filter) {
+        StringBuilder b = new StringBuilder();
+        List<String> scorers = r.results().isEmpty() ? List.of() : List.copyOf(r.results().get(0).scores().keySet());
+        b.append(String.format("%-26s %-5s %-7s %-6s", "case", "trial", "outcome", "score"));
+        scorers.forEach(s -> b.append(String.format(" %-10s", trim(s, 10))));
+        b.append("  reason\n");
+        for (CaseResult c : r.results()) {
+            if (!filter.test(c)) {
+                continue;
+            }
+            b.append(String.format("%-26s %-5d %-7s %-6.2f", trim(c.caseId(), 26), c.trial(), c.outcome(), c.weightedScore()));
+            String reason = c.trace().error() == null ? "" : c.trace().error();
+            for (String s : scorers) {
+                ScoreResult v = c.scores().get(s);
+                b.append(String.format(" %-10s", v == null ? "-" : v.label()));
+                if (reason.isEmpty() && v != null && v.counted() && !v.passed()) {
+                    reason = s + ": " + v.reason();
+                }
+            }
+            b.append("  ").append(Json.abbreviate(reason.replace('\n', ' '))).append('\n');
+        }
+        return b.toString();
+    }
+
+    public static String comparison(RunComparison.Result c) {
+        StringBuilder b = new StringBuilder();
+        b.append(String.format("%s -> %s: %d regressed, %d improved, %d unchanged%n", c.baselineId(), c.currentId(),
+                c.regressed(), c.improved(), c.same()));
+        for (RunComparison.CaseDelta d : c.cases()) {
+            if (d.change() == RunComparison.Change.SAME) {
+                continue;
+            }
+            b.append(String.format("  %-9s %-26s %s -> %s  %s%n", d.change(), trim(d.caseId(), 26),
+                    ReliabilityReport.pct(d.baselineRate()), ReliabilityReport.pct(d.currentRate()),
+                    Json.abbreviate(String.valueOf(d.change() == RunComparison.Change.REGRESSED ? d.currentReason() : d.baselineReason()))));
+        }
+        return b.toString();
+    }
+
+    private static String trim(String s, int n) {
+        return s.length() <= n ? s : s.substring(0, n - 1) + "~";
+    }
+}
