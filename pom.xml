@@ -20,6 +20,8 @@
 
   <modules>
     <module>aeval-core</module>
+    <module>aeval-demo</module>
+    <module>aeval-app</module>
     
     
   </modules>
