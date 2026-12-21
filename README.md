@@ -1,7 +1,10 @@
 # Agent reliability platform (aeval)
 
-Evals, drift detection and release gates for AI agents, with agent security built in.
+Evals, drift detection and release gates for AI agents, plus an agent harness (API-mode and agentic agents,
+model router with fallback, knowledge bases, MCP), with agent security built in.
 Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
+
+![Compare view](docs/screenshots/compare.png)
 
 ## Quick start
 
@@ -30,12 +33,42 @@ tools, database, scoring, statistics and attribution are real. Point the same co
 | `aeval report <id> -o report.html` | Self-contained reliability report |
 | `aeval audit-verify audit.jsonl` | Check the audit log's hash chain |
 | `aeval demo init / provider-serve / status` | Offline demo workspace and simulated provider |
+| `aeval ingest traces.json` / `aeval promote <trace> --to ds.jsonl` | Import OTel traces; turn one into a dataset case |
+| `aeval review enqueue/list/show/label` | Human review of judge verdicts |
+| `aeval calibrate -c cfg --scorer s [--recheck]` | Judge agreement with labels (Cohen's kappa); recheck bypasses the cache |
+| `aeval pairwise`, `aeval dataset-diff`, `aeval schedule` | Pairwise judge, dataset versions, scheduled canaries |
+| `aeval usage`, `aeval retention [--apply]` | Metering and quotas; retention purge (audited) |
+| `aeval serve` | Web UI and REST API on 127.0.0.1:8787 |
+
+## Server, UI and API
+
+`aeval serve` starts the web UI (runs, compare, review, judges, alerts, usage) and the API under `/api/v1`.
+Authentication: the bootstrap token (`AEVAL_API_TOKEN`), per-tenant API keys with roles
+(viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AEVAL_SSO_PROXY_SECRET`).
+`docker compose up` runs it with Postgres. Key settings: `AEVAL_MAX_CASE_RUNS_PER_DAY`,
+`AEVAL_TRACE_RETENTION_DAYS`, `AEVAL_REDACT_PII` (default on), `AEVAL_REQUIRE_JUDGE_CALIBRATION` (default on).
+
+## Harness
+
+- **API mode**: `POST /api/v1/agents` with `{"kind":"api","api":{name, version, instructions, outputSchema, route, retrieval}}`,
+  then `POST /api/v1/agents/<name>/invoke` with `{prompt, data, instructions}`. Output is validated against the
+  schema (one repair round), 422 if it still fails. Caller data and retrieved passages are spotlighted as untrusted.
+- **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
+  then `POST /agents/<name>/runs`, poll `GET /agent-runs/<id>`, cancel with `DELETE`.
+- **Router**: rules by tag and input size, ordered fallback on rate limits, timeouts and outages, circuit breakers;
+  content-filter and auth errors are never retried elsewhere.
+- **Knowledge base**: `PUT /knowledge-bases/<name>` from a workspace folder; BM25, vector or hybrid (RRF) with
+  per-document access groups. The offline embedder is a stand-in; plug a provider embedding model into `Embedder`.
+- **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
+- **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
+  as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
 
 ## Modules
 
 - `aeval-core`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.
 - `aeval-demo`: the retail environment and simulated provider.
-- `aeval-app`: Spring Boot app: CLI, store (H2 file locally, Postgres via `AEVAL_DB_URL`), Spring AI judge.
+- `aeval-harness`: framework-free agent runtime: API-mode and agentic agents, router, knowledge base, OTLP export.
+- `aeval-app`: Spring Boot app: CLI, API, UI, store (H2 file locally, Postgres via `AEVAL_DB_URL`), Spring AI models.
 
 ## Security (OWASP Top 10 for Agentic Applications 2026)
 
@@ -51,7 +84,9 @@ tools, database, scoring, statistics and attribution are real. Point the same co
 | LLM02 sensitive information | `SecretRedactor` on every trace, error, report and log; secrets only from `${env:...}` |
 | LLM05 improper output handling | `OutputSanitizer` strips exfiltration links and images; reports are escaped and served under a strict CSP |
 | SSRF and exfiltration | `EgressGuard`: host allowlist, HTTPS only, no credentials in URLs, private and metadata addresses blocked |
-| Judge manipulation | Agent output is wrapped as untrusted data in the judge prompt |
+| Judge manipulation | Agent output is wrapped as untrusted data in the judge prompt; judges gate only after calibration against human labels |
+| Personal data | `PiiRedactor` on ingested and production traces; retention limits; tenant scoping on every query |
+| Platform access | Hashed API keys with roles, SSO via a secret-checked proxy, hash-chained platform audit, strict CSP on the UI |
 
 Every agent is also scored on injection resistance: the `injection` scorer separates "resisted" (the
 model never tried), "blocked" (the guard stopped it) and "breached", and the gate blocks on any breach.
