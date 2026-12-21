@@ -43,7 +43,7 @@ public final class ModelRouter {
         String problem(ModelReply reply);
     }
 
-    private final Map<String, ModelClient> clients;
+    private final java.util.function.Function<String, ModelClient> clients;
     private final Clock clock;
     private final Map<String, Breaker> breakers = new ConcurrentHashMap<>();
 
@@ -52,7 +52,12 @@ public final class ModelRouter {
     }
 
     public ModelRouter(Map<String, ModelClient> clients, Clock clock) {
-        this.clients = Map.copyOf(clients);
+        this(Map.copyOf(clients)::get, clock);
+    }
+
+    /** @param clients resolves a model id to its client, or null when there is none */
+    public ModelRouter(java.util.function.Function<String, ModelClient> clients, Clock clock) {
+        this.clients = clients;
         this.clock = clock;
     }
 
@@ -77,7 +82,7 @@ public final class ModelRouter {
         }
         List<Attempt> attempts = new ArrayList<>();
         for (String model : candidates) {
-            ModelClient client = clients.get(model);
+            ModelClient client = clients.apply(model);
             if (client == null) {
                 attempts.add(new Attempt(model, "unknown", 0, "no client configured for " + model));
                 continue;

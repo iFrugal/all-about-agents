@@ -47,9 +47,11 @@ public class EvalService {
     private final ReviewService reviews;
 
     private final dev.agentrel.app.platform.Metering metering;
+    private final dev.agentrel.app.harness.AgentService agents;
 
     public EvalService(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache, TraceStore traces, ReviewService reviews,
-                       dev.agentrel.app.platform.Metering metering) {
+                       dev.agentrel.app.platform.Metering metering, dev.agentrel.app.harness.AgentService agents) {
+        this.agents = agents;
         this.metering = metering;
         this.store = store;
         this.judge = judge;
@@ -102,7 +104,8 @@ public class EvalService {
     public TargetRegistry targets(String tenant) {
         TargetRegistry reg = new TargetRegistry()
                 .register("retail-sim", RetailTarget::new)
-                .register("traces", spec -> new ImportedTraceTarget(spec, traces, tenant));
+                .register("traces", spec -> new ImportedTraceTarget(spec, traces, tenant))
+                .register("agent", spec -> new dev.agentrel.app.harness.AgentTarget(spec, agents, tenant));
         reg.register("conversation", spec -> conversation(spec, reg));
         return reg;
     }

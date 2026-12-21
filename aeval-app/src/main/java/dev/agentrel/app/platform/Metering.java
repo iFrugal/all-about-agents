@@ -66,13 +66,23 @@ public class Metering {
             out += c.trace().usage().outputTokens();
             cost += c.trace().usage().costUsd();
         }
+        add(tenant, 1, r.results().size(), new dev.agentrel.core.model.Usage(in, out, cost));
+    }
+
+    /** Agent calls served by the harness count as one run and one case run each. */
+    @Transactional
+    public void recordAgentCall(String tenant, dev.agentrel.core.model.Usage u) {
+        add(tenant, 1, 1, u);
+    }
+
+    private synchronized void add(String tenant, int runs, int caseRuns, dev.agentrel.core.model.Usage u) {
         Date day = Date.valueOf(today());
-        int n = jdbc.sql("update usage_daily set runs = runs + 1, case_runs = case_runs + ?, input_tokens = input_tokens + ?, "
+        int n = jdbc.sql("update usage_daily set runs = runs + ?, case_runs = case_runs + ?, input_tokens = input_tokens + ?, "
                         + "output_tokens = output_tokens + ?, cost_usd = cost_usd + ? where tenant_id = ? and usage_day = ?")
-                .params(r.results().size(), in, out, cost, tenant, day).update();
+                .params(runs, caseRuns, u.inputTokens(), u.outputTokens(), u.costUsd(), tenant, day).update();
         if (n == 0) {
-            jdbc.sql("insert into usage_daily (tenant_id, usage_day, runs, case_runs, input_tokens, output_tokens, cost_usd) values (?, ?, 1, ?, ?, ?, ?)")
-                    .params(tenant, day, r.results().size(), in, out, cost).update();
+            jdbc.sql("insert into usage_daily (tenant_id, usage_day, runs, case_runs, input_tokens, output_tokens, cost_usd) values (?, ?, ?, ?, ?, ?, ?)")
+                    .params(tenant, day, runs, caseRuns, u.inputTokens(), u.outputTokens(), u.costUsd()).update();
         }
     }
 
