@@ -140,6 +140,12 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces, answers and errors from the moment they are set (other servers learn them within 30 seconds). Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Resumable eval runs**: runs started with `POST /runs` are kept in the database with a checkpoint of every
+  finished case trial. A run that failed, or stopped sending heartbeats (`agents.runs.stale-after`, default 5
+  minutes) because the server restarted, can be resumed with `POST /runs/<id>/resume`: finished cases are kept and
+  only the rest run. A run whose suite or dataset changed is not resumed. Each execution holds the run under its own
+  token, so an execution that was taken over can no longer write. `GET /runs` lists recent runs; the Eval runs page
+  shows the ones that stopped part way with a Resume button.
 - **Scheduled judge drift checks**: `PUT /judge-checks/<name>` with `{config, scorer, cron, maxDrop, webhookUrl}`
   (editor) makes an LLM judge grade its human-labeled items again on a schedule, with no cache. If agreement
   (kappa) falls by more than `maxDrop` (default 0.1) or the judge can no longer gate, a JUDGE drift alert is raised

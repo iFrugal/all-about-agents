@@ -84,6 +84,10 @@ export const q = {
       enabled: Boolean(baseline && current),
       staleTime: Infinity,
     }),
+  evalRuns: queryOptions({
+    queryKey: ['evalRuns'],
+    queryFn: () => ok(api.GET('/api/v1/runs', { params: { query: { limit: 50 } } })),
+  }),
   evalRun: (jobId: string) =>
     queryOptions({
       queryKey: ['evalRun', jobId],

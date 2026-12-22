@@ -108,10 +108,10 @@ function JobStatus({ id, path }: { id: string; path: string }) {
   }, [status, client]);
   if (job.error)
     return <ErrorNotice error={job.error} title="Lost track of the run" retry={() => void job.refetch()} />;
-  if (status === 'failed')
+  if (status === 'failed' || status === 'interrupted')
     return (
-      <Notice tone="bad" title={`${path} failed to run`}>
-        {job.data?.error}
+      <Notice tone="bad" title={status === 'failed' ? `${path} failed to run` : `${path} stopped part way`}>
+        {job.data?.error ?? 'The server stopped while it ran.'} <ResumeButton id={id} done={job.data?.done ?? 0} />
       </Notice>
     );
   if (status === 'done') {
@@ -125,7 +125,58 @@ function JobStatus({ id, path }: { id: string; path: string }) {
   }
   return (
     <p role="status" className="hint">
-      Running {path}. You can leave this page; the result appears in the list of runs.
+      Running {path}
+      {job.data ? `: ${job.data.done} of ${job.data.total} cases done` : ''}. You can leave this page; the result
+      appears in the list of runs.
     </p>
+  );
+}
+
+/** Resumes a run that stopped part way. The cases it finished are kept. */
+export function ResumeButton({ id, done }: { id: string; done: number }) {
+  const { can } = useSession();
+  const client = useQueryClient();
+  const resume = useMutation({
+    mutationFn: () => ok(api.POST('/api/v1/runs/{jobId}/resume', { params: { path: { jobId: id } } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['evalRun', id] });
+      void client.invalidateQueries({ queryKey: ['evalRuns'] });
+    },
+  });
+  if (!can('EDITOR')) return null;
+  return (
+    <>
+      <Button small busy={resume.isPending} onClick={() => resume.mutate()}>
+        Resume, keeping {done} finished {done === 1 ? 'case' : 'cases'}
+      </Button>
+      <ErrorNotice error={resume.error} title="The run did not resume" />
+    </>
+  );
+}
+
+/** Runs started here that stopped part way, so they can be resumed after a restart. */
+export function UnfinishedRuns() {
+  const runs = useQuery(q.evalRuns);
+  const stopped = (runs.data ?? []).filter((r) => r.resumable);
+  if (!stopped.length) return null;
+  return (
+    <Card
+      title="Runs that stopped part way"
+      hint="Resuming keeps the cases a run finished and runs only the rest."
+      flush
+    >
+      <Table
+        caption="Runs that stopped part way"
+        rows={stopped}
+        rowKey={(r) => r.id}
+        columns={[
+          { head: 'Suite', cell: (r) => <span className="mono">{r.config}</span> },
+          { head: 'Started', cell: (r) => when(r.startedAt) },
+          { head: 'Done', num: true, cell: (r) => `${r.done} of ${r.total}` },
+          { head: 'Why', cell: (r) => r.error ?? 'The server stopped while it ran' },
+          { head: 'Actions', quiet: true, cell: (r) => <ResumeButton id={r.id} done={r.done} /> },
+        ]}
+      />
+    </Card>
   );
 }

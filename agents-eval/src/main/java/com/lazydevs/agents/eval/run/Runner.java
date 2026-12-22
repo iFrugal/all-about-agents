@@ -74,22 +74,35 @@ public final class Runner {
 
     public ExperimentResult run(ExperimentConfig cfg, String configHash, Dataset dataset, Target target,
                                 Listener listener, java.util.Set<String> advisoryScorers) {
-        Instant started = Instant.now();
+        return run(cfg, configHash, dataset, target, listener, advisoryScorers, List.of(), Instant.now());
+    }
+
+    /**
+     * Resumes a run: the case trials in {@code prior} are kept as they were and not run again; the rest run now.
+     * {@code started} is when the run first started.
+     */
+    public ExperimentResult run(ExperimentConfig cfg, String configHash, Dataset dataset, Target target,
+                                Listener listener, java.util.Set<String> advisoryScorers, List<CaseResult> prior, Instant started) {
+        java.util.Set<String> doneKeys = new java.util.HashSet<>();
+        prior.forEach(r -> doneKeys.add(r.caseId() + "#" + r.trial()));
         CaseScorer scorer = new CaseScorer(registry, cfg.scorers(), cfg.passThresholdOrDefault(), scorerContext, advisoryScorers);
         int trials = cfg.trialsOrDefault();
         int total = dataset.cases().size() * trials;
-        Semaphore permits = new Semaphore(cfg.concurrencyOrDefault());
-        List<CaseResult> results = new ArrayList<>();
+        Semaphore permits = new Semaphore(cfg.concurrencyOrDefault(), true);
+        List<CaseResult> results = new ArrayList<>(prior);
         int timeout = cfg.target().timeoutOrDefault();
         int retries = cfg.target().retriesOrDefault();
         RateLimiter limiter = new RateLimiter(cfg.target().rateLimitPerSecond());
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            // Results are handed to the listener as each finishes, so a checkpoint never waits behind a slow case.
+            java.util.concurrent.ExecutorCompletionService<CaseResult> completion = new java.util.concurrent.ExecutorCompletionService<>(pool);
             List<Future<CaseResult>> futures = new ArrayList<>();
             for (EvalCase c : dataset.cases()) {
                 for (int trial = 1; trial <= trials; trial++) {
                     final int tr = trial;
+                    if (doneKeys.contains(c.id() + "#" + trial)) continue;
                     // Model calls inside count against the caller's tenant LLM limits.
-                    futures.add(pool.submit(LlmCallContext.propagate(() -> {
+                    futures.add(completion.submit(LlmCallContext.propagate(() -> {
                         permits.acquire();
                         try {
                             limiter.acquire();
@@ -101,11 +114,11 @@ public final class Runner {
                     })));
                 }
             }
-            int done = 0;
-            for (Future<CaseResult> f : futures) {
+            int done = results.size();
+            for (int left = futures.size(); left > 0; left--) {
                 CaseResult r;
                 try {
-                    r = f.get();
+                    r = completion.take().get();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("run interrupted", e);
@@ -116,6 +129,10 @@ public final class Runner {
                 listener.onResult(++done, total, r);
             }
         }
+        // Report in dataset order, then trial, whatever order they finished in.
+        Map<String, Integer> order = new java.util.HashMap<>();
+        for (EvalCase c : dataset.cases()) order.putIfAbsent(c.id(), order.size());
+        results.sort(java.util.Comparator.<CaseResult>comparingInt(r -> order.getOrDefault(r.caseId(), Integer.MAX_VALUE)).thenComparingInt(CaseResult::trial));
         VersionStamp stamp = stamp(cfg, configHash, dataset, target, results);
         return new ExperimentResult(newId(), cfg.name(), started, Instant.now(), stamp, trials,
                 cfg.passThresholdOrDefault(), cfg.experimentThresholdOrDefault(), results, Summaries.of(results));

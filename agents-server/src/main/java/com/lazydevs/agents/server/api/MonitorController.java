@@ -71,8 +71,9 @@ public class MonitorController {
     public MonitorReport get(HttpServletRequest req, @PathVariable String name, @RequestParam(defaultValue = "50") int limit) {
         String tenant = Principal.of(req).require(Role.VIEWER).tenant();
         int n = Math.clamp(limit, 1, 500);
-        return new MonitorReport(online.find(tenant, name).map(MonitorView::of).orElse(null), online.summary(tenant, name, n),
-                online.recent(tenant, name, n).stream().map(OnlineScoreView::of).toList());
+        var recent = online.recent(tenant, name, n);
+        return new MonitorReport(online.find(tenant, name).map(MonitorView::of).orElse(null), online.summary(tenant, name, recent),
+                recent.stream().map(OnlineScoreView::of).toList());
     }
 
     @Operation(summary = "Set an agent's live-traffic monitor")

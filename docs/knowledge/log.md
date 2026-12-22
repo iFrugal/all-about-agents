@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Resumable eval runs (EvalRunStore, V17, owner-token fencing).
 * 2026-12-23 - An agentic agent with a knowledge base is always offered `kb_search`, whether or not `agent.tools` lists it.
 * 2026-12-23 - Scheduled judge checks follow the rules of the scheduled canaries (`CheckRunner`, V26), and a failed judge call is an error, not a disagreement.
 * 2026-12-23 - Overrides also work on errored cases; the summary, the gate and every drift comparison keep using the scored results.

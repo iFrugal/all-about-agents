@@ -62,18 +62,33 @@ public class EvalService {
     }
 
     public ExperimentResult run(String tenant, Prepared p, Runner.Listener listener) {
+        Executed e = execute(tenant, p, listener, List.of(), java.time.Instant.now());
+        save(tenant, e);
+        return e.result();
+    }
+
+    /** A run that finished. {@code tokensCounted} says that its tokens are in the usage already, see {@link Metering#record}. */
+    public record Executed(ExperimentResult result, boolean tokensCounted) {}
+
+    /** Runs the case trials not in {@code prior} and returns the whole result, unsaved. */
+    public Executed execute(String tenant, Prepared p, Runner.Listener listener, List<com.lazydevs.agents.eval.model.CaseResult> prior,
+                                    java.time.Instant started) {
         var cfg = p.loaded().config();
-        metering.check(tenant, p.dataset().cases().size() * cfg.trialsOrDefault());
+        metering.check(tenant, Math.max(0, p.dataset().cases().size() * cfg.trialsOrDefault() - prior.size()));
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
         var target = targets(tenant).create(cfg.target());
         var advisory = advisoryJudges(tenant, p);
         // A slow eval that finishes is worth more than a fast one with errors, so its calls wait longer for rate limits.
         ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> RateLimitWait.upTo(limits.evalMaxWait())
-                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory)));
-        store.save(tenant, r);
-        metering.record(tenant, r, target.usageCounted());
-        return r;
+                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory, prior, started)));
+        return new Executed(r, target.usageCounted());
+    }
+
+    /** Stores a finished run and counts it in the usage of the tenant, once, with the case trials it kept from before a resume. */
+    public void save(String tenant, Executed e) {
+        store.save(tenant, e.result());
+        metering.record(tenant, e.result(), e.tokensCounted());
     }
 
     /** LLM judges in this config that have not passed calibration; they report but do not gate. */

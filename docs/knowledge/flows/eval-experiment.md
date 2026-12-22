@@ -18,6 +18,12 @@ The trace records it apart as `waitedMs`, so a latency limit judges the agent an
 A case that gave up waiting is not repeated by the target's `retries`.
 An errored case carries the reason from the agent's own trace, with the steps and tokens of the failed call (`TargetFailure`).
 
+# Resume
+`POST /runs` goes through `EvalRuns`, which stores the run (`EvalRunStore`, `V17`), checkpoints each finished case trial under the execution's owner token and sends heartbeats.
+A failed run, or one with a stale heartbeat, can be claimed by `POST /runs/{id}/resume`.
+The resume gets a new token, so the writes of the old execution are refused, and `Runner` skips the checkpointed trials.
+The hashes of the suite's config and dataset must be unchanged.
+
 # Notes and overrides
 People can comment on a case run or mark it passed or failed with a reason (`ResultNoteStore`), also one that errored.
 Overrides are a layer beside the scored run: only `passRateWithOverrides` of `GET /experiments/{id}/notes` applies them.

@@ -905,7 +905,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List eval runs started through the API, newest first, with any that stopped part way */
+        get: operations["listEvalRuns"];
         put?: never;
         /** Start an eval run from a config in the workspace */
         post: operations["startEvalRun"];
@@ -926,6 +927,23 @@ export interface paths {
         get: operations["getEvalRun"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{jobId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume an eval run that stopped part way. Finished cases are kept; the rest run now */
+        post: operations["resumeEvalRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1803,15 +1821,22 @@ export interface components {
             rules?: components["schemas"]["RouteRule"][] | null;
         };
         RunJob: {
+            config: string;
+            /** Format: int32 */
+            done: number;
             error: string | null;
             experimentId: string | null;
             id: string;
             /** Format: double */
             passRate: number | null;
+            resumable: boolean;
             /** Format: int32 */
             scorerErrors: number | null;
+            startedAt: string;
             status: string;
             tenant: string;
+            /** Format: int32 */
+            total: number;
         };
         RunStarted: {
             runId: string;
@@ -4123,6 +4148,37 @@ export interface operations {
             };
         };
     };
+    listEvalRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     startEvalRun: {
         parameters: {
             query?: never;
@@ -4169,6 +4225,46 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeEvalRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumed. Poll the run for its result */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"];
+                };
+            };
+            /** @description Not resumable: finished, still running, or the suite changed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

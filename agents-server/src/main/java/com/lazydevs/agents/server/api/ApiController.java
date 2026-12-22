@@ -3,8 +3,6 @@ package com.lazydevs.agents.server.api;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
@@ -73,7 +71,7 @@ public class ApiController {
     private final Workspace workspace;
     private final ApiKeyService keys;
     private final PlatformAudit audit;
-    private final Map<String, RunJob> jobs = new ConcurrentHashMap<>();
+    private final com.lazydevs.agents.server.service.EvalRuns evalRuns;
     private final ReviewService reviews;
     private final Promoter promoter;
     private final ConfigCatalog configs;
@@ -82,7 +80,8 @@ public class ApiController {
 
     public ApiController(EvalService eval, ResultStore store, TraceStore traces, CanaryService canaries, Workspace workspace,
                          ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter, ConfigCatalog configs,
-                         Metering metering, Retention retention) {
+                         Metering metering, Retention retention, com.lazydevs.agents.server.service.EvalRuns evalRuns) {
+        this.evalRuns = evalRuns;
         this.configs = configs;
         this.metering = metering;
         this.retention = retention;
@@ -160,17 +159,19 @@ public class ApiController {
     /** {@code config} is a path inside the workspace. */
     public record EvalRunRequest(String config, String baseline) {}
 
-    /** Status of an eval run job, sent as the lower-case name: running, done or failed. */
-    enum JobStatus {
-        RUNNING, DONE, FAILED;
-
-        String value() {
-            return name().toLowerCase(java.util.Locale.ROOT);
+    /**
+     * An eval run started through the API. {@code status}: running, done, failed, or interrupted (it stopped sending
+     * heartbeats, for example because the server restarted). {@code resumable} runs keep their finished cases on resume.
+     * {@code scorerErrors} is how many times a scorer failed in the finished run.
+     */
+    public record RunJob(String id, String status, String tenant, String config, String experimentId, Double passRate, Integer scorerErrors,
+                         String error, int done, int total, boolean resumable, String startedAt) {
+        static RunJob of(com.lazydevs.agents.server.service.EvalRuns.View v) {
+            var r = v.run();
+            return new RunJob(r.id(), v.status(), r.tenant(), r.configPath(), r.experimentId(), r.passRate(), r.scorerErrors(), r.error(),
+                    r.done(), r.total(), v.resumable(), r.startedAt().toInstant().toString());
         }
     }
-
-    /** {@code scorerErrors} is how many times a scorer failed in the finished run. */
-    public record RunJob(String id, String status, String tenant, String experimentId, Double passRate, Integer scorerErrors, String error) {}
 
     public record GateVerdict(boolean pass, String experimentId, List<String> reasons) {}
 
@@ -179,32 +180,33 @@ public class ApiController {
     @PostMapping("/runs")
     public ResponseEntity<RunJob> startEvalRun(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        var prepared = eval.prepare(workspace.resolve(body.config()));
-        String jobId = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        RunJob job = new RunJob(jobId, JobStatus.RUNNING.value(), p.tenant(), null, null, null, null);
-        jobs.put(jobId, job);
-        audit.record(p.tenant(), p.actor(), "run.start", body.config(), null);
-        Thread.ofVirtual().start(() -> {
-            try {
-                ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
-                jobs.put(jobId, new RunJob(jobId, JobStatus.DONE.value(), p.tenant(), r.id(), r.summary().passRate(),
-                        r.summary().scorerErrorCount(), null));
-            } catch (RuntimeException e) {
-                jobs.put(jobId, new RunJob(jobId, JobStatus.FAILED.value(), p.tenant(), null, null, null, SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
-            }
-        });
-        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + jobId).body(job);
+        RunJob job = RunJob.of(evalRuns.start(p.tenant(), p.actor(), body.config()));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + job.id()).body(job);
     }
 
     @Operation(summary = "Get the progress of an eval run started through the API")
     @GetMapping("/runs/{jobId}")
     public RunJob getEvalRun(HttpServletRequest req, @PathVariable String jobId) {
         Principal p = Principal.of(req).require(Role.VIEWER);
-        RunJob job = jobs.get(jobId);
-        if (job == null || !p.tenant().equals(job.tenant())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        return job;
+        return evalRuns.find(p.tenant(), jobId).map(RunJob::of).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Operation(summary = "List eval runs started through the API, newest first, with any that stopped part way")
+    @GetMapping("/runs")
+    public List<RunJob> listEvalRuns(HttpServletRequest req, @RequestParam(defaultValue = "20") int limit) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return evalRuns.list(p.tenant(), Math.clamp(limit, 1, 200)).stream().map(RunJob::of).toList();
+    }
+
+    @Operation(summary = "Resume an eval run that stopped part way. Finished cases are kept; the rest run now")
+    @ApiResponse(responseCode = "202", description = "Resumed. Poll the run for its result")
+    @ApiResponse(responseCode = "409", description = "Not resumable: finished, still running, or the suite changed")
+    @PostMapping("/runs/{jobId}/resume")
+    public ResponseEntity<RunJob> resumeEvalRun(HttpServletRequest req, @PathVariable String jobId) throws Exception {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        if (evalRuns.find(p.tenant(), jobId).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        RunJob job = RunJob.of(evalRuns.resume(p.tenant(), p.actor(), jobId));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + job.id()).body(job);
     }
 
     @Operation(summary = "Run the release gate and wait for the verdict")
@@ -471,6 +473,11 @@ public class ApiController {
         return store.find(p.tenant(), idOrBaseline)
                 .or(() -> store.baseline(p.tenant(), idOrBaseline).flatMap(x -> store.find(p.tenant(), x)))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @ExceptionHandler(com.lazydevs.agents.server.service.EvalRuns.NotResumable.class)
+    public ResponseEntity<Map<String, String>> notResumable(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
