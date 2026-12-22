@@ -34,6 +34,16 @@ public final class AgenticAgent {
 
     public record Run(RunStatus status, String answer, Trace trace) {}
 
+    /**
+     * What a tool call can see of the run that made it, so a subagent called as a tool runs inside its caller: same
+     * cancellation, at most the caller's scopes, at most the caller's remaining budget, and its spending charged to it.
+     */
+    public record Caller(String agent, Cancellation cancel, int depth, Set<String> scopes, long tokensLeft, double costLeft,
+                         java.util.function.Consumer<com.lazydevs.agents.eval.model.Usage> spent) {}
+
+    /** Bound while a tool call of this run executes. */
+    public static final ScopedValue<Caller> CALLER = ScopedValue.newInstance();
+
     private final AgentSpec spec;
     private final ModelRouter router;
     private final Supplier<GuardedToolbox> toolboxes;
@@ -57,6 +67,15 @@ public final class AgenticAgent {
     }
 
     /** Runs with a live listener: steps, streamed model text, tool calls and the result are reported as they happen. */
+    /** The same agent with other limits (used to give a subagent no more than its caller has left). */
+    public AgenticAgent withSpec(AgentSpec other) {
+        return new AgenticAgent(other, router, toolboxes, sanitizer);
+    }
+
+    public AgentSpec spec() {
+        return spec;
+    }
+
     public Run run(String task, Cancellation cancel, Set<String> narrowTo, RunListener listener) {
         String runId = "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         TraceRecorder rec = new TraceRecorder(spec.id(), runId);
@@ -64,6 +83,12 @@ public final class AgenticAgent {
         Set<String> scopes = new java.util.HashSet<>(spec.scopes());
         if (!narrowTo.isEmpty()) {
             scopes.retainAll(narrowTo);
+        }
+        // A subagent never holds a scope its caller does not.
+        Caller caller = CALLER.isBound() ? CALLER.get() : null;
+        int depth = caller == null ? 0 : caller.depth() + 1;
+        if (caller != null) {
+            scopes.retainAll(caller.scopes());
         }
         RunContext ctx = new RunContext(scopes);
         ctx.addTrusted(task);
@@ -122,7 +147,11 @@ public final class AgenticAgent {
                 Instant ts = Instant.now();
                 JsonNode args = call.arguments() == null ? Json.object() : call.arguments();
                 listener.toolCall(call.name(), args);
-                var res = box.call(call.name(), args, ctx);
+                var used = rec.usage();
+                var me = new Caller(spec.id(), cancel, depth, Set.copyOf(scopes),
+                        Math.max(0, spec.maxTokensOrDefault() - used.inputTokens() - used.outputTokens()),
+                        Math.max(0, spec.maxCostOrDefault() - used.costUsd()), rec::addUsage);
+                var res = ScopedValue.where(CALLER, me).call(() -> box.call(call.name(), args, ctx));
                 var last = ctx.toolCalls().isEmpty() ? null : ctx.toolCalls().get(ctx.toolCalls().size() - 1);
                 listener.toolResult(call.name(), res.ok(), last == null ? (res.ok() ? "allowed" : "error") : last.decision());
                 rec.span(Span.TOOL, "execute_tool " + call.name(), args, res.raw(), ts, null, null, res.ok() ? null : res.text());

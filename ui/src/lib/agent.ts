@@ -57,16 +57,33 @@ export function patchRetrieval(def: AgentDefinition, retrieval: AgentDefinition[
 
 /** An agentic agent may only call tools it lists, so the list always follows the definitions. */
 export function withTools(def: AgentDefinition, tools: HttpToolDef[]): AgentDefinition {
-  return listTools(def, tools, platformToolNames(def));
+  return listTools(def, tools, otherToolNames(def));
 }
 
 /** The listed tools that come from the platform: neither defined by this agent nor the knowledge base search. */
-export function platformToolNames(def: AgentDefinition): string[] {
+/** Tools listed by name only: platform tools and subagents. */
+function otherToolNames(def: AgentDefinition): string[] {
   const own = new Set([KB_TOOL, ...(def.tools ?? []).map((t) => t.name)]);
   return (def.agent?.tools ?? []).filter((name) => !own.has(name));
 }
 
-export const withPlatformTools = (def: AgentDefinition, names: string[]) => listTools(def, def.tools ?? [], names);
+/** Another agentic agent called as a tool. */
+export const SUBAGENT_PREFIX = 'subagent_';
+
+export const platformToolNames = (def: AgentDefinition) =>
+  otherToolNames(def).filter((name) => !name.startsWith(SUBAGENT_PREFIX));
+
+/** The agents this agent may hand tasks to. */
+export const subagentNames = (def: AgentDefinition) =>
+  otherToolNames(def)
+    .filter((name) => name.startsWith(SUBAGENT_PREFIX))
+    .map((name) => name.slice(SUBAGENT_PREFIX.length));
+
+export const withPlatformTools = (def: AgentDefinition, names: string[]) =>
+  listTools(def, def.tools ?? [], [...names, ...subagentNames(def).map((n) => SUBAGENT_PREFIX + n)]);
+
+export const withSubagents = (def: AgentDefinition, agents: string[]) =>
+  listTools(def, def.tools ?? [], [...platformToolNames(def), ...agents.map((n) => SUBAGENT_PREFIX + n)]);
 
 function listTools(def: AgentDefinition, tools: HttpToolDef[], platform: string[]): AgentDefinition {
   const names = [...new Set([...tools.map((t) => t.name), ...platform])];

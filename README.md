@@ -105,6 +105,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,
   cancel with `DELETE`. Runs execute on virtual threads.
+- **Subagents**: list `subagent_<name>` in an agentic agent's `tools` to let it hand a task to another agentic agent
+  (its published version). The subagent keeps its own tools and limits, but never more than the caller's remaining
+  budget or its scopes; it stops when the caller is cancelled, its spending counts toward the caller, and its trace is
+  saved under `agent-<name>`. Cycles are refused and calls nest at most 3 deep.
 - **Approval inbox**: a tool that needs approval (irreversible ones always do) pauses its run, which shows status
   `waiting_approval`. `GET /approvals` lists what waits; `POST /approvals/<id>/approve` or `/deny` (editor role,
   optional note) decides it, once; the arguments are shown with secrets removed. A request not decided within

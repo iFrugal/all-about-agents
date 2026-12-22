@@ -346,3 +346,20 @@ test('suggests dataset cases and adds one only when a person approves it', async
   await expect(decided.getByText('Approved')).toBeVisible();
   await expect(decided.getByText('Too close to the original.')).toBeVisible();
 });
+
+test('lets an agentic agent call another agent', async ({ page, request }) => {
+  const agent = { name: 'team-lead', version: '1', tools: [], route: { fallback: ['stub:small'] } };
+  const saved = await request.post('/api/v1/agents', {
+    headers: { Authorization: `Bearer ${KEY}` },
+    data: { kind: 'agentic', agent, tools: [] },
+  });
+  expect(saved.ok()).toBe(true);
+  await signIn(page, '/agents/team-lead/tools');
+  const table = page.getByRole('table', { name: 'Agents this agent can call' });
+  await table.getByLabel('returns-helper').check();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Save version 2' }).click();
+  await expect
+    .poll(async () => (await get<{ agent: { tools: string[] } }>(request, '/agents/team-lead')).agent.tools)
+    .toEqual(['subagent_returns-helper']);
+});

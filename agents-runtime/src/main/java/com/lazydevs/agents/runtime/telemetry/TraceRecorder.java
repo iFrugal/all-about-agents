@@ -54,6 +54,13 @@ public final class TraceRecorder {
         model = new ModelInfo(r.model(), r.reply().reportedModel() == null ? r.model() : r.reply().reportedModel(), r.reply().fingerprint());
     }
 
+    /** Adds what a subagent spent, so this run's budget and usage include it. */
+    public synchronized void addUsage(com.lazydevs.agents.eval.model.Usage u) {
+        in += u.inputTokens();
+        out += u.outputTokens();
+        cost += u.costUsd();
+    }
+
     public synchronized void failedRoute(List<ModelRouter.Attempt> attempts, Instant s) {
         for (ModelRouter.Attempt a : attempts) {
             spans.add(new Span("s" + (++seq), "root", Span.MODEL, "chat " + a.model(), null, null, s, Instant.now(), null, null,

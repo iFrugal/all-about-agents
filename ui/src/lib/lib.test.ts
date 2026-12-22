@@ -14,6 +14,8 @@ import {
   switchKind,
   toolProblems,
   withPlatformTools,
+  withSubagents,
+  subagentNames,
   withTools,
 } from './agent';
 import { clearDrafts, listDrafts, readDraft, writeDraft } from './drafts';
@@ -61,6 +63,16 @@ describe('agent definitions', () => {
     expect(changed.agent?.tools).toEqual(['search_orders', KB_TOOL]);
     expect(platformToolNames(changed)).toEqual(['search_orders']);
     expect(withPlatformTools(changed, []).agent?.tools).toEqual([KB_TOOL]);
+  });
+
+  it('keeps subagents apart from platform tools', () => {
+    const def = withSubagents(withPlatformTools(newAgent('agentic', 'lead'), ['search_orders']), ['researcher']);
+    expect(def.agent?.tools).toEqual(['search_orders', 'subagent_researcher']);
+    expect(platformToolNames(def)).toEqual(['search_orders']);
+    expect(subagentNames(def)).toEqual(['researcher']);
+    expect(withPlatformTools(def, []).agent?.tools).toEqual(['subagent_researcher']);
+    expect(withTools(def, [tool()]).agent?.tools).toEqual(['policy_lookup', 'search_orders', 'subagent_researcher']);
+    expect(withSubagents(def, []).agent?.tools).toEqual(['search_orders']);
   });
 
   it('says what is missing and where to fix it', () => {

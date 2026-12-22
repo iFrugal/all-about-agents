@@ -8,6 +8,7 @@ tags: [flow, harness]
 1. `AgentRuntime.start` builds the agent once to validate it, records the run (`RunStatus.RUNNING`), opens its event buffer and audits it.
 2. The run executes on a virtual thread inside `ScopedValue.where(LlmCallContext.TENANT, tenant)`.
 3. `AgenticAgent` loops: [ModelRouter](../interfaces/model-router.md) call, then tool calls through `GuardedToolbox`. Streamed text passes `RedactingDeltaSink`; tool calls, results and steps are published to `RunEvents`.
+3a. A `subagent_<name>` tool runs another agentic agent inside this run (`Subagent`): `AgenticAgent.CALLER` carries the caller's cancellation, scopes, depth and remaining budget; the subagent's limits are capped by it and its usage is added to the caller's. `AgentRuntime` refuses cycles and nesting past 3 when it builds the agent.
 4. A tool needing a person goes to the [approval flow](approval.md); the run shows `waiting_approval`.
 5. It ends `ok`, `step_limit`, `budget`, `cancelled` or `failed`; usage is metered, the trace saved, a `finished` event published.
 

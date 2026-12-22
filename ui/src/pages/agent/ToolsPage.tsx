@@ -26,8 +26,11 @@ import {
   KB_TOOL,
   kindOf,
   platformToolNames,
+  SUBAGENT_PREFIX,
+  subagentNames,
   toolProblems,
   withPlatformTools,
+  withSubagents,
   withTools,
 } from '../../lib/agent';
 import { plural } from '../../lib/format';
@@ -212,6 +215,7 @@ function Tools() {
         </Empty>
       )}
       <PlatformTools />
+      <Subagents />
     </>
   );
 }
@@ -273,6 +277,54 @@ function PlatformTools() {
             head: 'Effect',
             cell: (t) => (known.has(t.name) ? <Effect tool={t} /> : <Chip tone="bad">No longer offered</Chip>),
           },
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** Other agentic agents this one may hand a task to. Each runs with its own limits, inside this agent's budget and scopes. */
+function Subagents() {
+  const { def, name, update, editable } = useAgent();
+  const agents = useQuery(q.agents);
+  if (!agents.data) return null;
+  const chosen = subagentNames(def);
+  const candidates = [
+    ...new Set([...agents.data.filter((a) => a.kind === 'agentic' && a.name !== name).map((a) => a.name), ...chosen]),
+  ];
+  if (!candidates.length) return null;
+  return (
+    <Card
+      title="Other agents it can call"
+      hint="A called agent works with its own tools and limits, but never more than this agent's remaining budget or its permissions. Calls nest at most 3 deep."
+      flush
+    >
+      <Table
+        caption="Agents this agent can call"
+        rows={candidates}
+        rowKey={(a) => a}
+        columns={[
+          {
+            head: 'Agent',
+            cell: (a) => (
+              <label className="check mono">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(a)}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    update((d) => {
+                      const others = subagentNames(d).filter((n) => n !== a);
+                      return withSubagents(d, on ? [...others, a] : others);
+                    });
+                  }}
+                />
+                {a}
+              </label>
+            ),
+          },
+          { head: 'Called as', cell: (a) => <span className="mono">{SUBAGENT_PREFIX + a}</span> },
         ]}
       />
     </Card>
