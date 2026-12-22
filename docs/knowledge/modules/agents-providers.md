@@ -10,7 +10,18 @@ tags: [module, llm, providers]
 - `ProviderRegistry` and `ModelCatalog`: model ids are `provider:model`; every client is wrapped in `RateLimitedModelClient`.
 - `SpringAiModelClient`: the [ModelClient](../interfaces/model-client.md) over Spring AI chat and streaming models; maps 429, 401/403 and timeouts to `ModelException` kinds and reads `Retry-After`.
 - `SpringAiJudgeGateway`: the LLM judge on any provider.
+- `ParameterAdaptingChatModel`: wraps the OpenAI, compatible and Azure chat models; see below.
 - `LlmLimitProperties` (`agents.llm.limits`) and the default [LlmRateLimiter](../interfaces/llm-rate-limiter.md) bean.
+
+# Models that reject max_tokens or temperature
+Newer OpenAI models answer 400 to `max_tokens` (they take `max_completion_tokens`) and to any temperature but their default.
+An Azure deployment name says nothing about the model behind it, so no names are listed in the code.
+`ParameterAdaptingChatModel` reads the provider's 400, moves the limit to `max_completion_tokens` or drops the temperature, and sends the request again.
+It retries at most once per parameter, and a stream only before its first chunk.
+The model is remembered for the life of the process, so later calls are right the first time, and each adaptation logs one WARN.
+Servers that accept the parameters see unchanged requests, and every other error propagates as it was.
+When the temperature is dropped, judge scores on that model are not reproducible at a fixed temperature.
+`max_completion_tokens` also counts hidden reasoning tokens, so a small limit can leave no room for the answer.
 
 # Depends on
 [agents-runtime](agents-runtime.md), Spring AI 2.1. See [any LLM provider](../decisions/any-llm-provider.md).

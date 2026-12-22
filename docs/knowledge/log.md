@@ -1,3 +1,4 @@
 # Log
 
+* 2026-12-23 - agents-providers: OpenAI and Azure models that reject `max_tokens` or `temperature` are adapted to and remembered.
 * 2026-12-22 - First bundle: modules, interfaces, flows and decisions, written from the code at the store-interfaces commit.

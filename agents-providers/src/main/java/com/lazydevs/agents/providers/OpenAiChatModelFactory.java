@@ -18,6 +18,6 @@ public class OpenAiChatModelFactory implements ChatModelFactory {
     public ChatModel create(ProviderConfig p, String model, String apiKey) {
         var b = OpenAiChatOptions.builder().model(model).timeout(p.timeout()).maxRetries(p.retries()).apiKey(apiKey);
         if (p.endpoint() != null) b.baseUrl(p.endpoint());
-        return OpenAiChatModel.builder().options(b.build()).build();
+        return new ParameterAdaptingChatModel(p.name() + ":" + model, OpenAiChatModel.builder().options(b.build()).build());
     }
 }

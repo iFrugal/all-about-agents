@@ -7,11 +7,20 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+import tools.jackson.databind.JsonNode;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -19,6 +28,7 @@ import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.judge.JudgeRequest;
 import com.lazydevs.agents.runtime.model.ChatMessage;
+import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelRequest;
 import com.lazydevs.agents.runtime.model.ToolSpec;
 
@@ -27,6 +37,7 @@ import com.lazydevs.agents.runtime.model.ToolSpec;
  * Azure path is verified before real credentials exist: deployment in the URL path, api-version, the api-key
  * header, tool definitions out and tool calls back.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ProviderRegistryTest {
 
     record Seen(String method, String path, String query, String apiKey, String auth, String body) {}
@@ -36,6 +47,8 @@ class ProviderRegistryTest {
     volatile String reply;
     volatile int status = 200;
     volatile String streamReply;
+    /** Request body to the error body of a 400, or null to accept the request. */
+    volatile Function<JsonNode, String> rejects = b -> null;
 
     @BeforeEach
     void start() throws Exception {
@@ -44,6 +57,15 @@ class ProviderRegistryTest {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getPath(), ex.getRequestURI().getQuery(),
                     ex.getRequestHeaders().getFirst("api-key"), ex.getRequestHeaders().getFirst("Authorization"), body));
+            String rejection = rejects.apply(Json.parse(body));
+            if (rejection != null) {
+                byte[] error = rejection.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", "application/json");
+                ex.sendResponseHeaders(400, error.length);
+                ex.getResponseBody().write(error);
+                ex.close();
+                return;
+            }
             boolean streaming = body.contains("\"stream\":true") && streamReply != null;
             byte[] out = (streaming ? streamReply : reply).getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", streaming ? "text/event-stream" : "application/json");
@@ -201,5 +223,182 @@ class ProviderRegistryTest {
                 .hasMessageContaining("environment variable");
         var entra = new ProviderConfig("mi", ProviderConfig.AZURE, "https://x.openai.azure.com", null, "entra", null, null, null, null);
         entra.validate();
+    }
+
+    static final String MAX_TOKENS_REJECTED = """
+            {"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+             "type":"invalid_request_error","param":"max_tokens","code":"unsupported_parameter"}}""";
+    static final String TEMPERATURE_REJECTED = """
+            {"error":{"message":"Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported.",
+             "type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}""";
+
+    /** How reasoning models answer: one parameter is rejected at a time, max_tokens first. */
+    static String reasoningModel(JsonNode body) {
+        if (body.has("max_tokens")) return MAX_TOKENS_REJECTED;
+        if (body.has("temperature") && body.path("temperature").asDouble() != 1.0) return TEMPERATURE_REJECTED;
+        return null;
+    }
+
+    ProviderRegistry azure() {
+        return new ProviderRegistry(new ProviderProperties(List.of()), Map.of("AZURE_OPENAI_ENDPOINT", url(), "AZURE_OPENAI_API_KEY", "test-azure-key-123",
+                "AZURE_OPENAI_API_VERSION", "2024-10-21")::get);
+    }
+
+    ProviderRegistry local() {
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        return new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+    }
+
+    static SpringAiModelClient client(ProviderRegistry registry, String id) {
+        return new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), registry.chatModel(id));
+    }
+
+    JsonNode sent(int i) {
+        return Json.parse(seen.get(i).body());
+    }
+
+    static JudgeRequest judge(String provider, String model) {
+        return new JudgeRequest(new JudgeSpec(provider, model, 0.0, 200), "sys", "a-private-prompt", "judge-prompt/1", null);
+    }
+
+    static final ToolSpec KB_SEARCH = new ToolSpec("kb_search", "Search",
+            Json.parse("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"));
+
+    @Test
+    void aJudgeWorksOnAModelThatRejectsMaxTokensAndTemperatureAndTheModelIsRemembered(CapturedOutput output) {
+        rejects = ProviderRegistryTest::reasoningModel;
+        reply = completion("{\"score\":0.9}", null);
+        var gateway = new SpringAiJudgeGateway(azure());
+
+        assertThat(gateway.complete(judge("azure", "any-name")).text()).contains("0.9");
+        assertThat(seen).hasSize(3);
+        assertThat(sent(0).path("max_tokens").asInt()).isEqualTo(200);
+        assertThat(sent(1).has("max_tokens")).isFalse();
+        assertThat(sent(1).path("max_completion_tokens").asInt()).isEqualTo(200);
+        assertThat(sent(1).has("temperature")).isTrue();
+        assertThat(sent(2).has("max_tokens")).isFalse();
+        assertThat(sent(2).path("max_completion_tokens").asInt()).isEqualTo(200);
+        assertThat(sent(2).has("temperature")).isFalse();
+        assertThat(sent(2).path("messages")).isEqualTo(sent(0).path("messages"));
+        assertThat(seen).allSatisfy(s -> {
+            assertThat(s.path()).isEqualTo("/openai/deployments/any-name/chat/completions");
+            assertThat(s.query()).contains("api-version=2024-10-21");
+            assertThat(s.apiKey()).isEqualTo("test-azure-key-123");
+        });
+
+        // Right the first time from now on.
+        gateway.complete(judge("azure", "any-name"));
+        assertThat(seen).hasSize(4);
+        assertThat(sent(3)).isEqualTo(sent(2));
+
+        assertThat(output.getAll().lines().filter(l -> l.contains("WARN") && l.contains("azure:any-name"))).satisfiesExactly(
+                l -> assertThat(l).contains("max_completion_tokens"),
+                l -> assertThat(l).contains("temperature").contains("not reproducible"));
+        assertThat(output.getAll()).doesNotContain("a-private-prompt").doesNotContain("test-azure-key-123");
+    }
+
+    @Test
+    void anAgentKeepsItsToolsWhenParametersAreAdapted() throws Exception {
+        rejects = ProviderRegistryTest::reasoningModel;
+        reply = completion(null, "[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"kb_search\",\"arguments\":\"{\\\"query\\\":\\\"refunds\\\"}\"}}]");
+        var out = client(azure(), "azure:any-name").complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(KB_SEARCH), null, 0.0, 300));
+        assertThat(out.toolCalls()).singleElement().satisfies(c -> assertThat(c.name()).isEqualTo("kb_search"));
+        assertThat(seen).hasSize(3);
+        assertThat(sent(0).path("tools")).hasSize(1);
+        assertThat(sent(2).path("tools")).isEqualTo(sent(0).path("tools"));
+        assertThat(sent(2).path("max_completion_tokens").asInt()).isEqualTo(300);
+    }
+
+    @Test
+    void streamingAdaptsRejectedParametersAndRemembersThem() throws Exception {
+        rejects = ProviderRegistryTest::reasoningModel;
+        streamReply = chunk("Refunds ", null) + chunk("take 5 days.", null)
+                + chunk(null, "{\"prompt_tokens\":30,\"completion_tokens\":6,\"total_tokens\":36}") + "data: [DONE]\n\n";
+        var client = client(local(), "local:any-name");
+        var req = new ModelRequest(List.of(ChatMessage.user("refunds?")), List.of(KB_SEARCH), null, 0.0, 100);
+        List<String> deltas = new CopyOnWriteArrayList<>();
+        assertThat(client.stream(req, deltas::add).text()).isEqualTo("Refunds take 5 days.");
+        assertThat(deltas).containsExactly("Refunds ", "take 5 days.");
+        assertThat(seen).hasSize(3);
+        assertThat(sent(2).path("stream").asBoolean()).isTrue();
+        assertThat(sent(2).path("tools")).isEqualTo(sent(0).path("tools"));
+        assertThat(sent(2).path("max_completion_tokens").asInt()).isEqualTo(100);
+        assertThat(sent(2).has("max_tokens")).isFalse();
+
+        client.stream(req, t -> {});
+        assertThat(seen).hasSize(4);
+        // What a stream learned also holds for plain calls on the same model.
+        reply = completion("ok", null);
+        client.complete(req);
+        assertThat(seen).hasSize(5);
+    }
+
+    @Test
+    void aGatewayThatOnlyPassesTheMessageOnIsUnderstood() throws Exception {
+        // Gateways put the HTTP status in "code", as text or as a number, and lose "param".
+        rejects = b -> b.has("max_tokens")
+                ? "{\"error\":{\"message\":\"BadRequestError: Unsupported parameter: 'max_tokens' is not supported with this model.\",\"type\":null,\"param\":null,\"code\":\"400\"}}"
+                : b.has("temperature") ? "{\"error\":{\"message\":\"Unsupported value: 'temperature' does not support 0 with this model.\",\"code\":400}}" : null;
+        reply = completion("ok", null);
+        var out = client(local(), "local:any-name").complete(new ModelRequest(List.of(ChatMessage.user("hi")), List.of(), null, 0.0, 100));
+        assertThat(out.text()).isEqualTo("ok");
+        assertThat(seen).hasSize(3);
+    }
+
+    @Test
+    void otherBadRequestsAreNotRetried() {
+        var req = new ModelRequest(List.of(ChatMessage.user("hi")), List.of(), null, 3.0, 100);
+        for (String error : List.of(
+                "{\"error\":{\"message\":\"This model's maximum context length is 8192 tokens.\",\"type\":\"invalid_request_error\",\"param\":\"messages\",\"code\":\"context_length_exceeded\"}}",
+                // The right parameters, but a caller's mistake that must stay visible.
+                "{\"error\":{\"message\":\"Invalid 'temperature': decimal above maximum value. Expected a value <= 2.\",\"type\":\"invalid_request_error\",\"param\":\"temperature\",\"code\":\"decimal_above_max_value\"}}",
+                "{\"error\":{\"message\":\"max_tokens is too large: 100.\",\"type\":\"invalid_request_error\",\"param\":\"max_tokens\",\"code\":\"invalid_value\"}}",
+                "{\"error\":{\"message\":\"Unsupported parameter: 'logprobs' is not supported with this model.\",\"type\":\"invalid_request_error\",\"param\":\"logprobs\",\"code\":\"unsupported_parameter\"}}",
+                "{\"object\":\"error\",\"message\":\"bad request\",\"code\":400}")) {
+            seen.clear();
+            rejects = b -> error;
+            var client = client(local(), "local:llama-4");
+            var e = org.assertj.core.api.Assertions.catchThrowableOfType(ModelException.class, () -> client.complete(req));
+            assertThat(e.kind()).isEqualTo(ModelException.Kind.BAD_REQUEST);
+            assertThat(seen).hasSize(1);
+            assertThatThrownBy(() -> client.stream(req, t -> {})).isInstanceOf(ModelException.class);
+            assertThat(seen).hasSize(2);
+        }
+    }
+
+    @Test
+    void aServerThatKeepsRejectingIsNotRetriedForever() {
+        rejects = b -> MAX_TOKENS_REJECTED;
+        assertThatThrownBy(() -> new SpringAiJudgeGateway(local()).complete(judge("local", "m"))).hasMessageContaining("max_tokens");
+        assertThat(seen).hasSize(2);
+    }
+
+    @Test
+    void aServerThatAcceptsMaxTokensAndTemperatureSeesThemUnchanged(CapturedOutput output) {
+        reply = completion("ok", null);
+        var gateway = new SpringAiJudgeGateway(local());
+        gateway.complete(judge("local", "llama-4"));
+        gateway.complete(judge("local", "llama-4"));
+        assertThat(seen).hasSize(2);
+        for (int i = 0; i < 2; i++) {
+            assertThat(sent(i).path("max_tokens").asInt()).isEqualTo(200);
+            assertThat(sent(i).has("max_completion_tokens")).isFalse();
+            assertThat(sent(i).path("temperature").asDouble(-1)).isZero();
+        }
+        assertThat(output.getAll()).doesNotContain("WARN");
+    }
+
+    @Test
+    void concurrentFirstCallsAllSucceedAndWarnOnce(CapturedOutput output) throws Exception {
+        rejects = ProviderRegistryTest::reasoningModel;
+        reply = completion("ok", null);
+        var gateway = new SpringAiJudgeGateway(local());
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<String> call = () -> gateway.complete(judge("local", "any-name")).text();
+            for (Future<String> f : pool.invokeAll(java.util.Collections.nCopies(16, call))) {
+                assertThat(f.get()).isEqualTo("ok");
+            }
+        }
+        assertThat(output.getAll().lines().filter(l -> l.contains("WARN") && l.contains("local:any-name"))).hasSize(2);
     }
 }

@@ -28,6 +28,6 @@ public class AzureOpenAiChatModelFactory implements ChatModelFactory {
         } else {
             b.apiKey(apiKey);
         }
-        return OpenAiChatModel.builder().options(b.build()).build();
+        return new ParameterAdaptingChatModel(p.name() + ":" + deployment, OpenAiChatModel.builder().options(b.build()).build());
     }
 }
