@@ -506,6 +506,95 @@
         "summary" : "Call an API-mode agent and stream its reply (Server-Sent Events)"
       }
     },
+    "/api/v1/agents/{name}/monitor" : {
+      "get" : {
+        "operationId" : "get_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorReport"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves"
+      },
+      "put" : {
+        "operationId" : "put_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MonitorRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Set an agent's live-traffic monitor"
+      }
+    },
     "/api/v1/agents/{name}/publish" : {
       "post" : {
         "operationId" : "publish",
@@ -1670,7 +1759,7 @@
     },
     "/api/v1/mcp-servers" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "list_1",
         "responses" : {
           "200" : {
             "content" : {
@@ -1701,7 +1790,7 @@
     },
     "/api/v1/mcp-servers/{name}" : {
       "delete" : {
-        "operationId" : "delete",
+        "operationId" : "delete_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "name",
@@ -1762,7 +1851,7 @@
         "summary" : "Get one MCP server and its tools"
       },
       "put" : {
-        "operationId" : "put",
+        "operationId" : "put_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "name",
@@ -2386,6 +2475,100 @@
           }
         },
         "summary" : "Run a canary now and wait for the result"
+      }
+    },
+    "/api/v1/secrets" : {
+      "get" : {
+        "operationId" : "list",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Secrets"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List secret names (never values)"
+      }
+    },
+    "/api/v1/secrets/{name}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Delete a secret. Tools that use it fail until it is set again"
+      },
+      "put" : {
+        "operationId" : "put",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SecretValue"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Set a secret. The value is encrypted and can never be read back"
       }
     },
     "/api/v1/traces" : {
@@ -3566,6 +3749,25 @@
         },
         "required" : [ "content", "role" ]
       },
+      "JudgeSpec" : {
+        "properties" : {
+          "maxTokens" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "temperature" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "model", "provider" ]
+      },
       "KbRequest" : {
         "properties" : {
           "access" : {
@@ -3859,6 +4061,153 @@
           }
         },
         "required" : [ "fingerprint", "reported", "requested" ]
+      },
+      "MonitorReport" : {
+        "properties" : {
+          "monitor" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MonitorView"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "recent" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OnlineScoreView"
+            }
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/OnlineSummary"
+          }
+        },
+        "required" : [ "monitor", "recent", "summary" ]
+      },
+      "MonitorRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "judge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/JudgeSpec"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "passThreshold" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "rate" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScorerSpec"
+            }
+          }
+        },
+        "required" : [ "rate", "scorers" ]
+      },
+      "MonitorView" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "judge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/JudgeSpec"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "passThreshold" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "rate" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScorerSpec"
+            }
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agent", "enabled", "judge", "passThreshold", "rate", "scorers", "updatedAt", "updatedBy" ]
+      },
+      "OnlineScoreView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : "string"
+          },
+          "gateFailed" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "score" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "scores" : {
+            "description" : "Any JSON value"
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "traceId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "createdAt", "gateFailed", "outcome", "score", "scores", "seq", "traceId", "version" ]
+      },
+      "OnlineSummary" : {
+        "properties" : {
+          "meanByScorer" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "number",
+              "format" : "double"
+            }
+          },
+          "meanScore" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "passRate" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "scored" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "skippedWhenBusy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "meanByScorer", "meanScore", "passRate", "scored", "skippedWhenBusy" ]
       },
       "PlatformTool" : {
         "properties" : {
@@ -4480,6 +4829,69 @@
           }
         },
         "required" : [ "gate", "name", "type", "weight" ]
+      },
+      "ScorerSpec" : {
+        "properties" : {
+          "config" : {
+            "description" : "Any JSON value"
+          },
+          "gate" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "name" : {
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "weight" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "type" ]
+      },
+      "SecretRow" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "readable" : {
+            "type" : "boolean"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name", "readable", "reference", "updatedAt", "updatedBy" ]
+      },
+      "SecretValue" : {
+        "properties" : {
+          "value" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "value" ]
+      },
+      "Secrets" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "secrets" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SecretRow"
+            }
+          }
+        },
+        "required" : [ "enabled", "secrets" ]
       },
       "SecurityEvent" : {
         "properties" : {

@@ -13,7 +13,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -61,20 +60,22 @@ public class McpServers implements ToolProvider {
     private final McpServerStore store;
     private final PlatformAudit audit;
     private final boolean allowPrivateNetworks;
-    private final Function<String, String> env;
+    private final java.util.function.BiFunction<String, String, String> resolve;
     private final Map<String, McpHttpClient> clients = new ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired
-    public McpServers(McpServerStore store, PlatformAudit audit,
+    public McpServers(McpServerStore store, PlatformAudit audit, com.lazydevs.agents.server.secrets.SecretVault vault,
                       @Value("${agents.mcp.allow-private-networks:false}") boolean allowPrivateNetworks) {
-        this(store, audit, allowPrivateNetworks, System::getenv);
+        this(store, audit, allowPrivateNetworks, vault::resolve);
     }
 
-    public McpServers(McpServerStore store, PlatformAudit audit, boolean allowPrivateNetworks, Function<String, String> env) {
+    /** @param resolve the value of a header reference for a tenant: an environment variable or secret://name */
+    public McpServers(McpServerStore store, PlatformAudit audit, boolean allowPrivateNetworks,
+                      java.util.function.BiFunction<String, String, String> resolve) {
         this.store = store;
         this.audit = audit;
         this.allowPrivateNetworks = allowPrivateNetworks;
-        this.env = env;
+        this.resolve = resolve;
     }
 
     public List<McpServer> list(String tenant) {
@@ -97,6 +98,7 @@ public class McpServers implements ToolProvider {
             if (!h.matches("[A-Za-z0-9-]{1,60}") || Set.of("host", "content-length", "mcp-session-id").contains(h.toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException("header '" + h + "' cannot be set");
             }
+            com.lazydevs.agents.server.secrets.SecretVault.checkReference(headers.get(h));
         }
         int maxCalls = r.maxCallsPerRun() == null ? 10 : r.maxCallsPerRun();
         if (maxCalls < 1 || maxCalls > 100) throw new IllegalArgumentException("maxCallsPerRun must be 1 to 100");
@@ -239,14 +241,14 @@ public class McpServers implements ToolProvider {
     }
 
     private McpHttpClient client(String tenant, McpServer s, boolean fresh) {
-        if (fresh) return newClient(s);
-        return clients.compute(key(tenant, s.name()), (k, c) -> c == null ? newClient(s) : c);
+        if (fresh) return newClient(tenant, s);
+        return clients.compute(key(tenant, s.name()), (k, c) -> c == null ? newClient(tenant, s) : c);
     }
 
-    private McpHttpClient newClient(McpServer s) {
+    private McpHttpClient newClient(String tenant, McpServer s) {
         Map<String, String> headers = new HashMap<>();
         s.headersFromEnv().forEach((h, var) -> {
-            String v = env.apply(var);
+            String v = resolve.apply(tenant, var);
             if (v == null || v.isBlank()) throw new IllegalArgumentException("the value for header " + h + " is not set (" + var + ")");
             headers.put(h, v);
         });

@@ -159,6 +159,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{name}/monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves */
+        get: operations["get_1"];
+        /** Set an agent's live-traffic monitor */
+        put: operations["put_2"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{name}/publish": {
         parameters: {
             query?: never;
@@ -611,7 +629,7 @@ export interface paths {
             cookie?: never;
         };
         /** List MCP servers and their tools */
-        get: operations["list"];
+        get: operations["list_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -630,10 +648,10 @@ export interface paths {
         /** Get one MCP server and its tools */
         get: operations["get"];
         /** Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty) */
-        put: operations["put"];
+        put: operations["put_1"];
         post?: never;
         /** Remove an MCP server. Agents that list its tools stop working until they are changed */
-        delete: operations["delete"];
+        delete: operations["delete_1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -890,6 +908,41 @@ export interface paths {
         /** Run a canary now and wait for the result */
         post: operations["runSchedule"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List secret names (never values) */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a secret. The value is encrypted and can never be read back */
+        put: operations["put"];
+        post?: never;
+        /** Delete a secret. Tools that use it fail until it is set again */
+        delete: operations["delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1299,6 +1352,14 @@ export interface components {
             content: string;
             role: string;
         };
+        JudgeSpec: {
+            /** Format: int32 */
+            maxTokens?: number | null;
+            model: string;
+            provider: string;
+            /** Format: double */
+            temperature?: number | null;
+        };
         KbRequest: {
             access?: string[] | null;
             folder: string;
@@ -1403,6 +1464,58 @@ export interface components {
             fingerprint: string | null;
             reported: string | null;
             requested: string | null;
+        };
+        MonitorReport: {
+            monitor: components["schemas"]["MonitorView"] | null;
+            recent: components["schemas"]["OnlineScoreView"][];
+            summary: components["schemas"]["OnlineSummary"];
+        };
+        MonitorRequest: {
+            enabled?: boolean | null;
+            judge?: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold?: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+        };
+        MonitorView: {
+            agent: string;
+            enabled: boolean;
+            judge: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+            updatedAt: string | null;
+            updatedBy: string;
+        };
+        OnlineScoreView: {
+            createdAt: string;
+            gateFailed: string | null;
+            outcome: string;
+            /** Format: double */
+            score: number;
+            /** @description Any JSON value */
+            scores: unknown;
+            /** Format: int64 */
+            seq: number;
+            traceId: string;
+            version: string | null;
+        };
+        OnlineSummary: {
+            meanByScorer: {
+                [key: string]: number;
+            };
+            /** Format: double */
+            meanScore: number | null;
+            /** Format: double */
+            passRate: number | null;
+            /** Format: int32 */
+            scored: number;
+            /** Format: int64 */
+            skippedWhenBusy: number;
         };
         PlatformTool: {
             /** @description Any JSON value */
@@ -1629,6 +1742,29 @@ export interface components {
             type: string;
             /** Format: double */
             weight: number;
+        };
+        ScorerSpec: {
+            /** @description Any JSON value */
+            config?: unknown;
+            gate?: boolean | null;
+            name?: string | null;
+            type: string;
+            /** Format: double */
+            weight?: number | null;
+        };
+        SecretRow: {
+            name: string;
+            readable: boolean;
+            reference: string;
+            updatedAt: string | null;
+            updatedBy: string;
+        };
+        SecretValue: {
+            value: string;
+        };
+        Secrets: {
+            enabled: boolean;
+            secrets: components["schemas"]["SecretRow"][];
         };
         SecurityEvent: {
             detail: string | null;
@@ -2183,6 +2319,74 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["SseEmitter"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorView"];
                 };
             };
             /** @description Error */
@@ -3123,7 +3327,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -3183,7 +3387,7 @@ export interface operations {
             };
         };
     };
-    put: {
+    put_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -3218,7 +3422,7 @@ export interface operations {
             };
         };
     };
-    delete: {
+    delete_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -3736,6 +3940,97 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["CanaryOutcome"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Secrets"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretValue"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

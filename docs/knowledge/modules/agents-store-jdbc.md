@@ -8,7 +8,7 @@ tags: [module, persistence]
 
 # Holds
 - `Jdbc*Store` classes using Spring's `JdbcClient`, registered by `JdbcStoresAutoConfiguration` as `@ConditionalOnMissingBean`.
-- Flyway migrations `V1`..`V12` and `V20`..`V24` under `src/main/resources/db/migration` (append-only).
+- Flyway migrations `V1`..`V14` and `V20`..`V24` under `src/main/resources/db/migration` (append-only).
 - `JdbcStoresContractTest` runs the contract suites on H2, or on Postgres when `AGENTS_TEST_PG_URL` is set. See [tests on H2 and Postgres](../decisions/h2-and-postgres-tests.md).
 
 # Depends on

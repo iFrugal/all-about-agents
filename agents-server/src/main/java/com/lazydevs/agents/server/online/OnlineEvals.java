@@ -1,0 +1,172 @@
+package com.lazydevs.agents.server.online;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
+
+import jakarta.annotation.PreDestroy;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import com.lazydevs.agents.api.store.MonitorStore;
+import com.lazydevs.agents.api.store.MonitorStore.Monitor;
+import com.lazydevs.agents.api.store.MonitorStore.OnlineScore;
+import com.lazydevs.agents.api.store.TraceStore;
+import com.lazydevs.agents.eval.config.JudgeSpec;
+import com.lazydevs.agents.eval.config.ScorerSpec;
+import com.lazydevs.agents.eval.judge.CachingJudgeGateway;
+import com.lazydevs.agents.eval.judge.JudgeCache;
+import com.lazydevs.agents.eval.judge.JudgeGateway;
+import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.eval.model.CaseResult;
+import com.lazydevs.agents.eval.model.EvalCase;
+import com.lazydevs.agents.eval.model.Trace;
+import com.lazydevs.agents.eval.scoring.CaseScorer;
+import com.lazydevs.agents.eval.scoring.ScorerContext;
+import com.lazydevs.agents.eval.scoring.ScorerRegistry;
+import com.lazydevs.agents.server.tenancy.PlatformAudit;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Online evals: a sample of each agent's production calls is scored with the agent's monitor, after the caller has
+ * its answer. Only scorers that need no expected answer can run (an LLM judge with a rubric, a JSON schema, a budget);
+ * the command scorer never runs on live traffic. Sampling is by a hash of the trace id, so it is stable and unbiased.
+ * Scoring runs on virtual threads with a cap on calls in flight; when the cap is reached a call is skipped, never queued
+ * without bound, and the skip is counted.
+ */
+@Service
+public class OnlineEvals {
+
+    private static final Logger log = LoggerFactory.getLogger(OnlineEvals.class);
+
+    /** Scorers that may never run on live traffic, whatever the monitor says. */
+    private static final java.util.Set<String> NEVER_ONLINE = java.util.Set.of("command");
+
+    public record Summary(int scored, Double passRate, Double meanScore, Map<String, Double> meanByScorer, long skippedWhenBusy) {}
+
+    private final MonitorStore store;
+    private final ScorerRegistry registry;
+    private final JudgeGateway judge;
+    private final JudgeCache cache;
+    private final PlatformAudit audit;
+    private final Semaphore inFlight;
+    private final AtomicLong skipped = new AtomicLong();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    public OnlineEvals(MonitorStore store, ScorerRegistry registry, JudgeGateway judge, JudgeCache cache, PlatformAudit audit,
+                       @Value("${agents.online.max-in-flight:16}") int maxInFlight) {
+        this.store = store;
+        this.registry = registry;
+        this.judge = judge;
+        this.cache = cache;
+        this.audit = audit;
+        this.inFlight = new Semaphore(Math.max(1, maxInFlight));
+    }
+
+    @PreDestroy
+    void stop() {
+        executor.shutdownNow();
+    }
+
+    public Monitor put(String tenant, String actor, String agent, double rate, List<ScorerSpec> scorers, JudgeSpec judgeSpec,
+                       Double passThreshold, boolean enabled) {
+        if (rate < 0 || rate > 1) throw new IllegalArgumentException("rate must be between 0 and 1");
+        if (scorers == null || scorers.isEmpty()) throw new IllegalArgumentException("add at least one scorer");
+        if (passThreshold != null && (passThreshold < 0 || passThreshold > 1)) throw new IllegalArgumentException("passThreshold must be between 0 and 1");
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (ScorerSpec s : scorers) {
+            if (s.type() == null || NEVER_ONLINE.contains(s.type())) throw new IllegalArgumentException("scorer type " + s.type() + " cannot run on live traffic");
+            var scorer = registry.get(s.type());
+            if (scorer.needsExpectation()) {
+                throw new IllegalArgumentException("scorer " + s.effectiveName() + " needs an expected answer, which live traffic does not have");
+            }
+            if ("llm_judge".equals(s.type())) {
+                if (s.config() == null || !s.config().path("rubric").isString()) {
+                    throw new IllegalArgumentException("scorer " + s.effectiveName() + " needs a rubric in its config");
+                }
+                if (judgeSpec == null && !s.config().has("judge")) {
+                    throw new IllegalArgumentException("scorer " + s.effectiveName() + " needs a judge model: set the monitor's judge");
+                }
+            }
+            if (!names.add(s.effectiveName())) throw new IllegalArgumentException("two scorers are named " + s.effectiveName());
+        }
+        var m = new Monitor(agent, rate, scorers, judgeSpec, passThreshold, enabled, actor, null);
+        store.put(tenant, m);
+        audit.record(tenant, actor, "agent.monitor", agent, Json.object().put("rate", rate).put("enabled", enabled));
+        return store.find(tenant, agent).orElseThrow();
+    }
+
+    public Optional<Monitor> find(String tenant, String agent) {
+        return store.find(tenant, agent);
+    }
+
+    public List<OnlineScore> recent(String tenant, String agent, int limit) {
+        return store.recent(tenant, agent, limit);
+    }
+
+    public Summary summary(String tenant, String agent, int window) {
+        List<OnlineScore> rows = store.recent(tenant, agent, window);
+        if (rows.isEmpty()) return new Summary(0, null, null, Map.of(), skipped.get());
+        long passed = rows.stream().filter(r -> CaseResult.PASS.equals(r.outcome())).count();
+        double mean = rows.stream().mapToDouble(OnlineScore::score).average().orElse(0);
+        Map<String, List<Double>> by = new java.util.TreeMap<>();
+        for (OnlineScore r : rows) {
+            r.scores().properties().forEach(e -> {
+                JsonNode v = e.getValue().get("value");
+                if (v != null && v.isNumber()) by.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(v.asDouble());
+            });
+        }
+        Map<String, Double> means = new java.util.TreeMap<>();
+        by.forEach((k, v) -> means.put(k, v.stream().mapToDouble(Double::doubleValue).average().orElse(0)));
+        return new Summary(rows.size(), (double) passed / rows.size(), mean, means, skipped.get());
+    }
+
+    /**
+     * Called after a production call is stored. Returns at once; the scoring, if the call is sampled, happens on
+     * another thread.
+     */
+    public void observe(String tenant, String agent, String version, String traceId, JsonNode input, Trace trace) {
+        if (traceId == null || trace == null) return;
+        Monitor m;
+        try {
+            m = store.find(tenant, agent).orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("online eval for {}: could not read its monitor: {}", agent, e.getMessage());
+            return;
+        }
+        if (m == null || !m.enabled() || !TraceStore.sampled(traceId, m.rate())) return;
+        if (!inFlight.tryAcquire()) {
+            skipped.incrementAndGet();
+            return;
+        }
+        executor.submit(() -> {
+            try {
+                score(tenant, m, version, traceId, input, trace);
+            } catch (RuntimeException e) {
+                log.warn("online eval for {} failed: {}", agent, e.getMessage());
+            } finally {
+                inFlight.release();
+            }
+        });
+    }
+
+    private void score(String tenant, Monitor m, String version, String traceId, JsonNode input, Trace trace) {
+        var ctx = new ScorerContext(new CachingJudgeGateway(judge, cache), m.judge());
+        var scorer = new CaseScorer(registry, m.scorers(), m.passThreshold() == null ? 0.7 : m.passThreshold(), ctx);
+        var c = new EvalCase(traceId, input == null ? Json.object() : input, Map.of(), List.of("online"));
+        CaseResult r = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> scorer.score(c, trace));
+        ObjectNode scores = Json.object();
+        r.scores().forEach((name, s) -> scores.set(name, Json.MAPPER.valueToTree(s)));
+        store.record(tenant, new OnlineScore(0, m.agent(), version, traceId, r.outcome(), r.weightedScore(), r.gateFailed(), scores, null));
+    }
+}

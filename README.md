@@ -130,6 +130,17 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   allowlisted host, no private or metadata addresses; `AGENTS_MCP_ALLOW_PRIVATE_NETWORKS=true` only for local
   testing), and header values come from environment variables. Tools the server marks destructive need approval.
   The web UI has an MCP servers page.
+- **Secrets vault**: `PUT /secrets/<name>` with `{value}` (admin) stores a value encrypted with AES-256-GCM under
+  `AGENTS_SECRETS_KEY` (32 random bytes, base64: `openssl rand -base64 32`; the key is never in the database).
+  Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
+  from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
+  Without the key, secrets are off and environment variables still work.
+- **Live scoring (online evals)**: `PUT /agents/<name>/monitor` with `{rate, scorers, judge, passThreshold}`
+  (editor) scores that share of the agent's production calls after the caller has its answer, so it never adds
+  latency. Only scorers that need no expected answer run (`json_schema`, `llm_judge` with a rubric, `budget`); the
+  `command` scorer is refused. Calls are picked by a hash of the trace id; at most `agents.online.max-in-flight`
+  (default 16) are scored at once and the rest are skipped and counted. `GET /agents/<name>/monitor` returns the
+  pass rate, the mean per scorer and the newest scores, each linked to its trace. The UI has a Live scoring tab.
 - **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.

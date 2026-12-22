@@ -137,12 +137,12 @@ function AddServer() {
             placeholder="Authorization"
           />
           <TextField
-            label="Environment variable that holds it"
+            label="Secret or environment variable that holds it"
             mono
             value={secret}
             onChange={setSecret}
-            placeholder="CRM_MCP_TOKEN"
-            hint="The value never goes through this page."
+            placeholder="secret://crm-token"
+            hint="A secret from the Secrets page, or an environment variable name. The value never goes through this page."
           />
         </div>
         <div className="grid-2">

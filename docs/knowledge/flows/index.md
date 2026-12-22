@@ -5,5 +5,6 @@
 * [Eval experiment and release gate](eval-experiment.md) - Run a config against a target, score it, compare with a baseline, and gate a release.
 * [Publish gate](publish-gate.md) - A version goes live only after its eval suite passes the release gate on that version.
 * [External MCP servers](external-mcp.md) - Remote MCP servers become tool sources; only approved tool definitions reach the model.
+* [Live scoring](online-evals.md) - A sample of each agent's production calls is scored in the background with its monitor's scorers.
 * [Canary and drift attribution](canary-drift.md) - Scheduled canaries rerun a config against a pinned baseline and label any drift internal, judge or external.
 * [Human review and judge calibration](review-calibration.md) - Judge verdicts are queued for people, and a judge may gate only after agreeing with their labels.

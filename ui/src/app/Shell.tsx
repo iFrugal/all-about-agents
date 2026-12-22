@@ -8,8 +8,10 @@ import {
   ChartNoAxesColumn,
   ClipboardCheck,
   FlaskConical,
+  Gauge,
   GitCompareArrows,
   KeyRound,
+  LockKeyhole,
   Menu,
   Plug,
   Rocket,
@@ -75,6 +77,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/traces', label: 'Traces', icon: Activity },
       { to: '/usage', label: 'Usage', icon: ChartNoAxesColumn },
       { to: '/keys', label: 'Access keys', icon: KeyRound, role: 'ADMIN' },
+      { to: '/secrets', label: 'Secrets', icon: LockKeyhole, role: 'EDITOR' },
       { to: '/audit', label: 'Audit log', icon: ScrollText, role: 'ADMIN' },
     ],
   },
@@ -88,6 +91,7 @@ const AGENT: Item[] = [
   { to: 'evals', label: 'Evals', icon: FlaskConical },
   { to: 'releases', label: 'Releases', icon: Rocket },
   { to: 'runs', label: 'Runs', icon: Activity },
+  { to: 'monitor', label: 'Live scoring', icon: Gauge },
 ];
 
 function Links({ items, base = '' }: { items: Item[]; base?: string }) {

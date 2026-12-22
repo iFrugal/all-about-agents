@@ -16,6 +16,7 @@ const get = {
   calibrations: () => ok(api.GET('/api/v1/calibrations')),
   keys: () => ok(api.GET('/api/v1/keys')),
   mcpServers: () => ok(api.GET('/api/v1/mcp-servers')),
+  secrets: () => ok(api.GET('/api/v1/secrets')),
   audit: () => ok(api.GET('/api/v1/audit', { params: { query: { limit: 200 } } })),
   retention: () => ok(api.GET('/api/v1/retention')),
   usage: () => ok(api.GET('/api/v1/usage', { params: { query: { days: 30 } } })),
@@ -35,6 +36,7 @@ export const q = {
   calibrations: queryOptions({ queryKey: ['calibrations'], queryFn: get.calibrations }),
   keys: queryOptions({ queryKey: ['keys'], queryFn: get.keys }),
   mcpServers: queryOptions({ queryKey: ['mcpServers'], queryFn: get.mcpServers }),
+  secrets: queryOptions({ queryKey: ['secrets'], queryFn: get.secrets }),
   audit: queryOptions({ queryKey: ['audit'], queryFn: get.audit }),
   retention: queryOptions({ queryKey: ['retention'], queryFn: get.retention }),
   usage: queryOptions({ queryKey: ['usage'], queryFn: get.usage }),
@@ -48,6 +50,11 @@ export const q = {
     queryOptions({
       queryKey: ['releases', name],
       queryFn: () => ok(api.GET('/api/v1/agents/{name}/releases', { params: { path: { name } } })),
+    }),
+  monitor: (name: string) =>
+    queryOptions({
+      queryKey: ['monitor', name],
+      queryFn: () => ok(api.GET('/api/v1/agents/{name}/monitor', { params: { path: { name } } })),
     }),
   experiment: (id: string) =>
     queryOptions({

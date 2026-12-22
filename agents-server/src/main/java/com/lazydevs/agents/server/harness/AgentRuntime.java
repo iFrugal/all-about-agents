@@ -22,7 +22,9 @@ import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.api.store.AgentRunStore;
 import com.lazydevs.agents.api.store.AgentRunStore.RunState;
+import com.lazydevs.agents.server.online.OnlineEvals;
 import com.lazydevs.agents.server.platform.Metering;
+import com.lazydevs.agents.server.secrets.SecretVault;
 import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
@@ -74,13 +76,17 @@ public class AgentRuntime {
     private final ModelRouter router;
     private final OutputSanitizer sanitizer;
     private final ApiAgentHooks hooks;
+    private final SecretVault vault;
+    private final OnlineEvals online;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
-                        ModelCatalog models, LlmLimitProperties limits, ApiAgentHooks hooks,
+                        ModelCatalog models, LlmLimitProperties limits, ApiAgentHooks hooks, SecretVault vault, OnlineEvals online,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.hooks = hooks;
+        this.vault = vault;
+        this.online = online;
         this.kbs = kbs;
         this.platformTools = platformTools;
         this.runs = runs;
@@ -120,7 +126,9 @@ public class AgentRuntime {
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
                 .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage(), inEval);
-        traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null, inEval);
+        String traceId = traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null, inEval);
+        // An eval scores its own calls. Live scoring is about real use.
+        if (!inEval) online.observe(tenant, name, def.version(), traceId, req.toJson(), res.trace());
         return res;
     }
 
@@ -132,7 +140,7 @@ public class AgentRuntime {
 
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
         List<Tool> tools = new ArrayList<>();
-        def.tools().forEach(t -> tools.add(t.toTool()));
+        def.tools().forEach(t -> tools.add(t.toTool(vault.resolver(tenant))));
         tools.addAll(platformTools(tenant, def));
         if (def.knowledgeBase() != null) {
             KbIndex kb = kbs.get(tenant, def.knowledgeBase().knowledgeBase());
@@ -197,6 +205,7 @@ public class AgentRuntime {
                 metering.recordAgentCall(tenant, run.trace().usage(), false);
                 warnIfUnlimited(def, run.trace());
                 traceId = traces.save(tenant, TRACE_SOURCE + name, id, run.trace(), null);
+                online.observe(tenant, name, def.version(), traceId, Json.object().put("task", task), run.trace());
             } catch (RuntimeException e) {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
             } finally {

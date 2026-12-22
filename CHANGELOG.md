@@ -4,6 +4,12 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Live scoring (online evals): a per-agent monitor scores a sample of production calls in the background with
+  scorers that need no expected answer, never the command scorer; summary and recent scores per agent, and a
+  Live scoring tab. New `MonitorStore` (migration V14).
+- Secrets vault: write-only secrets encrypted with AES-256-GCM (`AGENTS_SECRETS_KEY`), bound to tenant and name,
+  referenced as `secret://name` in HTTP tool and MCP server headers, redacted once used, and a Secrets page.
+  New `SecretStore` (migration V13).
 - API-mode hooks: a separate reply schema for agents whose hooks reshape the output, model calls from a hook
   (capped by `maxHookCalls`, traced and rate-limited), answers without a model call, the answering model and usage in
   the hook context, and `ReplyRejected` (a repair, then `reply_rejected`) apart from `hook_rejected`.

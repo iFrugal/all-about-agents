@@ -51,7 +51,7 @@ public final class ApiAgent {
          * The request as recorded on the trace: {prompt, data, instructions, messages}, with what the caller left out
          * left out. An eval case takes the same shape, so a promoted case asks the same again.
          */
-        JsonNode toJson() {
+        public JsonNode toJson() {
             var o = Json.object();
             // Beside earlier turns the prompt is always there: a case with messages alone means that the last one is the prompt.
             if (prompt != null || !messages.isEmpty()) o.put("prompt", prompt == null ? "" : prompt);

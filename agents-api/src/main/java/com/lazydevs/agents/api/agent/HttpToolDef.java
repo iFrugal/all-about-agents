@@ -26,7 +26,8 @@ import tools.jackson.databind.JsonNode;
  * reach. Arguments fill "{{name}}" placeholders URL-encoded, so a model cannot change the host or path shape.
  * The egress guard checks every request (allowlisted hosts only, HTTPS, no private or metadata addresses), no
  * redirects are followed, and responses are capped at 1 MB. Results are untrusted unless marked otherwise.
- * Header values come from environment variables named in {@code headersFromEnv}, never from the definition.
+ * Header values come from what {@code headersFromEnv} names, never from the definition: an environment variable, or
+ * {@code secret://name} for a secret in the platform's vault.
  */
 public record HttpToolDef(String name, String description, SideEffect sideEffect, JsonNode args, String method, String url,
                           Boolean sendArgsAsBody, List<String> allowedHosts, Boolean requiresApproval, Set<String> scopes,
@@ -47,6 +48,13 @@ public record HttpToolDef(String name, String description, SideEffect sideEffect
         String host = URI.create(PLACEHOLDER.matcher(url).replaceAll("x")).getHost();
         if (host == null || !allowedHosts.contains(host)) throw new IllegalArgumentException("tool " + name + ": the url host must be in allowedHosts");
         if (url.substring(8).split("/", 2)[0].contains("{{")) throw new IllegalArgumentException("tool " + name + ": placeholders cannot be in the host");
+        if (headersFromEnv != null) {
+            headersFromEnv.forEach((h, ref) -> {
+                if (ref == null || !(ref.matches("[A-Za-z_][A-Za-z0-9_]{0,100}") || ref.matches("secret://[a-z][a-z0-9_-]{1,60}"))) {
+                    throw new IllegalArgumentException("tool " + name + ": header " + h + " must name an environment variable or secret://name");
+                }
+            });
+        }
     }
 
     public ToolPolicy policy() {
@@ -55,12 +63,21 @@ public record HttpToolDef(String name, String description, SideEffect sideEffect
                 Boolean.TRUE.equals(requiresApproval) || se.atLeast(SideEffect.IRREVERSIBLE), maxCalls == null ? 10 : maxCalls, scopes);
     }
 
-    /** This contract as a {@link Tool}. */
+    /** This contract as a {@link Tool}, with header values from the environment. */
     public Tool toTool() {
-        return Tool.of(policy(), impl());
+        return toTool(System::getenv);
+    }
+
+    /** @param resolve the value of a header reference (an environment variable name or secret://name), or null */
+    public Tool toTool(Function<String, String> resolve) {
+        return Tool.of(policy(), impl(resolve));
     }
 
     public Function<JsonNode, JsonNode> impl() {
+        return impl(System::getenv);
+    }
+
+    public Function<JsonNode, JsonNode> impl(Function<String, String> resolve) {
         EgressGuard egress = new EgressGuard(allowedHosts, false, true);
         return a -> {
             Matcher m = PLACEHOLDER.matcher(url);
@@ -78,7 +95,7 @@ public record HttpToolDef(String name, String description, SideEffect sideEffect
             var b = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).header("Accept", "application/json");
             if (headersFromEnv != null) {
                 headersFromEnv.forEach((h, env) -> {
-                    String v = System.getenv(env);
+                    String v = resolve.apply(env);
                     if (v != null) b.header(h, v);
                 });
             }
