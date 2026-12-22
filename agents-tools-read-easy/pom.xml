@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.github.ifrugal</groupId>
+    <artifactId>all-about-agents</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agents-tools-read-easy</artifactId>
+  <name>agents-tools-read-easy</name>
+  <description>Read-only database tools for agents, defined as Read-Easy queries in YAML.</description>
+  <dependencies>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-api</artifactId></dependency>
+    <!-- Runs the queries: JdbcGeneralReader and its row-level-security support. The read-easy web module is left out on
+         purpose, because its auto-configuration would add /read endpoints outside this platform's authentication. -->
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>simple-jdbc-persistence</artifactId><version>${read-easy.version}</version></dependency>
+    <dependency><groupId>org.freemarker</groupId><artifactId>freemarker</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-autoconfigure</artifactId></dependency>
+    <!-- Test only: proves the query files stay compatible with Read-Easy itself. -->
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>read-easy</artifactId><version>${read-easy.version}</version><scope>test</scope></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>test</scope></dependency>
+  </dependencies>
+</project>

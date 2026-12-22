@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import com.lazydevs.agents.api.store.AgentRunStore;
 import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.security.Tool;
+import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.runtime.agentic.AgenticAgent;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 
@@ -35,11 +37,13 @@ public class AgentService {
     private final AgentCatalog catalog;
     private final KnowledgeBaseService kbs;
     private final AgentRuntime runtime;
+    private final PlatformTools platformTools;
 
-    public AgentService(AgentCatalog catalog, KnowledgeBaseService kbs, AgentRuntime runtime) {
+    public AgentService(AgentCatalog catalog, KnowledgeBaseService kbs, AgentRuntime runtime, PlatformTools platformTools) {
         this.catalog = catalog;
         this.kbs = kbs;
         this.runtime = runtime;
+        this.platformTools = platformTools;
     }
 
     public Saved save(String tenant, String actor, AgentDefinition def) {
@@ -53,6 +57,10 @@ public class AgentService {
 
     public List<AgentStore.AgentRow> list(String tenant) {
         return catalog.list(tenant);
+    }
+
+    public List<ToolPolicy> platformTools(String tenant) {
+        return platformTools.forTenant(tenant).values().stream().map(Tool::policy).toList();
     }
 
     /** A knowledge base over a workspace folder (source type "folder"). */

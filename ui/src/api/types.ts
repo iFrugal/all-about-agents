@@ -8,6 +8,7 @@ export type AgentRow = S['AgentRow'];
 export type AgentSpec = S['AgentSpec'];
 export type ApiAgentSpec = S['ApiAgentSpec'];
 export type HttpToolDef = S['HttpToolDef'];
+export type PlatformTool = S['PlatformTool'];
 export type Retrieval = S['Retrieval'];
 export type RouteSpec = S['RouteSpec'];
 export type RouteRule = S['RouteRule'];

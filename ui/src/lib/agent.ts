@@ -57,7 +57,19 @@ export function patchRetrieval(def: AgentDefinition, retrieval: AgentDefinition[
 
 /** An agentic agent may only call tools it lists, so the list always follows the definitions. */
 export function withTools(def: AgentDefinition, tools: HttpToolDef[]): AgentDefinition {
-  const names = tools.map((t) => t.name);
+  return listTools(def, tools, platformToolNames(def));
+}
+
+/** The listed tools that come from the platform: neither defined by this agent nor the knowledge base search. */
+export function platformToolNames(def: AgentDefinition): string[] {
+  const own = new Set([KB_TOOL, ...(def.tools ?? []).map((t) => t.name)]);
+  return (def.agent?.tools ?? []).filter((name) => !own.has(name));
+}
+
+export const withPlatformTools = (def: AgentDefinition, names: string[]) => listTools(def, def.tools ?? [], names);
+
+function listTools(def: AgentDefinition, tools: HttpToolDef[], platform: string[]): AgentDefinition {
+  const names = [...new Set([...tools.map((t) => t.name), ...platform])];
   if (def.knowledgeBase) names.push(KB_TOOL);
   return { ...def, tools, agent: { ...(def.agent as AgentSpec), tools: names } };
 }

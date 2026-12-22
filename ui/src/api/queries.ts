@@ -4,6 +4,7 @@ import { api, ok } from './client';
 const get = {
   agents: () => ok(api.GET('/api/v1/agents')),
   knowledgeBases: () => ok(api.GET('/api/v1/knowledge-bases')),
+  platformTools: () => ok(api.GET('/api/v1/platform-tools')),
   providers: () => ok(api.GET('/api/v1/providers')),
   configs: () => ok(api.GET('/api/v1/configs')),
   baselines: () => ok(api.GET('/api/v1/baselines')),
@@ -20,6 +21,7 @@ const get = {
 export const q = {
   agents: queryOptions({ queryKey: ['agents'], queryFn: get.agents }),
   knowledgeBases: queryOptions({ queryKey: ['knowledgeBases'], queryFn: get.knowledgeBases }),
+  platformTools: queryOptions({ queryKey: ['platformTools'], queryFn: get.platformTools }),
   providers: queryOptions({ queryKey: ['providers'], queryFn: get.providers }),
   configs: queryOptions({ queryKey: ['configs'], queryFn: get.configs }),
   baselines: queryOptions({ queryKey: ['baselines'], queryFn: get.baselines }),

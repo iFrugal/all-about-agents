@@ -1,0 +1,74 @@
+# A Read-Easy query file. The same file loads in Read-Easy itself (see ReadEasyCompatibilityTest).
+queries:
+  byCustomer:
+    readerId: shop
+    raw: |
+      {
+        "nativeSQL": "SELECT id, customer, total FROM orders WHERE tenant_id = :tenant AND customer = :customer ORDER BY id",
+        "params": [
+          {"name": "tenant", "type": "STRING", "value": "${request.tenantId}"},
+          {"name": "customer", "value": "${params.customer}"}
+        ]
+      }
+    params:
+      customer:
+        required: true
+        typeFqcn: java.lang.String
+
+  search:
+    readerId: shop
+    raw: |
+      {
+        "nativeSQL": "SELECT id, customer, total, placed_on FROM orders WHERE tenant_id = :tenant <#if params.customer??> AND customer LIKE :customer</#if> <#if params.minTotal??> AND total >= :minTotal</#if> <#if params.since??> AND placed_on >= :since</#if> <#if params.paid??> AND paid = :paid</#if> ORDER BY ${params.orderBy}",
+        "params": [
+          {"name": "tenant", "type": "STRING", "value": "${request.tenantId}"}
+          <#if params.customer??>, {"name": "customer", "value": "%${params.customer}%"}</#if>
+          <#if params.minTotal??>, {"name": "minTotal", "value": "${params.minTotal}"}</#if>
+          <#if params.since??>, {"name": "since", "type": "TIMESTAMP", "value": "${params.since}"}</#if>
+          <#if params.paid??>, {"name": "paid", "type": "BOOLEAN", "value": "${params.paid?c}"}</#if>
+        ]
+      }
+    params:
+      customer: {}
+      minTotal: {typeFqcn: java.math.BigDecimal}
+      since: {typeFqcn: java.util.Date}
+      paid: {typeFqcn: java.lang.Boolean}
+      orderBy: {defaultValue: id}
+
+  byIds:
+    readerId: shop
+    raw: |
+      {
+        "nativeSQL": "SELECT id FROM orders WHERE tenant_id = ? AND id IN (<#list ids as id>?<#sep>, </#list>) ORDER BY id",
+        "params": [
+          {"name": "tenant", "type": "STRING", "value": "${request.tenantId}"}
+          <#list ids as id>, {"name": "id${id?index}", "type": "INTEGER", "value": "${id}"}</#list>
+        ]
+      }
+    params:
+      ids: {required: true, typeFqcn: java.util.List}
+
+  # What not to do: the value is part of the SQL text.
+  pastedIntoSql:
+    readerId: shop
+    raw: |
+      {"nativeSQL": "SELECT id FROM orders WHERE customer = '${customer}' AND '${request.tenantId}' <> ''"}
+    params:
+      customer: {required: true}
+
+  everything:
+    readerId: shop
+    raw: |
+      {"nativeSQL": "SELECT id, customer FROM orders ORDER BY id"}
+
+  writes:
+    readerId: shop
+    raw: |
+      {"nativeSQL": "DELETE FROM orders"}
+
+  withTransformer:
+    readerId: shop
+    raw: |
+      {"nativeSQL": "SELECT id FROM orders"}
+    rowTransformer:
+      template: '{"id": ${ID}}'

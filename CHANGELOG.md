@@ -15,6 +15,8 @@ which the release workflow requires before it will publish that version.
 - Tests run on real Postgres when `AGENTS_TEST_PG_URL` is set, and CI runs them on Postgres 16 and 17.
 - Fixed: two queries failed on Postgres (untyped null parameters) while passing on H2: listing traces by source and
   listing review items by status.
+- Database tools for agents (`agents-tools-read-easy`): Read-Easy queries in YAML become read-only lookup tools. New
+  `ToolProvider` interface for tools the platform offers, `GET /api/v1/platform-tools`, and a picker on the Tools page.
 - Web UI rewritten in React and TypeScript as the `ui` module: agent setup, evals, drift, review and administration.
   Packed into the server by default, can be turned off (`AGENTS_UI_ENABLED`) or hosted elsewhere (`AGENTS_CORS_ORIGINS`).
 - OpenAPI description of the REST API in `docs/openapi/v1.json`, checked against the running server.

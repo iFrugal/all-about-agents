@@ -111,6 +111,27 @@ writeFileSync(
 `,
 );
 
+// One database tool, from the platform's Read-Easy configuration.
+writeFileSync(
+  join(home, 'orders.yaml'),
+  `queries:
+  byCustomer:
+    raw: '{"nativeSQL": "SELECT 1 AS id WHERE :customer <> 0", "params": [{"name": "customer", "value": "\${customer}"}]}'
+    params:
+      customer: {required: true}
+`,
+);
+writeFileSync(
+  join(home, 'read-easy.yaml'),
+  `agents:
+  read-easy:
+    connections: {default: {url: "jdbc:h2:mem:orders", username: sa}}
+    query-files: {orders: [orders.yaml]}
+    tools:
+      - {name: search_orders, description: Find a customer's orders., query: orders.byCustomer, tenants: [default]}
+`,
+);
+
 // ---- the server ----
 
 const env = {

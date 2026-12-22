@@ -17,6 +17,8 @@
     <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-runtime</artifactId></dependency>
     <!-- Every seam's default implementation (JDBC stores, Spring AI providers, in-process runtime); replace any by a bean. -->
     <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-spring-boot-starter</artifactId></dependency>
+    <!-- Database tools for agents, off until read-easy.yaml configures some. -->
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-tools-read-easy</artifactId></dependency>
     <!-- The web UI as static files. Set agents.ui.enabled=false to serve the API only. -->
     <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-ui</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>

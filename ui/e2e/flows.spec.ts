@@ -96,6 +96,24 @@ test('adds tools by hand and from an OpenAPI description', async ({ page }) => {
   await expect(page.getByText('Each call waits under Approvals until a person decides')).toBeVisible();
 });
 
+test('chooses a database tool the platform provides', async ({ page, request }) => {
+  const agent = { name: 'order-finder', version: '1', tools: [], route: { fallback: ['stub:small'] } };
+  const saved = await request.post('/api/v1/agents', {
+    headers: { Authorization: `Bearer ${KEY}` },
+    data: { kind: 'agentic', agent, tools: [] },
+  });
+  expect(saved.ok()).toBe(true);
+  await signIn(page, '/agents/order-finder/tools');
+  await page.getByLabel('search_orders').check();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Save version 2' }).click();
+  await expect
+    .poll(async () => (await get<{ agent: { tools: string[] } }>(request, '/agents/order-finder')).agent.tools)
+    .toEqual(['search_orders']);
+  await page.reload();
+  await expect(page.getByLabel('search_orders')).toBeChecked();
+});
+
 test('starts an agentic run and stops it', async ({ page }) => {
   await signIn(page, '/agents/returns-helper/runs');
   await page.getByLabel('Task').fill('take your time with the refund window');

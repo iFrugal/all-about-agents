@@ -6,6 +6,7 @@ import com.lazydevs.agents.providers.ModelCatalog;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -48,6 +49,7 @@ public class AgentRuntime {
 
     private final AgentCatalog catalog;
     private final KnowledgeBaseService kbs;
+    private final PlatformTools platformTools;
     private final AgentRunStore runs;
     private final RunExecutor executor;
     private final ApprovalHandler approvals;
@@ -59,11 +61,13 @@ public class AgentRuntime {
     private final ModelRouter router;
     private final OutputSanitizer sanitizer;
 
-    public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, AgentRunStore runs, RunExecutor executor, ApprovalHandler approvals,
-                        ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit, ModelCatalog models,
+    public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
+                        ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
+                        ModelCatalog models,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.kbs = kbs;
+        this.platformTools = platformTools;
         this.runs = runs;
         this.executor = executor;
         this.approvals = approvals;
@@ -103,6 +107,7 @@ public class AgentRuntime {
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
         List<Tool> tools = new ArrayList<>();
         def.tools().forEach(t -> tools.add(t.toTool()));
+        tools.addAll(platformTools(tenant, def));
         if (def.knowledgeBase() != null) {
             KbIndex kb = kbs.get(tenant, def.knowledgeBase().knowledgeBase());
             if (kb == null) throw new IllegalArgumentException("knowledge base " + def.knowledgeBase().knowledgeBase() + " is not set up");
@@ -114,6 +119,19 @@ public class AgentRuntime {
             tools.forEach(box::register);
             return box;
         }, sanitizer);
+    }
+
+    /** The platform tools this agent lists. One that has been removed since the agent was saved stops the run. */
+    private List<Tool> platformTools(String tenant, AgentDefinition def) {
+        Map<String, Tool> offered = platformTools.forTenant(tenant);
+        List<Tool> out = new ArrayList<>();
+        for (String name : def.agent().tools()) {
+            if (KbTool.NAME.equals(name) || def.tools().stream().anyMatch(t -> t.name().equals(name))) continue;
+            Tool t = offered.get(name);
+            if (t == null) throw new IllegalArgumentException("the platform no longer offers tool '" + name + "' to this agent");
+            out.add(t);
+        }
+        return out;
     }
 
     /** Runs synchronously (used by evals). */

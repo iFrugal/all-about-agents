@@ -19,14 +19,16 @@ public class AgentCatalog {
 
     private final AgentStore store;
     private final PlatformAudit audit;
+    private final PlatformTools platformTools;
 
-    public AgentCatalog(AgentStore store, PlatformAudit audit) {
+    public AgentCatalog(AgentStore store, PlatformAudit audit, PlatformTools platformTools) {
         this.store = store;
         this.audit = audit;
+        this.platformTools = platformTools;
     }
 
     public Saved save(String tenant, String actor, AgentDefinition def) {
-        def.validate();
+        def.validate(platformTools.forTenant(tenant).keySet());
         store.insert(tenant, actor, def);
         audit.record(tenant, actor, "agent.save", def.name() + "@" + def.version(), Json.object().put("kind", def.kind()));
         return new Saved(def.name(), def.version(), def.kind());

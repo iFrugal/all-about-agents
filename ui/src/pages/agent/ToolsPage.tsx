@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiOrigin } from '../../api/client';
-import type { HttpToolDef, SideEffect } from '../../api/types';
+import { q } from '../../api/queries';
+import type { HttpToolDef, PlatformTool, SideEffect } from '../../api/types';
 import { JsonField } from '../../components/JsonField';
 import {
   Button,
@@ -9,6 +11,7 @@ import {
   Code,
   CopyButton,
   Empty,
+  ErrorNotice,
   Field,
   ListField,
   NumberField,
@@ -18,7 +21,15 @@ import {
   TextField,
   Toggle,
 } from '../../components/ui';
-import { hostOf, KB_TOOL, kindOf, toolProblems, withTools } from '../../lib/agent';
+import {
+  hostOf,
+  KB_TOOL,
+  kindOf,
+  platformToolNames,
+  toolProblems,
+  withPlatformTools,
+  withTools,
+} from '../../lib/agent';
 import { plural } from '../../lib/format';
 import { operations, serverUrl, type Operation } from '../../lib/openapi';
 import { AgentPage, useAgent } from './workspace';
@@ -33,7 +44,7 @@ const EFFECTS: { value: SideEffect; label: string; short: string }[] = [
 
 const approval = (t: HttpToolDef) => t.requiresApproval === true || t.sideEffect === 'IRREVERSIBLE';
 
-function Effect({ tool }: { tool: HttpToolDef }) {
+function Effect({ tool }: { tool: Pick<HttpToolDef, 'sideEffect'> }) {
   const e = EFFECTS.find((x) => x.value === (tool.sideEffect ?? 'READ'));
   const safe = !tool.sideEffect || tool.sideEffect === 'NONE' || tool.sideEffect === 'READ';
   return <Chip tone={safe ? 'plain' : 'warn'}>{e?.short}</Chip>;
@@ -200,7 +211,71 @@ function Tools() {
           Add one HTTP call at a time, or import the operations you need from an OpenAPI description.
         </Empty>
       )}
+      <PlatformTools />
     </>
+  );
+}
+
+/** Tools an administrator set up on the server, such as database lookups. An agent only chooses which ones it may call. */
+function PlatformTools() {
+  const { def, update, editable } = useAgent();
+  const offered = useQuery(q.platformTools);
+  if (offered.error) {
+    return (
+      <ErrorNotice
+        error={offered.error}
+        title="The platform's tools could not be loaded"
+        retry={() => void offered.refetch()}
+      />
+    );
+  }
+  if (!offered.data) return null;
+  const chosen = platformToolNames(def);
+  const known = new Set(offered.data.map((t) => t.name));
+  const rows: (Partial<PlatformTool> & { name: string })[] = [
+    ...offered.data,
+    ...chosen.filter((name) => !known.has(name)).map((name) => ({ name })),
+  ];
+  if (!rows.length) return null;
+  return (
+    <Card
+      title="Provided by the platform"
+      hint="Set up by an administrator, such as database lookups. Choose the ones this agent may call."
+      flush
+    >
+      <Table
+        caption="Tools provided by the platform"
+        rows={rows}
+        rowKey={(t) => t.name}
+        columns={[
+          {
+            head: 'Tool',
+            cell: (t) => (
+              <label className="check mono">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(t.name)}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    update((d) => {
+                      const others = platformToolNames(d).filter((name) => name !== t.name);
+                      return withPlatformTools(d, on ? [...others, t.name] : others);
+                    });
+                  }}
+                />
+                {t.name}
+              </label>
+            ),
+          },
+          { head: 'What it does', cell: (t) => t.description ?? 'Remove it to save this agent.' },
+          {
+            head: 'Effect',
+            cell: (t) => (known.has(t.name) ? <Effect tool={t} /> : <Chip tone="bad">No longer offered</Chip>),
+          },
+        ]}
+      />
+    </Card>
   );
 }
 

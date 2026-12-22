@@ -1,0 +1,25 @@
+# Database lookups as agent tools. Copy to ~/.all-about-agents/read-easy.yaml (or $AGENTS_HOME/read-easy.yaml), next to
+# read-easy-orders.example.yaml saved as orders.yaml. An agent uses a tool by listing its name under agent.tools.
+# No secrets go in this file: a connection names the environment variable that holds its password.
+agents:
+  read-easy:
+    connections:
+      shop:                                 # what a query names in readerId
+        url: jdbc:postgresql://localhost:5432/shop
+        username: agents_reader             # use a database role that can only SELECT what agents may see
+        password-env: SHOP_DB_PASSWORD
+        # tenant-setting: app.tenant_id     # PostgreSQL row-level security: bound to the tenant on every call
+    query-files:                            # Read-Easy query files by namespace; paths are relative to this folder
+      orders: [orders.yaml]
+    tools:                                  # only the queries listed here can be reached
+      - name: search_orders
+        description: Find a customer's orders by name, newest first. Returns id, customer, total and date.
+        query: orders.search
+        tenants: [default]                  # who may use it; "*" is every tenant
+        # shared-data: true                 # only when all those tenants may see all the rows
+        max-rows: 20                        # default 50
+        timeout-seconds: 5                  # default 10
+        args:
+          customer: {description: "All or part of the customer's name"}
+          # A value written into the SQL text itself has to come from a fixed list.
+          orderBy: {description: Sort order, values: [placed_on DESC, total DESC]}

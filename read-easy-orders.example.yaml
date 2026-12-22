@@ -1,0 +1,16 @@
+# A Read-Easy query file (https://github.com/iFrugal/all-about-persistence). Not supported in agent tools: rowTransformer,
+# cacheFetchInstruction, JavaScript validators, and any rawFormat other than JSON.
+queries:
+  search:
+    readerId: shop
+    raw: |
+      {
+        "nativeSQL": "SELECT id, customer, total, placed_on FROM orders WHERE tenant_id = :tenant AND customer LIKE :customer ORDER BY ${params.orderBy}",
+        "params": [
+          {"name": "tenant", "type": "STRING", "value": "${request.tenantId}"},
+          {"name": "customer", "value": "%${params.customer}%"}
+        ]
+      }
+    params:
+      customer: {required: true, typeFqcn: java.lang.String}
+      orderBy: {defaultValue: placed_on DESC}

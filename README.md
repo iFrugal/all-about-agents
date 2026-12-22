@@ -72,9 +72,34 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   content-filter and auth errors are never retried elsewhere.
 - **Knowledge base**: `PUT /knowledge-bases/<name>` from a workspace folder; BM25, vector or hybrid (RRF) with
   per-document access groups. The offline embedder is a stand-in; plug a provider embedding model into `Embedder`.
+- **Database tools** (`agents-tools-read-easy`): define a query in YAML with
+  [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
+  "Database tools" below.
 - **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
+
+## Database tools
+
+An administrator lists Read-Easy queries as tools on the server; agents choose which ones they may call, in the UI under
+Tools or by name in `agent.tools`. `GET /api/v1/platform-tools` lists what a tenant is offered.
+
+1. Copy `read-easy.example.yaml` to `~/.all-about-agents/read-easy.yaml`, and `read-easy-orders.example.yaml` next to it
+   as `orders.yaml`.
+2. Point the connection at your database, with a role that can only read what agents may see, and set the environment
+   variable that holds its password.
+3. Restart the server. A mistake in these files stops startup and says what to change.
+
+What keeps it safe when a model supplies the values:
+- Values are bound as parameters. Text from a value is refused inside the SQL itself unless the tool lists it as an allowed
+  value, for example a sort order. This does not depend on the Read-Easy version.
+- Queries run in a read-only transaction with a time limit and a row limit, and only as a single SELECT.
+- Each tool names the tenants that may use it. When several tenants share a query, it has to filter on
+  `${request.tenantId}`, or the connection has to use PostgreSQL row-level security (`tenant-setting`).
+- The platform's own database cannot be used as a source, and Read-Easy's own `/read` endpoints are not included.
+- Results count as untrusted content, like any other tool result, and calls go through the same guard, budgets and traces.
+
+The tests run on H2, and also on PostgreSQL when `AGENTS_TEST_PG_URL` is set, as it is in CI.
 
 ## LLM providers
 
@@ -144,6 +169,7 @@ Laid out like iFrugal/notification-service: contracts, engine, implementations, 
 | `agents-api` | Platform contracts: store interfaces, agent definitions, knowledge-base and alert SPIs, plus contract test suites (test-jar) | No |
 | `agents-store-jdbc` | JDBC stores (Postgres, H2) and Flyway migrations | Auto-config |
 | `agents-providers` | LLM providers via Spring AI: Azure OpenAI, OpenAI and compatible endpoints, Anthropic | Auto-config |
+| `agents-tools-read-easy` | Read-only database tools for agents, defined as Read-Easy queries | Auto-config |
 | `agents-spring-boot-starter` | Pulls in the defaults; every seam backs off for your own bean of the same type | Auto-config |
 | `agents-demo` | Retail demo environment and simulated provider (not shipped to Maven Central) | No |
 | `ui` (`agents-ui`) | Web UI (React, TypeScript, Vite), packed into the server jar; uses only the public API | |

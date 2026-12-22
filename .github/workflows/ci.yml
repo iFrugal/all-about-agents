@@ -178,7 +178,7 @@ jobs:
     name: Stores and server on PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-latest
     # The default build tests on in-memory H2 in Postgres mode. This job runs the Flyway migrations, the store
-    # contract tests and the whole server suite against real Postgres, which catches what H2 accepts and Postgres
+    # contract tests, the database tools and the whole server suite against real Postgres, which catches what H2 accepts and Postgres
     # does not (untyped null parameters, type casts, locking).
     strategy:
       fail-fast: false
@@ -210,7 +210,7 @@ jobs:
 
       - name: Store contracts and server tests on Postgres
         # The UI is built too (the plugin fetches Node), because the server tests check how it is served.
-        run: ./mvnw -B -ntp -Dgpg.skip=true -pl agents-store-jdbc,agents-server -am verify
+        run: ./mvnw -B -ntp -Dgpg.skip=true -pl agents-store-jdbc,agents-tools-read-easy,agents-server -am verify
 
       - name: Upload test reports
         if: failure()

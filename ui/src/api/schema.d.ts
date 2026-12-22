@@ -535,6 +535,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the tools the platform offers agentic agents, such as database lookups. An agent uses one by listing its name */
+        get: operations["listPlatformTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers": {
         parameters: {
             query?: never;
@@ -1155,6 +1172,16 @@ export interface components {
             fingerprint: string | null;
             reported: string | null;
             requested: string | null;
+        };
+        PlatformTool: {
+            /** @description Any JSON value */
+            args: unknown;
+            description: string;
+            name: string;
+            requiresApproval: boolean;
+            scopes: string[];
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
         };
         PromoteRequest: {
             caseId?: string | null;
@@ -2621,6 +2648,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Me"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listPlatformTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PlatformTool"][];
                 };
             };
             /** @description Error */

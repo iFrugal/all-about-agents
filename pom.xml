@@ -35,6 +35,7 @@
     <module>agents-api</module>
     <module>agents-store-jdbc</module>
     <module>agents-providers</module>
+    <module>agents-tools-read-easy</module>
     <module>agents-spring-boot-starter</module>
     <module>agents-demo</module>
     <module>ui</module>
@@ -53,6 +54,8 @@
     <springdoc.version>3.3.0</springdoc.version>
     <picocli.version>4.7.7</picocli.version>
     <archunit.version>1.5.1</archunit.version>
+    <!-- iFrugal/all-about-persistence: Read-Easy and its JDBC reader -->
+    <read-easy.version>1.0.55</read-easy.version>
     <azure-identity.version>1.19.1</azure-identity.version>
   </properties>
 
@@ -120,6 +123,11 @@
       <dependency>
         <groupId>com.github.ifrugal</groupId>
         <artifactId>agents-spring-boot-starter</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
+        <artifactId>agents-tools-read-easy</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

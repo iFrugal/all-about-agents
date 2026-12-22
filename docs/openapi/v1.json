@@ -1442,6 +1442,37 @@
         "summary" : "Get the caller: tenant, role and name"
       }
     },
+    "/api/v1/platform-tools" : {
+      "get" : {
+        "operationId" : "listPlatformTools",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/PlatformTool"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the tools the platform offers agentic agents, such as database lookups. An agent uses one by listing its name"
+      }
+    },
     "/api/v1/providers" : {
       "get" : {
         "operationId" : "listProviders",
@@ -3131,6 +3162,34 @@
           }
         },
         "required" : [ "fingerprint", "reported", "requested" ]
+      },
+      "PlatformTool" : {
+        "properties" : {
+          "args" : {
+            "description" : "Any JSON value"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requiresApproval" : {
+            "type" : "boolean"
+          },
+          "scopes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            },
+            "uniqueItems" : true
+          },
+          "sideEffect" : {
+            "type" : "string",
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE" ]
+          }
+        },
+        "required" : [ "args", "description", "name", "requiresApproval", "scopes", "sideEffect" ]
       },
       "PromoteRequest" : {
         "properties" : {

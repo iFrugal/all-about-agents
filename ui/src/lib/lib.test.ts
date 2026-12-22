@@ -3,6 +3,7 @@ import { message } from '../api/client';
 import type { AgentDefinition, HttpToolDef } from '../api/types';
 import {
   KB_TOOL,
+  platformToolNames,
   newAgent,
   nextVersion,
   patchRetrieval,
@@ -12,6 +13,7 @@ import {
   shared,
   switchKind,
   toolProblems,
+  withPlatformTools,
   withTools,
 } from './agent';
 import { clearDrafts, listDrafts, readDraft, writeDraft } from './drafts';
@@ -50,6 +52,15 @@ describe('agent definitions', () => {
     const def = withTools(patchRetrieval(newAgent('agentic', 'claims'), kb), [tool()]);
     expect(def.agent?.tools).toEqual(['policy_lookup', KB_TOOL]);
     expect(patchRetrieval(def, undefined).agent?.tools).toEqual(['policy_lookup']);
+  });
+
+  it('keeps the platform tools an agent chose when its own tools or knowledge base change', () => {
+    const def = withPlatformTools(withTools(newAgent('agentic', 'claims'), [tool()]), ['search_orders']);
+    expect(def.agent?.tools).toEqual(['policy_lookup', 'search_orders']);
+    const changed = patchRetrieval(withTools(def, []), { knowledgeBase: 'policies' });
+    expect(changed.agent?.tools).toEqual(['search_orders', KB_TOOL]);
+    expect(platformToolNames(changed)).toEqual(['search_orders']);
+    expect(withPlatformTools(changed, []).agent?.tools).toEqual([KB_TOOL]);
   });
 
   it('says what is missing and where to fix it', () => {

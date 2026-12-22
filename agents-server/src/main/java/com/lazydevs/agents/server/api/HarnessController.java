@@ -31,6 +31,7 @@ import com.lazydevs.agents.server.tenancy.Principal;
 import com.lazydevs.agents.server.tenancy.Role;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.security.SecretRedactor;
+import com.lazydevs.agents.eval.security.SideEffect;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.kb.KbIndex;
@@ -79,6 +80,16 @@ public class HarnessController {
     public AgentDefinition getAgent(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         return agents.find(p.tenant(), name, version).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /** A tool the platform offers. {@code args} is the JSON Schema of its arguments. */
+    public record PlatformTool(String name, String description, SideEffect sideEffect, JsonNode args, boolean requiresApproval, Set<String> scopes) {}
+
+    @Operation(summary = "List the tools the platform offers agentic agents, such as database lookups. An agent uses one by listing its name")
+    @GetMapping("/platform-tools")
+    public List<PlatformTool> listPlatformTools(HttpServletRequest req) {
+        return agents.platformTools(Principal.of(req).require(Role.VIEWER).tenant()).stream()
+                .map(p -> new PlatformTool(p.name(), p.description(), p.sideEffect(), p.argsSchema(), p.requiresApproval(), p.scopes())).toList();
     }
 
     public record KbRequest(String folder, Set<String> access) {}

@@ -24,8 +24,10 @@ spring:
   flyway:
     enabled: true
   config:
-    # LLM providers (no secrets in it): see providers.example.yaml.
-    import: optional:file:${AGENTS_HOME:${user.home}/.all-about-agents}/providers.yaml
+    # No secrets in either: LLM providers (see providers.example.yaml) and database tools (see read-easy.example.yaml).
+    import:
+      - optional:file:${AGENTS_HOME:${user.home}/.all-about-agents}/providers.yaml
+      - optional:file:${AGENTS_HOME:${user.home}/.all-about-agents}/read-easy.yaml
   ai:
     # Chat models are built by the platform's provider registry, not by Spring AI auto-configuration.
     model:

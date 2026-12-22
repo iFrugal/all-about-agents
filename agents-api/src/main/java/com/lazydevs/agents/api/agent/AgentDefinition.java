@@ -1,13 +1,15 @@
 package com.lazydevs.agents.api.agent;
 
 import java.util.List;
+import java.util.Set;
 
 import com.lazydevs.agents.runtime.agentic.AgentSpec;
 import com.lazydevs.agents.runtime.api.ApiAgentSpec;
 
 /**
  * What the UI or API saves for an agent. kind "api": {@code api} holds the API-mode spec. kind "agentic":
- * {@code agent} holds the loop spec, {@code tools} its HTTP tools, and {@code knowledgeBase} adds kb_search.
+ * {@code agent} holds the loop spec, {@code tools} its HTTP tools, and {@code knowledgeBase} adds kb_search. An agent
+ * may also list tools the platform provides (see {@link com.lazydevs.agents.api.tool.ToolProvider}) in {@code agent.tools}.
  */
 public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, List<HttpToolDef> tools,
                               ApiAgentSpec.Retrieval knowledgeBase) {
@@ -26,7 +28,8 @@ public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, Li
         return API.equals(kind) ? api.version() : agent.version();
     }
 
-    public void validate() {
+    /** @param platformTools names of the tools the platform offers this tenant */
+    public void validate(Set<String> platformTools) {
         if (API.equals(kind)) {
             if (api == null || api.route() == null) throw new IllegalArgumentException("an api agent needs api.route");
             check(api.name(), api.version());
@@ -34,8 +37,12 @@ public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, Li
             if (agent == null || agent.route() == null) throw new IllegalArgumentException("an agentic agent needs agent.route");
             check(agent.name(), agent.version());
             tools.forEach(HttpToolDef::validate);
+            for (HttpToolDef t : tools) {
+                if (platformTools.contains(t.name())) throw new IllegalArgumentException("tool name '" + t.name() + "' is taken by a platform tool");
+            }
             for (String t : agent.tools()) {
                 boolean known = tools.stream().anyMatch(d -> d.name().equals(t))
+                        || platformTools.contains(t)
                         || (knowledgeBase != null && com.lazydevs.agents.runtime.kb.KbTool.NAME.equals(t));
                 if (!known) throw new IllegalArgumentException("agent lists tool '" + t + "' with no definition");
             }
