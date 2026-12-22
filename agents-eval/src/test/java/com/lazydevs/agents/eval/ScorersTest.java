@@ -59,6 +59,25 @@ class ScorersTest {
     }
 
     @Test
+    void aSchemaForTextIsCheckedAgainstTheText() {
+        String text = "{\"type\":\"string\",\"maxLength\":20}";
+        assertThat(run("json_schema", text, TestData.trace(Json.text("Your refund is on its way"), List.of(), null), null).reason()).contains("20").doesNotContain("not JSON");
+        // Text that happens to be JSON is still text.
+        for (String reply : List.of("On its way", "42", "true", "{\"a\":1}", "\"quoted\"")) {
+            var r = run("json_schema", text, TestData.trace(Json.text(reply), List.of(), null), null);
+            assertThat(r.passed()).as(reply + ": " + r.reason()).isTrue();
+        }
+        var words = TestData.trace(Json.text("refund"), List.of(), null);
+        assertThat(run("json_schema", "{\"enum\":[\"refund\",\"shipping\"]}", words, null).passed()).isTrue();
+        assertThat(run("json_schema", "{\"anyOf\":[{\"type\":\"object\"},{\"type\":[\"string\",\"null\"]}]}", words, null).passed()).isTrue();
+        // A schema that does not ask for text still wants JSON, also when it does not name a type.
+        for (String schema : List.of("{\"type\":\"object\"}", "{\"required\":[\"status\"]}", "{}")) {
+            assertThat(run("json_schema", schema, words, null).reason()).as(schema).isEqualTo("output is not JSON");
+        }
+        assertThat(run("json_schema", "{\"type\":\"object\"}", TestData.trace(Json.text("{\"a\":1}"), List.of(), null), null).passed()).isTrue();
+    }
+
+    @Test
     void regexHasADeadline() {
         String evil = "\"(a+)+$\"";
         var t = TestData.trace(Json.text("a".repeat(40) + "!"), List.of(), null);

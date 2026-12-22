@@ -1,5 +1,9 @@
 # Log
 
+* 2026-12-23 - `json_schema` checks a plain-text reply as text when the schema asks for a string.
+* 2026-12-23 - Scripted conversation turns may be plain strings, and one that says nothing is an error.
+* 2026-12-23 - The latency of a case leaves out the time it waited for rate limits; the trace has it as `waitedMs`.
+* 2026-12-23 - `timeoutSeconds` also applies to Anthropic models, and a timeout inside an SDK error is reported as one.
 * 2026-12-23 - `GET /schedules` masks webhook addresses; a save keeps the stored one unless it sends a new one or an empty one.
 * 2026-12-23 - A scorer that failed is left out of the case score instead of counting as 0.
 * 2026-12-23 - An API-mode call that breaks after a paid model call, for example in a hook, keeps its trace and counts its tokens.
