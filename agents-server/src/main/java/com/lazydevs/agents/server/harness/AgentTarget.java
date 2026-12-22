@@ -1,6 +1,7 @@
 package com.lazydevs.agents.server.harness;
 
 import com.lazydevs.agents.api.agent.AgentDefinition;
+import com.lazydevs.agents.api.store.TraceRedaction;
 
 import com.lazydevs.agents.eval.config.TargetSpec;
 import com.lazydevs.agents.eval.json.Json;
@@ -49,6 +50,6 @@ public final class AgentTarget implements Target {
         if (!Trace.OK.equals(t.status())) {
             throw new IllegalStateException(t.error() == null ? "agent run failed" : t.error());
         }
-        return new TargetResponse(t.output(), t.toolCalls(), t.endState(), t.model(), t.usage(), t.spans(), t.securityEvents());
+        return new TargetResponse(t.output(), t.toolCalls(), t.endState(), t.model(), t.usage(), TraceRedaction.spans(t.spans()), t.securityEvents());
     }
 }

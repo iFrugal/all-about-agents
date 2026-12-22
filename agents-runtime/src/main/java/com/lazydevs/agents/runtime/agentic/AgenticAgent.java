@@ -59,7 +59,7 @@ public final class AgenticAgent {
     /** Runs with a live listener: steps, streamed model text, tool calls and the result are reported as they happen. */
     public Run run(String task, Cancellation cancel, Set<String> narrowTo, RunListener listener) {
         String runId = "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        TraceRecorder rec = new TraceRecorder(spec.id(), runId);
+        TraceRecorder rec = new TraceRecorder(spec.id(), runId, Json.text(task));
         GuardedToolbox box = toolboxes.get();
         Set<String> scopes = new java.util.HashSet<>(spec.scopes());
         if (!narrowTo.isEmpty()) {

@@ -36,6 +36,15 @@ public final class ApiAgent {
         public Request {
             groups = groups == null ? Set.of() : Set.copyOf(groups);
         }
+
+        /** The request as recorded on the trace: {prompt, data, instructions}, with what the caller left out left out. */
+        JsonNode toJson() {
+            var o = Json.object();
+            if (prompt != null) o.put("prompt", prompt);
+            if (data != null && !data.isNull()) o.set("data", data);
+            if (instructions != null) o.put("instructions", instructions);
+            return o;
+        }
     }
 
     public record Result(JsonNode output, boolean valid, List<String> errors, String model, Trace trace) {}
@@ -62,7 +71,7 @@ public final class ApiAgent {
      */
     public Result invoke(Request req, DeltaSink sink) {
         String requestId = "req_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        TraceRecorder rec = new TraceRecorder(spec.id(), requestId);
+        TraceRecorder rec = new TraceRecorder(spec.id(), requestId, req.toJson());
         UntrustedContent spot = new UntrustedContent();
         List<SecurityEvent> events = new ArrayList<>();
 

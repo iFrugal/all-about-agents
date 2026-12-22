@@ -27,6 +27,7 @@ import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.ExperimentResult;
+import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.VersionStamp;
 import com.lazydevs.agents.eval.scoring.CaseScorer;
@@ -128,7 +129,8 @@ public final class Runner {
                         r.toolCalls().stream().map(tc -> new com.lazydevs.agents.eval.model.ToolCall(tc.name(),
                                 redactor.redact(tc.arguments()), redactor.redact(tc.result()), tc.decision(),
                                 tc.error() == null ? null : redactor.redact(tc.error()))).toList(),
-                        redactor.redact(r.endState()), r.model(), r.usage(), start, Instant.now(), r.spans(),
+                        redactor.redact(r.endState()), r.model(), r.usage(), start, Instant.now(),
+                        r.spans().stream().map(this::redact).toList(),
                         r.securityEvents());
             } catch (TimeoutException e) {
                 f.cancel(true);
@@ -152,6 +154,11 @@ public final class Runner {
             }
         }
         return Trace.failure(c.id(), trial, target.version(), status, lastError, start);
+    }
+
+    private Span redact(Span s) {
+        return new Span(s.id(), s.parentId(), s.type(), s.name(), redactor.redact(s.input()), redactor.redact(s.output()),
+                s.start(), s.end(), s.tokens(), s.cost(), s.error() == null ? null : redactor.redact(s.error()));
     }
 
     private VersionStamp stamp(ExperimentConfig cfg, String configHash, Dataset ds, Target target, List<CaseResult> results) {

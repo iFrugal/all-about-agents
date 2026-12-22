@@ -3,6 +3,7 @@ package com.lazydevs.agents.api.store;
 import java.util.List;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.privacy.PiiRedactor;
 import com.lazydevs.agents.eval.security.SecretRedactor;
@@ -20,6 +21,13 @@ public final class TraceRedaction {
     /** The trace as stored: secrets always removed, personal data removed when {@code redactPii}, identity fields kept. */
     public static String trace(Trace t, boolean redactPii) {
         return SecretRedactor.global().redact(Json.write(redactPii ? scrub(t) : Json.tree(t)));
+    }
+
+    /** The steps with their inputs redacted as in {@link #trace}, for a trace that is kept inside an eval result. */
+    public static List<Span> spans(List<Span> spans) {
+        return spans.stream().map(s -> new Span(s.id(), s.parentId(), s.type(), s.name(),
+                SecretRedactor.global().redact(PiiRedactor.all().redact(s.input())), s.output(), s.start(), s.end(), s.tokens(), s.cost(),
+                s.error())).toList();
     }
 
     /** The raw payload as stored, or null. */

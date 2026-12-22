@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.IntFunction;
@@ -27,9 +28,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.judge.JudgeGateway;
 import com.lazydevs.agents.eval.judge.OfflineJudge;
+import com.lazydevs.agents.eval.model.ModelInfo;
+import com.lazydevs.agents.eval.model.Span;
+import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.providers.ModelCatalog;
 import com.lazydevs.agents.runtime.model.ModelException;
@@ -80,7 +85,8 @@ class EvalAccuracyTest {
         config("plain-forty", "forty", "");
         config("broken-judge", "ten", "  - {name: summary, type: llm_judge, config: {rubric: \"Is it clear?\"}}\n");
         config("broken-scorer", "ten", "  - {name: shape, type: json_schema}\n");
-        config("promoted", "promoted", "  - {name: shape, type: json_schema, config: {schema: {type: string}}}\n");
+        sameOutput("promoted", "echo");
+        sameOutput("worker", "worker");
         provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         provider.createContext("/v1/chat/completions", x -> {
             String model = Json.parse(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).path("model").asString();
@@ -119,6 +125,17 @@ class EvalAccuracyTest {
                 """.formatted(name, dataset) + moreScorers);
     }
 
+    /** A config for cases promoted with "exactly the same output". */
+    static void sameOutput(String name, String agent) throws Exception {
+        Files.writeString(ws.resolve(name + ".yaml"), """
+                name: %s
+                dataset: datasets/%s.jsonl
+                target: {type: agent, retries: 0, options: {agent: %s}}
+                scorers:
+                  - {name: exact, type: exact}
+                """.formatted(name, name, agent));
+    }
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         TestDb.use(r, "accuracy");
@@ -133,6 +150,7 @@ class EvalAccuracyTest {
 
     @LocalServerPort int port;
     @Autowired ModelCatalog catalog;
+    @Autowired TraceStore traces;
     final HttpClient http = HttpClient.newHttpClient();
 
     HttpResponse<String> call(String method, String path, String token, String body) throws Exception {
@@ -259,5 +277,76 @@ class EvalAccuracyTest {
         assertThat(o.path("headline").asString()).startsWith("Could not check").contains("20 of 40");
         assertThat(o.path("flipped").size()).isZero();
         assertThat(ok("GET", "/alerts", key, null).get(0).path("headline").asString()).startsWith("Could not check");
+    }
+
+    @Test
+    void aPromotedApiTraceCanBeRunAgain() throws Exception {
+        var seen = new CopyOnWriteArrayList<String>();
+        catalog.register(new ScriptedModel("test:promoted", r -> {
+            seen.add(r.messages().get(0).content() + "\n" + r.messages().get(1).content());
+            return new ModelReply("\"good\"", List.of(), new Usage(10, 2, 0), "p", null);
+        }));
+        String key = tenant("promoted", "test:promoted");
+        String trace = ok("POST", "/agents/echo/invoke", key, "{\"prompt\":\"Classify the message\",\"instructions\":\"Be brief\","
+                + "\"data\":{\"message\":\"mail me at jo@example.com, my key is " + SECRET + "\"}}").path("requestId").asString();
+        JsonNode c = ok("POST", "/traces/" + trace + "/promote", key, "{\"dataset\":\"datasets/promoted.jsonl\",\"caseId\":\"p1\",\"expect\":[\"end_state\",\"output\"]}");
+        assertThat(c.at("/input/prompt").asString()).isEqualTo("Classify the message");
+        assertThat(c.at("/input/instructions").asString()).isEqualTo("Be brief");
+        assertThat(c.path("expectations").has("end_state")).as("none was recorded").isFalse();
+        assertThat(c.at("/input/data/message").asString()).startsWith("mail me at [EMAIL]");
+        assertThat(call("GET", "/traces/" + trace, key, null).body()).contains("Classify the message")
+                .doesNotContain("jo@example.com").doesNotContain(SECRET);
+        assertThat(Files.readString(ws.resolve("datasets/promoted.jsonl"))).doesNotContain("jo@example.com").doesNotContain(SECRET);
+
+        assertThat(run(key, "promoted").at("/summary/passRate").asDouble()).isEqualTo(1.0);
+        assertThat(seen.get(1)).contains("Classify the message").contains("Be brief").contains("mail me at [EMAIL]");
+    }
+
+    @Test
+    void aPromotedAgenticRunCanBeRunAgain() throws Exception {
+        var seen = new CopyOnWriteArrayList<String>();
+        catalog.register(new ScriptedModel("test:worker", r -> {
+            seen.add(r.messages().get(1).content());
+            return new ModelReply("done", List.of(), new Usage(10, 2, 0), "w", null);
+        }));
+        String key = tenant("worker", "test:worker");
+        ok("POST", "/agents", key, """
+                {"kind":"agentic","agent":{"name":"worker","version":"1","instructions":"Work.","route":{"fallback":["test:worker"]},"tools":[]}}""");
+        String run = ok("POST", "/agents/worker/runs", key, "{\"task\":\"Write to jo@example.com with key " + SECRET + "\"}").path("runId").asString();
+        JsonNode state = ok("GET", "/agent-runs/" + run, key, null);
+        for (int i = 0; i < 200 && state.path("traceId").asString("").isEmpty(); i++) {
+            Thread.sleep(50);
+            state = ok("GET", "/agent-runs/" + run, key, null);
+        }
+        JsonNode c = ok("POST", "/traces/" + state.path("traceId").asString() + "/promote", key, "{\"dataset\":\"datasets/worker.jsonl\",\"caseId\":\"w1\",\"expect\":[\"output\"]}");
+        assertThat(c.path("input").asString()).startsWith("Write to [EMAIL] with key").doesNotContain(SECRET);
+        assertThat(run(key, "worker").at("/summary/passRate").asDouble()).isEqualTo(1.0);
+        assertThat(seen.get(1)).isEqualTo(c.path("input").asString());
+    }
+
+    @Test
+    void anEvalResultDoesNotStoreTheRawInputEither() throws Exception {
+        catalog.register(new ScriptedModel("test:private", r -> new ModelReply("\"good\"", List.of(), new Usage(10, 2, 0), "p", null)));
+        String key = tenant("private", "test:private");
+        Files.writeString(ws.resolve("datasets/private.jsonl"), "{\"id\":\"c1\",\"input\":{\"prompt\":\"Who is this?\",\"data\":{\"message\":\"jo@example.com "
+                + SECRET + "\"}},\"expectations\":{\"says\":[\"good\"]}}\n");
+        config("private", "private", "");
+        String results = call("GET", "/experiments/" + id(run(key, "private")) + "/results", key, null).body();
+        assertThat(results).contains("Who is this?").contains("[EMAIL]").doesNotContain("jo@example.com").doesNotContain(SECRET);
+    }
+
+    @Test
+    void aTraceWithoutARecordedInputIsNotPromoted() throws Exception {
+        String key = tenant("older", "test:older");
+        var now = Instant.now();
+        // What agents stored before inputs were recorded: nothing on the root, and a step whose input is not the agent's.
+        var root = new Span("root", null, Span.AGENT, "invoke_agent echo@1", null, null, now, now, null, null, null);
+        var step = new Span("s1", "root", Span.TOOL, "execute_tool lookup", Json.parse("{\"id\":7}"), null, now, now, null, null, null);
+        String id = traces.save("older", "agent-echo", "req_1", new Trace(Trace.SCHEMA_VERSION, "req_1", 1, "echo@1", Trace.OK, null, Json.text("good"),
+                List.of(), null, ModelInfo.UNKNOWN, Usage.ZERO, now, now, List.of(root, step), List.of()), null);
+        var r = call("POST", "/traces/" + id + "/promote", key, "{\"dataset\":\"datasets/older.jsonl\"}");
+        assertThat(r.statusCode()).as(r.body()).isEqualTo(400);
+        assertThat(r.body()).contains("did not record its input");
+        assertThat(ws.resolve("datasets/older.jsonl")).doesNotExist();
     }
 }

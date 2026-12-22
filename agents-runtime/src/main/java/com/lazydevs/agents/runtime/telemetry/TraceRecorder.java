@@ -20,8 +20,12 @@ import tools.jackson.databind.JsonNode;
  */
 public final class TraceRecorder {
 
+    /** Id of the first span: the agent call itself, which every other span belongs to. */
+    public static final String ROOT = "root";
+
     private final String agentVersion;
     private final String requestId;
+    private final JsonNode input;
     private final Instant start = Instant.now();
     private final List<Span> spans = new ArrayList<>();
     private final List<SecurityEvent> events = new ArrayList<>();
@@ -30,20 +34,22 @@ public final class TraceRecorder {
     private ModelInfo model = ModelInfo.UNKNOWN;
     private int seq;
 
-    public TraceRecorder(String agentVersion, String requestId) {
+    /** @param input what the agent was asked, in the shape an eval case gives it, so that the trace can become a case */
+    public TraceRecorder(String agentVersion, String requestId, JsonNode input) {
+        this.input = input;
         this.agentVersion = agentVersion;
         this.requestId = requestId;
     }
 
     public synchronized void span(String type, String name, JsonNode input, JsonNode output, Instant s, Long tokens, Double c, String error) {
-        spans.add(new Span("s" + (++seq), "root", type, name, input, output, s, Instant.now(), tokens, c, error));
+        spans.add(new Span("s" + (++seq), ROOT, type, name, input, output, s, Instant.now(), tokens, c, error));
     }
 
     /** Records one routed model call, with a span for every attempt so fallbacks are visible. */
     public synchronized void model(ModelRouter.Routed r, Instant s, JsonNode input) {
         for (ModelRouter.Attempt a : r.attempts()) {
             boolean answered = "ok".equals(a.outcome());
-            spans.add(new Span("s" + (++seq), "root", Span.MODEL, "chat " + a.model(), answered ? input : null,
+            spans.add(new Span("s" + (++seq), ROOT, Span.MODEL, "chat " + a.model(), answered ? input : null,
                     answered ? Json.text(r.reply().text() == null ? "" : r.reply().text()) : null, s, Instant.now(),
                     answered ? r.reply().usage().inputTokens() + r.reply().usage().outputTokens() : null,
                     answered ? r.reply().usage().costUsd() : null, answered ? null : a.outcome() + ": " + a.error()));
@@ -56,7 +62,7 @@ public final class TraceRecorder {
 
     public synchronized void failedRoute(List<ModelRouter.Attempt> attempts, Instant s) {
         for (ModelRouter.Attempt a : attempts) {
-            spans.add(new Span("s" + (++seq), "root", Span.MODEL, "chat " + a.model(), null, null, s, Instant.now(), null, null,
+            spans.add(new Span("s" + (++seq), ROOT, Span.MODEL, "chat " + a.model(), null, null, s, Instant.now(), null, null,
                     a.outcome() + ": " + a.error()));
         }
     }
@@ -71,7 +77,7 @@ public final class TraceRecorder {
 
     public synchronized Trace build(String status, String error, JsonNode output, List<ToolCall> calls, JsonNode endState) {
         List<Span> all = new ArrayList<>();
-        all.add(new Span("root", null, Span.AGENT, "invoke_agent " + agentVersion, null, output, start, Instant.now(), in + out, cost, error));
+        all.add(new Span(ROOT, null, Span.AGENT, "invoke_agent " + agentVersion, input, output, start, Instant.now(), in + out, cost, error));
         all.addAll(spans);
         return new Trace(Trace.SCHEMA_VERSION, requestId, 1, agentVersion, status, error, output, calls, endState, model,
                 new Usage(in, out, cost), start, Instant.now(), all, List.copyOf(events));
