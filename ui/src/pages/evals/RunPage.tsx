@@ -296,7 +296,9 @@ function CaseCard({ c }: { c: CaseResult }) {
       </ul>
       {c.trace.error ? <p className="field-error">{c.trace.error}</p> : null}
       {c.trace.waitedMs ? (
-        <p className="hint">Waited {duration(c.trace.waitedMs)} for a rate limit, which its response time leaves out.</p>
+        <p className="hint">
+          Waited {duration(c.trace.waitedMs)} for a rate limit, which its response time leaves out.
+        </p>
       ) : null}
       <div>
         <h3>Reply</h3>

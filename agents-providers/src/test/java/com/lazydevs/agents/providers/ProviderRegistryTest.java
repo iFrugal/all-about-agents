@@ -143,7 +143,7 @@ class ProviderRegistryTest {
         reply = completion("late", null);
         for (String type : List.of(ProviderConfig.OPENAI, ProviderConfig.AZURE, ProviderConfig.ANTHROPIC)) {
             var p = new ProviderConfig(type, type, url(), "KEY", null, null, List.of("m"), 1, 0, null);
-            var registry = new ProviderRegistry(new ProviderProperties(List.of(p)), Map.of("KEY", "test-key-12345678")::get);
+            var registry = new ProviderRegistry(new ProviderProperties(List.of(p)), Map.of("KEY", "not-real")::get);
             var client = new SpringAiModelClient(type + ":m", "m", registry.chatModel(type + ":m"), null);
             long start = System.nanoTime();
             assertThatThrownBy(() -> client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), null, null, 100)))

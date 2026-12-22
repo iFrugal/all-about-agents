@@ -25,6 +25,7 @@ const trace: Trace = {
   error: null,
   start: at(0),
   end: at(1000),
+  waitedMs: 0,
   usage: { inputTokens: 1, outputTokens: 1, costUsd: 0, costUnknown: false },
   toolCalls: [
     { name: 'send_email', arguments: { to: ATTACK }, result: null, decision: 'denied', error: 'not allowed' },
