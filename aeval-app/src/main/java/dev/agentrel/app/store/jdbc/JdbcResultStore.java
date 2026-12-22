@@ -77,4 +77,13 @@ public class JdbcResultStore implements ResultStore {
         return jdbc.sql("select experiment_id from baselines where tenant_id = ? and name = ?")
                 .params(tenant, name).query(String.class).optional();
     }
+
+    @Override
+    public java.util.SortedMap<String, String> baselines(String tenant) {
+        var out = new java.util.TreeMap<String, String>();
+        jdbc.sql("select name, experiment_id from baselines where tenant_id = ?").param(tenant)
+                .query((rs, n) -> java.util.Map.entry(rs.getString(1), rs.getString(2))).list()
+                .forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
 }

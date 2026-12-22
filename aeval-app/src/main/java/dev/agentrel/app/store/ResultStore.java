@@ -32,4 +32,7 @@ public interface ResultStore {
     void setBaseline(String tenant, String name, String experimentId);
 
     Optional<String> baseline(String tenant, String name);
+
+    /** Every baseline of the tenant: name to experiment id, sorted by name. */
+    java.util.SortedMap<String, String> baselines(String tenant);
 }
