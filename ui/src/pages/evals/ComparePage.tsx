@@ -77,7 +77,7 @@ function Result({ c }: { c: Comparison }) {
   return (
     <>
       <Verdict c={c} />
-      {c.verdict !== 'NONE' || evidence.length ? (
+      {c.alert || c.verdict === 'IMPROVED' || evidence.length ? (
         <Card title="Where the difference comes from">
           <p>{CAUSE[cause.label]}</p>
           {evidence.length ? (
@@ -91,6 +91,13 @@ function Result({ c }: { c: Comparison }) {
       ) : null}
       <Changed title="Cases that got worse" rows={c.regressed} none="No case got worse." />
       <Changed title="Cases that got better" rows={c.improved} none="No case got better." />
+      {c.errored.length ? (
+        <Changed
+          title="Cases that errored"
+          hint="They have no result on at least one side, so they count neither as better nor as worse."
+          rows={c.errored}
+        />
+      ) : null}
       <div className="split-even">
         <Card title="Change by scorer" flush>
           <Table
@@ -122,9 +129,15 @@ function Result({ c }: { c: Comparison }) {
   );
 }
 
-function Changed({ title, rows, none }: { title: string; rows: CaseDelta[]; none: string }) {
+const rate = (r: number | null) => (r === null ? 'Error' : pct(r, 0));
+
+/** The reason that explains the row: from the side that errored, or from the newer run. */
+const why = (r: CaseDelta) =>
+  (r.baselineRate === null && r.currentRate !== null ? r.baselineReason : r.currentReason) ?? r.baselineReason ?? '';
+
+function Changed({ title, hint, rows, none }: { title: string; hint?: string; rows: CaseDelta[]; none?: string }) {
   return (
-    <Card title={title} actions={<Chip>{rows.length}</Chip>} flush>
+    <Card title={title} hint={hint} actions={<Chip>{rows.length}</Chip>} flush>
       {rows.length ? (
         <Table
           caption={title}
@@ -132,9 +145,9 @@ function Changed({ title, rows, none }: { title: string; rows: CaseDelta[]; none
           rowKey={(r) => r.caseId}
           columns={[
             { head: 'Case', cell: (r) => r.caseId },
-            { head: 'Before', num: true, cell: (r) => pct(r.baselineRate, 0) },
-            { head: 'After', num: true, cell: (r) => pct(r.currentRate, 0) },
-            { head: 'Why', cell: (r) => <span className="wrap">{r.currentReason ?? r.baselineReason ?? ''}</span> },
+            { head: 'Before', num: true, cell: (r) => rate(r.baselineRate) },
+            { head: 'After', num: true, cell: (r) => rate(r.currentRate) },
+            { head: 'Why', cell: (r) => <span className="wrap">{why(r)}</span> },
           ]}
         />
       ) : (

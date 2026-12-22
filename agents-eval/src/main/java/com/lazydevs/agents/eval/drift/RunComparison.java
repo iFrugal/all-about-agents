@@ -10,18 +10,26 @@ import java.util.Set;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 
-/** Case-by-case comparison of two runs: which cases regressed, improved or stayed the same, and why. */
+/**
+ * Case-by-case comparison of two runs: which cases regressed, improved or stayed the same, and why. Case runs that
+ * errored have no verdict and are left out; a case with nothing left on one side is ERRORED, not regressed.
+ */
 public final class RunComparison {
 
-    public enum Change { REGRESSED, IMPROVED, SAME, NEW, REMOVED }
+    public enum Change { REGRESSED, IMPROVED, SAME, NEW, REMOVED, ERRORED }
 
-    public record CaseDelta(String caseId, Change change, double baselineRate, double currentRate,
+    /** The rates are over the case runs that did not error, and null when all of them did. */
+    public record CaseDelta(String caseId, Change change, Double baselineRate, Double currentRate,
                             String baselineReason, String currentReason) {}
 
     public record Result(String baselineId, String currentId, List<CaseDelta> cases, int regressed, int improved,
                          int same) {
         public List<CaseDelta> regressions() {
             return cases.stream().filter(c -> c.change() == Change.REGRESSED).toList();
+        }
+
+        public List<CaseDelta> errored() {
+            return cases.stream().filter(c -> c.change() == Change.ERRORED).toList();
         }
 
         public List<CaseDelta> improvements() {
@@ -44,15 +52,19 @@ public final class RunComparison {
             List<CaseResult> br = b.get(id);
             List<CaseResult> cr = c.get(id);
             if (br == null) {
-                out.add(new CaseDelta(id, Change.NEW, 0, rate(cr), null, reason(cr)));
+                out.add(new CaseDelta(id, Change.NEW, 0.0, rate(cr), null, reason(cr)));
                 continue;
             }
             if (cr == null) {
-                out.add(new CaseDelta(id, Change.REMOVED, rate(br), 0, reason(br), null));
+                out.add(new CaseDelta(id, Change.REMOVED, rate(br), 0.0, reason(br), null));
                 continue;
             }
-            double rb = rate(br);
-            double rc = rate(cr);
+            Double rb = rate(br);
+            Double rc = rate(cr);
+            if (rb == null || rc == null) {
+                out.add(new CaseDelta(id, Change.ERRORED, rb, rc, reason(br), reason(cr)));
+                continue;
+            }
             Change ch;
             // A case changes when its majority outcome flips, or its pass rate moves by half or more.
             boolean bPass = rb >= 0.5;
@@ -80,13 +92,16 @@ public final class RunComparison {
         return m;
     }
 
-    static double rate(List<CaseResult> rs) {
-        return rs.isEmpty() ? 0 : (double) rs.stream().filter(CaseResult::passed).count() / rs.size();
+    /** Null when every one of them errored. */
+    static Double rate(List<CaseResult> rs) {
+        long n = rs.stream().filter(r -> !r.errored()).count();
+        return n == 0 ? null : (double) rs.stream().filter(CaseResult::passed).count() / n;
     }
 
-    /** The first failing scorer's reason from a failing trial, or the error. */
+    /** The first failing scorer's reason from a failing trial, or the error when no trial got further. */
     static String reason(List<CaseResult> rs) {
-        for (CaseResult r : rs) {
+        List<CaseResult> answered = rs.stream().filter(r -> !r.errored()).toList();
+        for (CaseResult r : answered.isEmpty() ? rs : answered) {
             if (!r.passed()) {
                 if (r.trace() != null && r.trace().error() != null) {
                     return r.outcome() + ": " + r.trace().error();

@@ -40,7 +40,7 @@ public final class Summaries {
         int security = 0;
         for (CaseResult r : results) {
             if (r.passed()) passed++;
-            if (CaseResult.ERROR.equals(r.outcome())) errors++;
+            if (r.errored()) errors++;
             for (Map.Entry<String, ScoreResult> e : r.scores().entrySet()) {
                 ScoreResult s = e.getValue();
                 if (s == null || !s.counted()) {

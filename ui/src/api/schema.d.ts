@@ -962,7 +962,7 @@ export interface components {
             flipped: string[];
             headline: string;
             /** @enum {string} */
-            verdict: "NONE" | "DROPPED" | "IMPROVED";
+            verdict: "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE";
         };
         CancelResult: {
             cancelRequested: boolean;
@@ -970,13 +970,13 @@ export interface components {
         };
         CaseDelta: {
             /** Format: double */
-            baselineRate: number;
+            baselineRate: number | null;
             baselineReason: string | null;
             caseId: string;
             /** @enum {string} */
-            change: "REGRESSED" | "IMPROVED" | "SAME" | "NEW" | "REMOVED";
+            change: "REGRESSED" | "IMPROVED" | "SAME" | "NEW" | "REMOVED" | "ERRORED";
             /** Format: double */
-            currentRate: number;
+            currentRate: number | null;
             currentReason: string | null;
         };
         CaseResult: {
@@ -1003,7 +1003,12 @@ export interface components {
         Comparison: {
             alert: boolean;
             attribution: components["schemas"]["AttributionResult"];
+            /** Format: int32 */
+            baselineErrors: number;
+            /** Format: int32 */
+            currentErrors: number;
             dependencyDrift: components["schemas"]["ToolChange"][];
+            errored: components["schemas"]["CaseDelta"][];
             headline: string;
             improved: components["schemas"]["CaseDelta"][];
             regressed: components["schemas"]["CaseDelta"][];
@@ -1011,7 +1016,7 @@ export interface components {
                 [key: string]: number;
             };
             /** @enum {string} */
-            verdict: "NONE" | "DROPPED" | "IMPROVED";
+            verdict: "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE";
         };
         ConfigRow: {
             agent: string | null;

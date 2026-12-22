@@ -236,6 +236,69 @@ class EngineAndDriftTest {
         assertThat(rep.comparison().regressed()).isPositive();
     }
 
+    /** One trial per case: the first {@code failed} are wrong answers, the next {@code errored} have no answer, the rest pass. */
+    static ExperimentResult outcomes(String id, int cases, int failed, int errored) {
+        List<CaseResult> rs = new ArrayList<>();
+        for (int i = 0; i < cases; i++) {
+            boolean error = i >= failed && i < failed + errored;
+            var trace = error ? Trace.failure("c" + i, 1, "v", Trace.ERROR, "every model in the route failed", java.time.Instant.EPOCH)
+                    : new Trace("trace/v1", "c" + i, 1, "v", "ok", null, Json.text(""), List.of(), null, ModelInfo.UNKNOWN, Usage.ZERO, null, null, List.of(), List.of());
+            String outcome = error ? CaseResult.ERROR : i < failed ? CaseResult.FAIL : CaseResult.PASS;
+            rs.add(new CaseResult("c" + i, 1, List.of(), outcome, 0, null, Map.of(), trace));
+        }
+        return new ExperimentResult(id, "canary", null, null, stamp("a", "c", Set.of()), 1, 1, 0.5, rs, Summaries.of(rs));
+    }
+
+    static DriftDetector.Report drift(ExperimentResult base, ExperimentResult now) {
+        return new DriftDetector(DriftDetector.Settings.DEFAULT).compare(base, now);
+    }
+
+    @Test
+    void erroredCaseRunsAreLeftOutOfTheComparisonAndCounted() {
+        var rep = drift(outcomes("b", 50, 0, 1), outcomes("c", 50, 0, 10));
+        assertThat(rep.verdict()).isEqualTo(DriftDetector.Verdict.NONE);
+        assertThat(rep.currentRate()).isEqualTo(1);
+        assertThat(rep.baselineN()).isEqualTo(49);
+        assertThat(rep.currentN()).isEqualTo(40);
+        assertThat(rep.baselineErrors()).isEqualTo(1);
+        assertThat(rep.currentErrors()).isEqualTo(10);
+        assertThat(rep.headline()).contains("errored and left out: 1 before, 10 now");
+        assertThat(rep.comparison().regressions()).isEmpty();
+        assertThat(rep.comparison().errored()).hasSize(10).allMatch(c -> c.currentRate() == null);
+        assertThat(rep.comparison().errored().get(1).currentReason()).contains("every model in the route failed");
+        // A real drop among the cases that did answer is still a drop.
+        assertThat(drift(outcomes("b", 50, 0, 0), outcomes("c", 50, 15, 5)).verdict()).isEqualTo(DriftDetector.Verdict.DROPPED);
+    }
+
+    @Test
+    void tooManyErrorsOnEitherSideMeanTheCheckIsInconclusive() {
+        // Exactly 20% may be left out; one more may not.
+        assertThat(drift(outcomes("b", 50, 0, 0), outcomes("c", 50, 0, 10)).verdict()).isEqualTo(DriftDetector.Verdict.NONE);
+        var now = drift(outcomes("b", 50, 0, 0), outcomes("c", 50, 0, 11));
+        assertThat(now.verdict()).isEqualTo(DriftDetector.Verdict.INCONCLUSIVE);
+        assertThat(now.alert()).isFalse();
+        assertThat(now.headline()).startsWith("Could not check: 11 of 50 case runs errored now").doesNotContain("No drift");
+        assertThat(drift(outcomes("b", 50, 0, 11), outcomes("c", 50, 0, 0)).headline()).startsWith("Could not check: 11 of 50 case runs errored before");
+        assertThat(drift(outcomes("b", 50, 0, 0), outcomes("c", 50, 0, 50)).verdict()).isEqualTo(DriftDetector.Verdict.INCONCLUSIVE);
+        assertThat(ReliabilityReport.html(outcomes("c", 50, 0, 11), now, null)).contains("lead bad").contains("Could not check");
+    }
+
+    @Test
+    void errorsNeverMakeTheGateEasierToPass() {
+        var gate = new ReleaseGate(ReleaseGate.Settings.DEFAULT);
+        var clean = outcomes("b", 50, 0, 0);
+        // Not enough errors to be inconclusive, but fewer case runs passed than noise explains: blocked, as it always was.
+        var some = gate.evaluate(outcomes("c", 50, 0, 8), clean, List.of());
+        assertThat(some.drift().verdict()).isEqualTo(DriftDetector.Verdict.NONE);
+        assertThat(some.pass()).isFalse();
+        assertThat(some.reasons()).anyMatch(r -> r.contains("counting errors"));
+        // Too many errors to compare.
+        assertThat(gate.evaluate(outcomes("c", 50, 0, 20), clean, List.of()).pass()).isFalse();
+        assertThat(gate.evaluate(clean, outcomes("b", 50, 0, 20), List.of()).pass()).isFalse();
+        // One stray error is noise.
+        assertThat(gate.evaluate(outcomes("c", 50, 0, 1), clean, List.of()).pass()).isTrue();
+    }
+
     @Test
     void attributionIsInternalWhenTheTeamChangedSomething() {
         var base = result("b", stamp("agent@1", "cfg1", Set.of("m")), 30, 3, 0.9, 1);

@@ -14,7 +14,7 @@ import com.lazydevs.agents.eval.drift.DriftDetector;
 import com.lazydevs.agents.eval.json.Json;
 
 /**
- * Records drift alerts and hands each one to every {@link AlertChannel} bean (the webhook channel is built in).
+ * Records alerts, about a drop or a check that could not tell, and hands each one to every {@link AlertChannel} bean (the webhook channel is built in).
  * A failing channel never stops the others or the canary.
  */
 @Component
@@ -32,16 +32,21 @@ public class AlertSink {
 
     public String record(String tenant, String schedule, String experimentId, String baselineId, DriftDetector.Report r, String webhook) {
         String id = "al_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        // Whose change it was is only known when there was one.
+        String label = r.verdict() == DriftDetector.Verdict.INCONCLUSIVE ? null : r.attribution().label().name();
         var detail = Json.object();
+        detail.put("verdict", r.verdict().name());
+        detail.put("baselineErrors", r.baselineErrors());
+        detail.put("currentErrors", r.currentErrors());
         detail.put("attribution", r.attribution().summary());
         detail.put("pValue", r.pValue());
         detail.put("baselineRate", r.baselineRate());
         detail.put("currentRate", r.currentRate());
         var flipped = detail.putArray("flippedCases");
         DriftDetector.flipped(r).forEach(flipped::add);
-        store.saveAlert(new ScheduleStore.Alert(id, tenant, schedule, experimentId, baselineId, r.attribution().label().name(), r.headline(),
+        store.saveAlert(new ScheduleStore.Alert(id, tenant, schedule, experimentId, baselineId, label, r.headline(),
                 Json.write(detail), null));
-        var alert = new AlertChannel.Alert(id, tenant, schedule, experimentId, r.attribution().label().name(), r.headline(), webhook);
+        var alert = new AlertChannel.Alert(id, tenant, schedule, experimentId, label, r.headline(), webhook);
         for (AlertChannel c : channels) {
             try {
                 c.send(alert);
@@ -52,7 +57,7 @@ public class AlertSink {
         return id;
     }
 
-    /** One recorded alert. {@code label} says whose change it was: INTERNAL, JUDGE or EXTERNAL. */
+    /** One recorded alert. {@code label} says whose change it was: INTERNAL, JUDGE or EXTERNAL, or null when the check could not tell. */
     public record AlertRow(String id, String scheduleName, String experimentId, String baselineId, String label, String headline,
                            java.sql.Timestamp createdAt) {}
 

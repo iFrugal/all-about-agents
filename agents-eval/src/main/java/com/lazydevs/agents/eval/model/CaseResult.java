@@ -18,6 +18,11 @@ public record CaseResult(String caseId, int trial, List<String> tags, String out
         scores = scores == null ? Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(scores));
     }
 
+    /** No verdict: the agent or a scorer that counts failed to do its part. */
+    public boolean errored() {
+        return ERROR.equals(outcome);
+    }
+
     public boolean passed() {
         return PASS.equals(outcome);
     }

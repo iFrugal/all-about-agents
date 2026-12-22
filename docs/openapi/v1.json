@@ -2580,7 +2580,7 @@
           },
           "verdict" : {
             "type" : "string",
-            "enum" : [ "NONE", "DROPPED", "IMPROVED" ]
+            "enum" : [ "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE" ]
           }
         },
         "required" : [ "alert", "alertId", "attribution", "experimentId", "flipped", "headline", "verdict" ]
@@ -2599,7 +2599,7 @@
       "CaseDelta" : {
         "properties" : {
           "baselineRate" : {
-            "type" : "number",
+            "type" : [ "number", "null" ],
             "format" : "double"
           },
           "baselineReason" : {
@@ -2610,10 +2610,10 @@
           },
           "change" : {
             "type" : "string",
-            "enum" : [ "REGRESSED", "IMPROVED", "SAME", "NEW", "REMOVED" ]
+            "enum" : [ "REGRESSED", "IMPROVED", "SAME", "NEW", "REMOVED", "ERRORED" ]
           },
           "currentRate" : {
-            "type" : "number",
+            "type" : [ "number", "null" ],
             "format" : "double"
           },
           "currentReason" : {
@@ -2691,10 +2691,24 @@
           "attribution" : {
             "$ref" : "#/components/schemas/AttributionResult"
           },
+          "baselineErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currentErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "dependencyDrift" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ToolChange"
+            }
+          },
+          "errored" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CaseDelta"
             }
           },
           "headline" : {
@@ -2721,10 +2735,10 @@
           },
           "verdict" : {
             "type" : "string",
-            "enum" : [ "NONE", "DROPPED", "IMPROVED" ]
+            "enum" : [ "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE" ]
           }
         },
-        "required" : [ "alert", "attribution", "dependencyDrift", "headline", "improved", "regressed", "scorerDeltas", "verdict" ]
+        "required" : [ "alert", "attribution", "baselineErrors", "currentErrors", "dependencyDrift", "errored", "headline", "improved", "regressed", "scorerDeltas", "verdict" ]
       },
       "ConfigRow" : {
         "properties" : {

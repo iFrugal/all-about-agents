@@ -14,7 +14,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 @Component
-@Command(name = "canary", description = "Run a canary against a pinned agent version and check it against its baseline. Exit 1 when results dropped.")
+@Command(name = "canary", description = "Run a canary against a pinned agent version and check it against its baseline. Exit 1 when results dropped or too many case runs errored to tell.")
 public class CanaryCommand implements Callable<Integer> {
     @Parameters(index = "0", description = "Canary config") Path config;
     @Option(names = "--baseline", required = true, description = "Baseline name") String baseline;
@@ -46,6 +46,6 @@ public class CanaryCommand implements Callable<Integer> {
         if (report != null) {
             Common.writeReport(report, r, rep, null);
         }
-        return rep.alert() ? 1 : 0;
+        return rep.alert() || rep.verdict() == DriftDetector.Verdict.INCONCLUSIVE ? 1 : 0;
     }
 }

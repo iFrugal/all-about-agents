@@ -60,7 +60,7 @@ tools, database, scoring, statistics and attribution are real. Point the same co
 | `agents results <id> [--failed] [--tag t]` | Results table with a reason per failing scorer |
 | `agents compare <baseline> <id>` | Regressed, improved and unchanged cases, plus attribution |
 | `agents baseline <name> <id>` | Pin a baseline for canaries and the gate |
-| `agents canary config.yaml --baseline <name>` | Canary run; exit 1 on a drift alert |
+| `agents canary config.yaml --baseline <name>` | Canary run; exit 1 when results dropped or too many cases errored to tell |
 | `agents gate config.yaml [--baseline <name>]` | CI release gate; exit 0 ship, 1 blocked |
 | `agents report <id> -o report.html` | Self-contained reliability report |
 | `agents audit-verify audit.jsonl` | Check the audit log's hash chain |

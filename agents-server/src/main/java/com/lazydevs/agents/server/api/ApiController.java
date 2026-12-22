@@ -143,13 +143,15 @@ public class ApiController {
     public Comparison compare(HttpServletRequest req, @RequestParam String baseline, @RequestParam String current) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(find(p, baseline), find(p, current));
-        return new Comparison(rep.headline(), rep.verdict(), rep.alert(), rep.attribution(), rep.comparison().regressions(), rep.comparison().improvements(),
+        return new Comparison(rep.headline(), rep.verdict(), rep.alert(), rep.baselineErrors(), rep.currentErrors(), rep.attribution(),
+                rep.comparison().regressions(), rep.comparison().improvements(), rep.comparison().errored(),
                 rep.scorerDeltas(), DependencyDrift.compare(find(p, baseline), find(p, current)));
     }
 
-    /** {@code alert} is true only for a drop. */
-    public record Comparison(String headline, DriftDetector.Verdict verdict, boolean alert, Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
-                             List<RunComparison.CaseDelta> improved, Map<String, Double> scorerDeltas,
+    /** {@code alert} is true only for a drop. Case runs that errored are counted per side and left out of the comparison. */
+    public record Comparison(String headline, DriftDetector.Verdict verdict, boolean alert, int baselineErrors, int currentErrors,
+                             Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
+                             List<RunComparison.CaseDelta> improved, List<RunComparison.CaseDelta> errored, Map<String, Double> scorerDeltas,
                              List<DependencyDrift.ToolChange> dependencyDrift) {}
 
     // ---- runs and the gate --------------------------------------------------------------------------

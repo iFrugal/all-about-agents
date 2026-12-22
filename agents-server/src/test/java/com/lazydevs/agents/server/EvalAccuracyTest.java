@@ -230,4 +230,34 @@ class EvalAccuracyTest {
         assertThat(ok("GET", "/alerts", key, null).size()).isZero();
         assertThat(call("POST", "/gate", key, "{\"config\":\"plain-forty.yaml\",\"baseline\":\"prod\"}").statusCode()).isEqualTo(200);
     }
+
+    @Test
+    void erroredCasesAreCountedApartFromWrongAnswers() throws Exception {
+        model("test:limited", i -> "good");
+        String key = tenant("limited", "test:limited");
+        String base = id(run(key, "plain-forty"));
+        ok("PUT", "/baselines/prod", key, "{\"experimentId\":\"" + base + "\"}");
+
+        // 6 of 40 (15%) errored: the other 34 can still be compared, and none of them got worse.
+        model("test:limited", i -> i < 6 ? null : "good");
+        JsonNode few = ok("GET", "/compare?baseline=" + base + "&current=" + id(run(key, "plain-forty")), key, null);
+        assertThat(few.path("regressed").size()).as(few.toString()).isZero();
+        assertThat(few.path("verdict").asString()).as(few.toString()).isEqualTo("NONE");
+        assertThat(few.path("baselineErrors").asInt()).isZero();
+        assertThat(few.path("currentErrors").asInt()).isEqualTo(6);
+        assertThat(few.path("errored").size()).isEqualTo(6);
+        assertThat(few.path("headline").asString()).contains("100.0% -> 100.0%").contains("errored");
+        // Leaving errors out must not open the gate: with them counted, this is a significant drop, and it stays blocked.
+        assertThat(call("POST", "/gate", key, "{\"config\":\"plain-forty.yaml\",\"baseline\":\"prod\"}").statusCode()).isEqualTo(409);
+
+        // 20 of 40 errored: too many to say "no drift".
+        model("test:limited", i -> i < 20 ? null : "good");
+        ok("PUT", "/schedules/nightly", key, "{\"configPath\":\"plain-forty.yaml\",\"baseline\":\"prod\",\"cron\":\"0 0 6 * * *\"}");
+        JsonNode o = ok("POST", "/schedules/nightly/run", key, null);
+        assertThat(o.path("verdict").asString()).isEqualTo("INCONCLUSIVE");
+        assertThat(o.path("alert").asBoolean()).isFalse();
+        assertThat(o.path("headline").asString()).startsWith("Could not check").contains("20 of 40");
+        assertThat(o.path("flipped").size()).isZero();
+        assertThat(ok("GET", "/alerts", key, null).get(0).path("headline").asString()).startsWith("Could not check");
+    }
 }

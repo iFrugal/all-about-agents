@@ -68,17 +68,26 @@ public final class ConsoleReport {
 
     public static String comparison(RunComparison.Result c) {
         StringBuilder b = new StringBuilder();
-        b.append(String.format("%s -> %s: %d regressed, %d improved, %d unchanged%n", c.baselineId(), c.currentId(),
-                c.regressed(), c.improved(), c.same()));
+        b.append(String.format("%s -> %s: %d regressed, %d improved, %d unchanged, %d errored%n", c.baselineId(), c.currentId(),
+                c.regressed(), c.improved(), c.same(), c.errored().size()));
         for (RunComparison.CaseDelta d : c.cases()) {
             if (d.change() == RunComparison.Change.SAME) {
                 continue;
             }
             b.append(String.format("  %-9s %-26s %s -> %s  %s%n", d.change(), trim(d.caseId(), 26),
-                    ReliabilityReport.pct(d.baselineRate()), ReliabilityReport.pct(d.currentRate()),
-                    Json.abbreviate(String.valueOf(d.change() == RunComparison.Change.REGRESSED ? d.currentReason() : d.baselineReason()))));
+                    rate(d.baselineRate()), rate(d.currentRate()), Json.abbreviate(String.valueOf(why(d)))));
         }
         return b.toString();
+    }
+
+    private static String rate(Double r) {
+        return r == null ? "error" : ReliabilityReport.pct(r);
+    }
+
+    private static String why(RunComparison.CaseDelta d) {
+        boolean now = d.change() == RunComparison.Change.REGRESSED
+                || d.change() == RunComparison.Change.ERRORED && d.currentRate() == null;
+        return now ? d.currentReason() : d.baselineReason();
     }
 
     private static String trim(String s, int n) {

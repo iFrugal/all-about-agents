@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - agents-eval: errored case runs are left out of drift detection and counted; too many of them make the check inconclusive.
 * 2026-12-23 - agents-eval: a drift report has a verdict; only a significant drop is an alert, and a significant rise is an improvement.
 * 2026-12-23 - agents-eval: scorer failures are counted per scorer in the run summary, and a scorer that counts makes the case an ERROR.
 * 2026-12-23 - agents-providers: OpenAI and Azure models that reject `max_tokens` or `temperature` are adapted to and remembered.

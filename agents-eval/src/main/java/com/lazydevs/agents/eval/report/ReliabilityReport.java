@@ -52,7 +52,7 @@ public final class ReliabilityReport {
                 .append("</section>");
 
         if (drift != null) {
-            h.append("<section><h2>Drift against baseline</h2><p class=\"lead ").append(drift.alert() ? "bad" : "ok").append("\">")
+            h.append("<section><h2>Drift against baseline</h2><p class=\"lead ").append(drift.alert() || drift.verdict() == DriftDetector.Verdict.INCONCLUSIVE ? "bad" : "ok").append("\">")
                     .append(Html.esc(drift.headline())).append("</p><p>Attribution: <strong>")
                     .append(Html.esc(drift.attribution().label())).append("</strong>. ")
                     .append(Html.esc(drift.attribution().summary())).append("</p>");

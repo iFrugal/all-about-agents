@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -137,6 +137,9 @@ const rise: Comparison = {
   improved: [],
   scorerDeltas: {},
   dependencyDrift: [],
+  baselineErrors: 0,
+  currentErrors: 0,
+  errored: [],
 };
 
 const compare = (c: Comparison) =>
@@ -158,6 +161,33 @@ describe('a comparison', () => {
   it('shows a significant drop as a drop', async () => {
     compare({ ...rise, verdict: 'DROPPED', alert: true, headline: 'DRIFT down, INTERNAL: pass rate 100.0% -> 70.0%' });
     expect(await screen.findByRole('alert')).toHaveTextContent('This is a real drop, not noise');
+  });
+
+  it('lists errored cases apart from the ones that got worse', async () => {
+    compare({
+      ...rise,
+      verdict: 'INCONCLUSIVE',
+      headline: 'Could not check: 20 of 40 case runs errored now, and at most 20% may.',
+      currentErrors: 20,
+      errored: [
+        {
+          caseId: 'c7',
+          change: 'ERRORED',
+          baselineRate: 1,
+          currentRate: null,
+          baselineReason: 'pass',
+          currentReason: 'error: every model in the route failed',
+        },
+      ],
+    });
+    const title = await screen.findByText('Could not check for a change');
+    expect(title.closest('.notice')).toHaveClass('notice-warn');
+    expect(screen.getByText(/20 of 40 case runs errored now/)).toBeInTheDocument();
+    expect(screen.queryByText(/No significant change/)).toBeNull();
+    expect(screen.getByText('No case got worse.')).toBeInTheDocument();
+    const errored = screen.getByRole('table', { name: 'Cases that errored' });
+    expect(within(errored).getByText('c7')).toBeInTheDocument();
+    expect(within(errored).getByText('Error')).toBeInTheDocument();
   });
 });
 
@@ -185,5 +215,15 @@ describe('a scheduled check run by hand', () => {
     const title = await screen.findByText('This is a real improvement, not noise');
     expect(title.closest('.notice')).toHaveClass('notice-ok');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says when it could not tell', async () => {
+    await check({
+      verdict: 'INCONCLUSIVE',
+      alert: false,
+      headline: 'Could not check: 20 of 40 case runs errored now.',
+    });
+    const title = await screen.findByText('Could not check for a change');
+    expect(title.closest('.notice')).toHaveClass('notice-warn');
   });
 });

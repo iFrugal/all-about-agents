@@ -45,7 +45,7 @@ export function DriftPage() {
   return (
     <Page
       title="Drift"
-      lede="Models change behind the same name. Scheduled checks rerun a suite on an agent you have not touched, and alert you when results drop by more than noise."
+      lede="Models change behind the same name. Scheduled checks rerun a suite on an agent you have not touched, and alert you when results drop by more than noise, or when too many cases errored to tell."
       crumbs={[{ label: 'Drift' }]}
       actions={
         can('EDITOR') && !editing ? (
@@ -82,7 +82,7 @@ export function DriftPage() {
                       return s ? (
                         <Chip tone={wasRise(a.headline) ? 'ok' : s.tone}>{s.label}</Chip>
                       ) : (
-                        (a.label ?? 'Not known')
+                        (a.label ?? 'Not known, the check could not tell')
                       );
                     },
                   },
@@ -100,7 +100,7 @@ export function DriftPage() {
               />
             ) : (
               <Empty title="No alerts">
-                When a scheduled check finds a real drop, it is listed here with its cause.
+                When a scheduled check finds a real drop, or cannot tell, it is listed here.
               </Empty>
             )}
           </Card>

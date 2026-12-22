@@ -23,7 +23,8 @@ import com.lazydevs.agents.eval.run.Runner;
 /**
  * Scheduled canaries: each schedule reruns a canary config on its cron against a pinned agent version and
  * compares it with its baseline. A drop is recorded as an alert, labelled internal, judge or external, and sent. A rise
- * is not: it is shown on the run and in the comparison, and an alert means that someone should look.
+ * is not: it is shown on the run and in the comparison, and an alert means that someone should look. A check with too
+ * many errors to tell is recorded and sent too, because otherwise a canary that stopped working would look like good news.
  * The scheduler goes through the same service as every other client.
  */
 @Service
@@ -67,7 +68,8 @@ public class CanaryService {
         ExperimentResult r = eval.run(tenant, eval.prepare(workspace.resolve(s.configPath())), Runner.Listener.NONE);
         DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(base, r);
         schedules.ran(tenant, s.name(), Instant.now());
-        String alertId = rep.alert() ? alerts.record(tenant, s.name(), r.id(), baselineId, rep, s.webhookUrl()) : null;
+        boolean look = rep.alert() || rep.verdict() == DriftDetector.Verdict.INCONCLUSIVE;
+        String alertId = look ? alerts.record(tenant, s.name(), r.id(), baselineId, rep, s.webhookUrl()) : null;
         log.info("canary {}: {}", s.name(), rep.headline());
         return new Outcome(r, rep, alertId);
     }

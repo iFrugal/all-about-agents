@@ -72,7 +72,7 @@ public class OpenApiConfig {
             "Span.parentId", "Span.name", "Span.input", "Span.output", "Span.start", "Span.end", "Span.tokens", "Span.cost", "Span.error",
             "ModelInfo.requested", "ModelInfo.reported", "ModelInfo.fingerprint",
             "SecurityEvent.detail", "SecurityEvent.toolName",
-            "CaseDelta.baselineReason", "CaseDelta.currentReason",
+            "CaseDelta.baselineRate", "CaseDelta.currentRate", "CaseDelta.baselineReason", "CaseDelta.currentReason",
             "RunJob.experimentId", "RunJob.passRate", "RunJob.scorerErrors", "RunJob.error",
             "TraceRow.externalId", "ReviewItem.judgeValue", "ReviewItem.reasoning",
             "ReviewDetail.judge", "ReviewDetail.input", "ReviewDetail.output", "ReviewDetail.endState", "ReviewLabel.comment",
