@@ -139,6 +139,11 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Scheduled judge drift checks**: `PUT /judge-checks/<name>` with `{config, scorer, cron, maxDrop, webhookUrl}`
+  (editor) makes an LLM judge grade its human-labeled items again on a schedule, with no cache. If agreement
+  (kappa) falls by more than `maxDrop` (default 0.1) or the judge can no longer gate, a JUDGE drift alert is raised
+  and sent like a canary alert. One server runs each check (database lock); the first run is at the next cron time.
+  The Judges page lists the checks and runs one now.
 - **Notes and overrides on results**: `POST /experiments/<id>/notes` with `{caseId, trial, outcome, comment}`
   (editor) adds a comment, or overrides a case to pass or fail with a reason. Scored results never change: the
   newest override per case is shown beside them, `GET /experiments/<id>/notes` gives the pass rate with overrides,

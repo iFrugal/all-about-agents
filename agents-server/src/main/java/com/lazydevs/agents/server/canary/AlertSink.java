@@ -52,6 +52,21 @@ public class AlertSink {
         return id;
     }
 
+    /** Records an alert raised by a scheduled judge check, labeled JUDGE, and sends it like a drift alert. */
+    public String recordJudge(String tenant, String check, String headline, tools.jackson.databind.node.ObjectNode detail, String webhook) {
+        String id = "al_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        store.saveAlert(new ScheduleStore.Alert(id, tenant, check, null, null, "JUDGE", headline, Json.write(detail), null));
+        var alert = new AlertChannel.Alert(id, tenant, check, null, "JUDGE", headline, webhook);
+        for (AlertChannel c : channels) {
+            try {
+                c.send(alert);
+            } catch (RuntimeException e) {
+                log.warn("alert {} channel {} failed: {}", id, c.getClass().getSimpleName(), e.getClass().getSimpleName());
+            }
+        }
+        return id;
+    }
+
     /** One recorded alert. {@code label} says whose change it was: INTERNAL, JUDGE or EXTERNAL. */
     public record AlertRow(String id, String scheduleName, String experimentId, String baselineId, String label, String headline,
                            java.sql.Timestamp createdAt) {}

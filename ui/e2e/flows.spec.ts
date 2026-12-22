@@ -306,3 +306,15 @@ test('a person overrides a case with a reason and the scored result stays', asyn
   await expect(page.getByText('With overrides')).toBeVisible();
   await expect(page.getByLabel('Comment')).toHaveValue('');
 });
+
+test('schedules a judge drift check and runs it now', async ({ page }) => {
+  await signIn(page, '/judges');
+  await page.getByLabel('Check name').fill('e2e-judge-check');
+  await page.getByRole('button', { name: 'Save the check' }).click();
+  const table = page.getByRole('table', { name: 'Scheduled judge checks' });
+  await expect(table).toContainText('e2e-judge-check');
+  await expect(table).toContainText('Not run yet');
+  await page.getByRole('button', { name: 'Run e2e-judge-check now' }).click();
+  await expect(page.getByText(/No drift|Nothing to check yet|The judge has drifted/)).toBeVisible();
+  await expect(table).not.toContainText('Not run yet');
+});

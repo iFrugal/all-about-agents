@@ -4,7 +4,19 @@ import { api, ok } from '../../api/client';
 import { q } from '../../api/queries';
 import { useSession } from '../../app/session';
 import { Page } from '../../components/Page';
-import { Button, Card, Chip, Empty, ErrorNotice, Loaded, Notice, Select, Table } from '../../components/ui';
+import {
+  Button,
+  Card,
+  Chip,
+  Empty,
+  ErrorNotice,
+  Loaded,
+  Notice,
+  NumberField,
+  Select,
+  Table,
+  TextField,
+} from '../../components/ui';
 import { pct, when } from '../../lib/format';
 
 export function JudgesPage() {
@@ -17,6 +29,7 @@ export function JudgesPage() {
       crumbs={[{ label: 'Judges' }]}
     >
       {can('EDITOR') ? <Measure /> : null}
+      <Checks />
       <Loaded query={rows} what="judge measurements">
         {(list) => (
           <Card title="Measurements" flush>
@@ -49,14 +62,157 @@ export function JudgesPage() {
   );
 }
 
-function Measure() {
-  const client = useQueryClient();
+function useJudges() {
   const configs = useQuery(q.configs);
-  const judges = (configs.data ?? []).flatMap((c) =>
+  return (configs.data ?? []).flatMap((c) =>
     c.scorers
       .filter((s) => s.type === 'llm_judge')
       .map((s) => ({ config: c.path, scorer: s.name, label: `${s.name} in ${c.path}` })),
   );
+}
+
+/** Scheduled rechecks: the judge grades the labeled items again, and a fall in agreement raises a drift alert. */
+function Checks() {
+  const { can } = useSession();
+  const client = useQueryClient();
+  const checks = useQuery(q.judgeChecks);
+  const judges = useJudges();
+  const [name, setName] = useState('nightly-judge-check');
+  const [picked, setPicked] = useState('0');
+  const [cron, setCron] = useState('0 0 3 * * *');
+  const [drop, setDrop] = useState<number | null>(0.1);
+  const judge = judges[Number(picked)];
+  const save = useMutation({
+    mutationFn: () =>
+      ok(
+        api.PUT('/api/v1/judge-checks/{name}', {
+          params: { path: { name } },
+          body: {
+            config: judge?.config ?? '',
+            scorer: judge?.scorer ?? '',
+            cron,
+            maxDrop: drop,
+            webhookUrl: null,
+            enabled: true,
+          },
+        }),
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: ['judge-checks'] }),
+  });
+  const run = useMutation({
+    mutationFn: (check: string) =>
+      ok(api.POST('/api/v1/judge-checks/{name}/run', { params: { path: { name: check } } })),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ['judge-checks'] });
+      void client.invalidateQueries({ queryKey: ['calibrations'] });
+      void client.invalidateQueries({ queryKey: ['alerts'] });
+    },
+  });
+  return (
+    <Card
+      title="Scheduled checks"
+      hint="A judge model can change behind the same name. On a schedule, the judge grades your labeled items again; if agreement falls by more than the allowed drop, a drift alert is raised."
+    >
+      <Loaded query={checks} what="scheduled checks">
+        {(list) =>
+          list.length ? (
+            <Table
+              caption="Scheduled judge checks"
+              rows={list}
+              rowKey={(c) => c.name}
+              columns={[
+                { head: 'Check', cell: (c) => c.name },
+                { head: 'Judge', cell: (c) => `${c.scorer} in ${c.config}` },
+                { head: 'Schedule (UTC)', cell: (c) => <span className="mono">{c.cron}</span> },
+                { head: 'Last run', cell: (c) => when(c.lastRunAt) },
+                {
+                  head: 'Result',
+                  cell: (c) =>
+                    c.lastError ? (
+                      <Chip tone="warn">{c.lastError}</Chip>
+                    ) : c.lastKappa != null ? (
+                      `kappa ${c.lastKappa.toFixed(2)}`
+                    ) : (
+                      'Not run yet'
+                    ),
+                },
+                {
+                  head: 'Actions',
+                  quiet: true,
+                  cell: (c) =>
+                    can('EDITOR') ? (
+                      <Button small busy={run.isPending && run.variables === c.name} onClick={() => run.mutate(c.name)}>
+                        Run {c.name} now
+                      </Button>
+                    ) : null,
+                },
+              ]}
+            />
+          ) : (
+            <Empty title="No scheduled checks">Add one below to recheck a judge every night.</Empty>
+          )
+        }
+      </Loaded>
+      <ErrorNotice error={run.error} title="The check did not run" />
+      {run.data && run.data.n === 0 ? (
+        <Notice tone="warn" title="Nothing to check yet">
+          Label some of this judge&apos;s verdicts in Reviews first. The check compares the judge with those labels.
+        </Notice>
+      ) : run.data ? (
+        <Notice tone={run.data.alert ? 'bad' : 'ok'} title={run.data.alert ? 'The judge has drifted' : 'No drift'}>
+          {run.data.headline ??
+            `Agreement is kappa ${run.data.kappa.toFixed(2)} on ${run.data.n} labels${
+              run.data.previousKappa != null ? `, was ${run.data.previousKappa.toFixed(2)}` : ''
+            }.`}
+        </Notice>
+      ) : null}
+      {can('EDITOR') && judge ? (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <div className="split-even">
+            <TextField label="Check name" value={name} onChange={setName} />
+            <Select
+              label="Judge to check"
+              value={picked}
+              onChange={setPicked}
+              options={judges.map((j, i) => ({ value: String(i), label: j.label }))}
+            />
+          </div>
+          <div className="split-even">
+            <TextField
+              label="Schedule"
+              mono
+              value={cron}
+              onChange={setCron}
+              hint="Six-field cron in UTC. 0 0 3 * * * is every night at 03:00."
+            />
+            <NumberField
+              label="Allowed drop in kappa"
+              value={drop}
+              onChange={setDrop}
+              hint="A larger fall than this, or losing the right to block releases, raises an alert."
+            />
+          </div>
+          <div>
+            <Button type="submit" busy={save.isPending} disabled={!name.trim() || !cron.trim()}>
+              Save the check
+            </Button>
+          </div>
+          <ErrorNotice error={save.error} title="The check was not saved" />
+        </form>
+      ) : null}
+    </Card>
+  );
+}
+
+function Measure() {
+  const client = useQueryClient();
+  const judges = useJudges();
   const [picked, setPicked] = useState('0');
   const judge = judges[Number(picked)];
   const measure = useMutation({

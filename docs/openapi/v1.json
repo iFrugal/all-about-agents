@@ -551,7 +551,7 @@
         "summary" : "Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves"
       },
       "put" : {
-        "operationId" : "put_2",
+        "operationId" : "put_3",
         "parameters" : [ {
           "in" : "path",
           "name" : "name",
@@ -1568,6 +1568,146 @@
           }
         },
         "summary" : "Run the release gate and wait for the verdict"
+      }
+    },
+    "/api/v1/judge-checks" : {
+      "get" : {
+        "operationId" : "list_3",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/JudgeCheckView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List scheduled judge drift checks"
+      }
+    },
+    "/api/v1/judge-checks/{name}" : {
+      "delete" : {
+        "operationId" : "delete_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Remove a judge drift check"
+      },
+      "put" : {
+        "operationId" : "put_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JudgeCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JudgeCheckView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Create or replace a scheduled judge drift check"
+      }
+    },
+    "/api/v1/judge-checks/{name}/run" : {
+      "post" : {
+        "operationId" : "run",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JudgeCheckRun"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Run a judge drift check now and wait for the result"
       }
     },
     "/api/v1/keys" : {
@@ -3785,6 +3925,96 @@
           }
         },
         "required" : [ "content", "role" ]
+      },
+      "JudgeCheckRequest" : {
+        "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "cron" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "maxDrop" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "scorer" : {
+            "type" : "string"
+          },
+          "webhookUrl" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "config", "cron", "scorer" ]
+      },
+      "JudgeCheckRun" : {
+        "properties" : {
+          "alert" : {
+            "type" : "boolean"
+          },
+          "alertId" : {
+            "type" : [ "string", "null" ]
+          },
+          "canGate" : {
+            "type" : "boolean"
+          },
+          "headline" : {
+            "type" : [ "string", "null" ]
+          },
+          "kappa" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "n" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "previousKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "alert", "alertId", "canGate", "headline", "kappa", "n", "previousKappa" ]
+      },
+      "JudgeCheckView" : {
+        "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "cron" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "lastRunAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "maxDrop" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "scorer" : {
+            "type" : "string"
+          },
+          "webhook" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "config", "cron", "enabled", "lastError", "lastKappa", "lastRunAt", "maxDrop", "name", "scorer", "webhook" ]
       },
       "JudgeSpec" : {
         "properties" : {

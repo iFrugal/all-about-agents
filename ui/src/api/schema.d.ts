@@ -169,7 +169,7 @@ export interface paths {
         /** Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves */
         get: operations["get_1"];
         /** Set an agent's live-traffic monitor */
-        put: operations["put_2"];
+        put: operations["put_3"];
         post?: never;
         delete?: never;
         options?: never;
@@ -530,6 +530,58 @@ export interface paths {
         put?: never;
         /** Run the release gate and wait for the verdict */
         post: operations["runGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scheduled judge drift checks */
+        get: operations["list_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or replace a scheduled judge drift check */
+        put: operations["put_2"];
+        post?: never;
+        /** Remove a judge drift check */
+        delete: operations["delete_2"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a judge drift check now and wait for the result */
+        post: operations["run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1355,6 +1407,41 @@ export interface components {
         InvokeTurn: {
             content: string;
             role: string;
+        };
+        JudgeCheckRequest: {
+            config: string;
+            cron: string;
+            enabled?: boolean | null;
+            /** Format: double */
+            maxDrop?: number | null;
+            scorer: string;
+            webhookUrl?: string | null;
+        };
+        JudgeCheckRun: {
+            alert: boolean;
+            alertId: string | null;
+            canGate: boolean;
+            headline: string | null;
+            /** Format: double */
+            kappa: number;
+            /** Format: int32 */
+            n: number;
+            /** Format: double */
+            previousKappa: number | null;
+        };
+        JudgeCheckView: {
+            config: string;
+            cron: string;
+            enabled: boolean;
+            lastError: string | null;
+            /** Format: double */
+            lastKappa: number | null;
+            lastRunAt: string | null;
+            /** Format: double */
+            maxDrop: number;
+            name: string;
+            scorer: string;
+            webhook: boolean;
         };
         JudgeSpec: {
             /** Format: int32 */
@@ -2370,7 +2457,7 @@ export interface operations {
             };
         };
     };
-    put_2: {
+    put_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -3160,6 +3247,130 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["GateVerdict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgeCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckRun"];
                 };
             };
             /** @description Error */

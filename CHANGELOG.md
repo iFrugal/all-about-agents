@@ -4,6 +4,8 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Scheduled judge drift checks: a judge re-grades its labeled items on a cron schedule, and a fall in agreement
+  raises a JUDGE alert. New `JudgeCheckStore` (migration V16), Scheduled checks on the Judges page.
 - Comments and outcome overrides on eval results, attributed and audited, beside the unchanged scored results, with
   a pass rate with overrides. New `ResultNoteStore` (migration V15).
 - API mode: `jsonMode` asks OpenAI-compatible models for valid JSON only (`json_object`); on by default for guarded
