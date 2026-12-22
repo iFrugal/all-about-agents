@@ -110,7 +110,8 @@ export function Shell() {
   const { pathname } = useLocation();
   const [openAt, setOpenAt] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
-  const agent = useMatch('/agents/:name/*')?.params.name;
+  const at = useMatch('/agents/:name/*')?.params.name;
+  const agent = at === 'new' ? undefined : at;
   // Opening the menu remembers the page it was opened on, so following a link closes it.
   const open = openAt === pathname;
 

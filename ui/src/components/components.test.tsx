@@ -50,6 +50,20 @@ describe('TraceView', () => {
     expect(screen.getByText('Blocked by the guard')).toBeInTheDocument();
   });
 
+  it('counts one step as one', () => {
+    render(<TraceView trace={{ ...trace, spans: trace.spans.slice(0, 2) }} />);
+    expect(screen.getByText(/^1 step in/)).toBeInTheDocument();
+  });
+
+  it('says when passages were left out, and nothing about them', () => {
+    const detail = 'knowledge base hr has passages limited to access groups, so they were left out';
+    const event = { type: 'kb_access_limited', severity: 'low', detail, toolName: null };
+    render(<TraceView trace={{ ...trace, securityEvents: [event] }} />);
+    expect(screen.getByText('Some passages were left out').closest('.notice')).toHaveTextContent(
+      'Knowledge base hr has passages limited to access groups',
+    );
+  });
+
   it('still works for a sender that reports no steps', () => {
     render(<TraceView trace={{ ...trace, spans: [], start: null, end: null }} />);
     expect(screen.getByText('No steps were recorded')).toBeInTheDocument();

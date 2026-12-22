@@ -1926,6 +1926,13 @@
           }
         }, {
           "in" : "query",
+          "name" : "inEval",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
           "name" : "limit",
           "required" : false,
           "schema" : {
@@ -1959,7 +1966,7 @@
             "description" : "Error"
           }
         },
-        "summary" : "List stored traces, newest first"
+        "summary" : "List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those"
       },
       "post" : {
         "operationId" : "ingestTraces",
@@ -2275,6 +2282,13 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "delivery" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "NONE", "SENT", "REFUSED", "FAILED", null ]
+          },
+          "deliveryDetail" : {
+            "type" : [ "string", "null" ]
+          },
           "experimentId" : {
             "type" : [ "string", "null" ]
           },
@@ -2291,7 +2305,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "baselineId", "createdAt", "experimentId", "headline", "id", "label", "scheduleName" ]
+        "required" : [ "baselineId", "createdAt", "delivery", "deliveryDetail", "experimentId", "headline", "id", "label", "scheduleName" ]
       },
       "ApiAgentSpec" : {
         "properties" : {
@@ -3015,6 +3029,12 @@
           "model" : {
             "type" : [ "string", "null" ]
           },
+          "notices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "output" : {
             "description" : "Any JSON value"
           },
@@ -3028,7 +3048,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "errors", "model", "output", "requestId", "usage", "valid" ]
+        "required" : [ "errors", "model", "notices", "output", "requestId", "usage", "valid" ]
       },
       "KbRequest" : {
         "properties" : {
@@ -3601,6 +3621,13 @@
           "enabled" : {
             "type" : "boolean"
           },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastOutcome" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "STARTED", "FAILED", "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE", null ]
+          },
           "lastRunAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time"
@@ -3608,11 +3635,15 @@
           "name" : {
             "type" : "string"
           },
+          "nextRunAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
           "webhookUrl" : {
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "baseline", "configPath", "cron", "enabled", "lastRunAt", "name", "webhookUrl" ]
+        "required" : [ "baseline", "configPath", "cron", "enabled", "lastError", "lastOutcome", "lastRunAt", "name", "nextRunAt", "webhookUrl" ]
       },
       "ScheduleRequest" : {
         "properties" : {
@@ -3954,6 +3985,9 @@
           "id" : {
             "type" : "string"
           },
+          "inEval" : {
+            "type" : "boolean"
+          },
           "receivedAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -3962,7 +3996,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "caseId", "externalId", "id", "receivedAt", "source" ]
+        "required" : [ "caseId", "externalId", "id", "inEval", "receivedAt", "source" ]
       },
       "Usage" : {
         "properties" : {

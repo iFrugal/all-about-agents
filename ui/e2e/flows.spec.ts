@@ -147,6 +147,44 @@ test('denies a waiting tool call from the approvals inbox and keeps the history'
   await expect(page.getByRole('row').filter({ hasText: 'Denied' }).first()).toBeVisible();
 });
 
+test('says when passages are left out, and shows them to a call that names the group', async ({ page }) => {
+  await signIn(page, '/agents/leave-desk/runs');
+  await page.getByLabel('Prompt').fill('What is the leave policy?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('region', { name: 'Answer' })).toContainText('I found nothing');
+  await expect(page.getByText('Some passages were left out')).toBeVisible();
+  await expect(page.getByText('27 days')).toHaveCount(0);
+  await page.getByLabel('Knowledge access groups').fill('hr');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('region', { name: 'Answer' })).toContainText('I found nothing');
+  await expect(page.getByText('Some passages were left out')).toHaveCount(0);
+});
+
+test('keeps the calls of evals apart from real use', async ({ page }) => {
+  await signIn(page, '/traces?source=agent-leave-desk');
+  await page.getByRole('button', { name: 'Evals' }).click();
+  await expect(page).toHaveURL(/from=evals/);
+  await expect(page.getByRole('table', { name: 'Traces, newest first' })).toContainText('agent-leave-desk');
+  await page.getByLabel('Source').selectOption('');
+  await expect(page).toHaveURL(/traces\?from=evals$/);
+});
+
+test('refuses a check whose webhook could never get an alert', async ({ page }) => {
+  await signIn(page, '/drift');
+  await page.getByRole('button', { name: 'Schedule a check' }).click();
+  await page.getByLabel('Name').fill('webhook-check');
+  await page.getByLabel('Suite').selectOption('claims.yaml');
+  await page.getByLabel('Compare with baseline').selectOption('retail-canary');
+  await page.getByLabel('Webhook for alerts').fill('https://hooks.example.com/alerts');
+  await page.getByRole('button', { name: 'Save check' }).click();
+  await expect(page.getByRole('alert')).toContainText('AGENTS_ALERT_HOSTS');
+  await page.getByLabel('Webhook for alerts').fill('');
+  await page.getByRole('button', { name: 'Save check' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'webhook-check' });
+  await expect(row).toContainText('never');
+  await expect(row).toContainText('Next:');
+});
+
 test('streams an API-mode answer as the model writes it', async ({ page }) => {
   await signIn(page, '/agents/claims-intake/runs');
   await page.getByLabel('Prompt').fill('Extract the claim.');
@@ -159,6 +197,11 @@ test('streams an API-mode answer as the model writes it', async ({ page }) => {
 
 test('searches a knowledge base', async ({ page }) => {
   await signIn(page, '/knowledge');
+  await page.getByRole('button', { name: 'hr-policy' }).click();
+  await page.getByLabel('Question').fill('paid leave');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByText('Some passages were left out')).toBeVisible();
+  await page.getByRole('button', { name: 'store-policy' }).click();
   await page.getByLabel('Question').fill('refund window');
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('list', { name: 'Passages found' })).toContainText('within 30 days');

@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, ok } from './client';
 
+export type TracesFrom = 'use' | 'evals' | 'all';
+
 const get = {
   agents: () => ok(api.GET('/api/v1/agents')),
   knowledgeBases: () => ok(api.GET('/api/v1/knowledge-bases')),
@@ -73,11 +75,22 @@ export const q = {
       queryKey: ['reviews', 'item', id],
       queryFn: () => ok(api.GET('/api/v1/reviews/{id}', { params: { path: { id } } })),
     }),
-  traces: (source: string) =>
+  /** Traces of real use, of the agent calls that evals make, or of both. */
+  traces: (source: string, from: TracesFrom = 'use') =>
     queryOptions({
-      queryKey: ['traces', source],
+      queryKey: ['traces', from, source],
       queryFn: () =>
-        ok(api.GET('/api/v1/traces', { params: { query: { limit: 100, ...(source ? { source } : {}) } } })),
+        ok(
+          api.GET('/api/v1/traces', {
+            params: {
+              query: {
+                limit: 100,
+                ...(source ? { source } : {}),
+                ...(from === 'all' ? {} : { inEval: from === 'evals' }),
+              },
+            },
+          }),
+        ),
     }),
   trace: (id: string) =>
     queryOptions({

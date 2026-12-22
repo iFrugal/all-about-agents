@@ -80,6 +80,7 @@ class ScorersTest {
         assertThat(run("field_match", "{\"priority\":\"high\"}", t, null).reason()).isEqualTo("0/1 fields match; priority: expected \"high\", got \"low\"");
         assertThat(run("field_match", "{\"order\":{\"id\":\"B2\"}}", t, null).reason()).isEqualTo("0/1 fields match; order/id: expected \"B2\", got \"A1\"");
         assertThat(run("field_match", "{\"gone\":1}", t, null).reason()).isEqualTo("0/1 fields match; gone: missing (expected 1)");
+        assertThat(run("field_match", "{\"priority\":\"low\"}", t, null).reason()).isEqualTo("the field matches");
     }
 
     @Test

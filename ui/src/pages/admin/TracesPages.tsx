@@ -2,8 +2,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, ok } from '../../api/client';
-import { q } from '../../api/queries';
-import type { Trace } from '../../api/types';
+import { q, type TracesFrom } from '../../api/queries';
+import type { Trace, TraceRow } from '../../api/types';
 import { useSession } from '../../app/session';
 import { Page } from '../../components/Page';
 import { TraceView } from '../../components/TraceView';
@@ -17,30 +17,60 @@ import {
   Facts,
   Loaded,
   Notice,
+  Segmented,
   Select,
   Table,
   TextField,
 } from '../../components/ui';
 import { count, cost, when } from '../../lib/format';
 
+const FROM: { value: TracesFrom; label: string }[] = [
+  { value: 'use', label: 'Real use' },
+  { value: 'evals', label: 'Evals' },
+  { value: 'all', label: 'Both' },
+];
+
+const NONE: Record<TracesFrom, { title: string; text: string }> = {
+  use: {
+    title: 'No traces of real use',
+    text: 'Agents on this platform record their own. Other agents can send OpenTelemetry traces to /api/v1/otlp/v1/traces with an editor key.',
+  },
+  evals: { title: 'No traces from evals', text: 'An eval of an agent on this platform records each call it makes.' },
+  all: {
+    title: 'No traces yet',
+    text: 'Agents on this platform record their own. Other agents can send OpenTelemetry traces to /api/v1/otlp/v1/traces with an editor key.',
+  },
+};
+
 export function TracesPage() {
   const [params, setParams] = useSearchParams();
   const source = params.get('source') ?? '';
-  const traces = useQuery(q.traces(source));
-  const all = useQuery(q.traces(''));
+  const from = FROM.find((f) => f.value === params.get('from'))?.value ?? 'use';
+  const traces = useQuery(q.traces(source, from));
+  const all = useQuery(q.traces('', from));
   const sources = [...new Set([...(all.data ?? []).map((t) => t.source), ...(source ? [source] : [])])].sort();
+  const go = (next: { source?: string; from?: TracesFrom }) => {
+    const to = { source, from, ...next };
+    setParams(
+      { ...(to.source ? { source: to.source } : {}), ...(to.from === 'use' ? {} : { from: to.from }) },
+      { replace: true },
+    );
+  };
   return (
     <Page
       title="Traces"
-      lede="What agents did in real use, step by step. Personal data and secrets are removed before a trace is stored."
+      lede="What agents did, step by step: in real use, or in the calls that evals make. Personal data and secrets are removed before a trace is stored."
       crumbs={[{ label: 'Traces' }]}
     >
+      <div>
+        <Segmented label="Traces to show" value={from} onChange={(v) => go({ from: v })} options={FROM} />
+      </div>
       {sources.length ? (
         <div className="narrow">
           <Select
             label="Source"
             value={source}
-            onChange={(v) => setParams(v ? { source: v } : {}, { replace: true })}
+            onChange={(v) => go({ source: v })}
             options={[{ value: '', label: 'All sources' }, ...sources.map((s) => ({ value: s, label: s }))]}
           />
         </div>
@@ -63,15 +93,15 @@ export function TracesPage() {
                     ),
                   },
                   { head: 'Source', cell: (t) => t.source },
+                  ...(from === 'all'
+                    ? [{ head: 'From', cell: (t: TraceRow) => (t.inEval ? 'Eval' : 'Real use') }]
+                    : []),
                   { head: 'Sender id', cell: (t) => <span className="mono">{t.externalId ?? 'None'}</span> },
                 ]}
               />
             </Card>
           ) : (
-            <Empty title="No traces yet">
-              Agents on this platform record their own. Other agents can send OpenTelemetry traces to
-              /api/v1/otlp/v1/traces with an editor key.
-            </Empty>
+            <Empty title={NONE[from].title}>{NONE[from].text}</Empty>
           )
         }
       </Loaded>

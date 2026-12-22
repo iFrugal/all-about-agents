@@ -5,6 +5,7 @@ import { ConfigsCard, RunsTable } from '../../components/EvalRuns';
 import { Page } from '../../components/Page';
 import { TrendChart } from '../../components/TrendChart';
 import { Card, Empty, Loaded, Select } from '../../components/ui';
+import { plural } from '../../lib/format';
 
 const RECENT = 40;
 
@@ -25,7 +26,7 @@ export function EvalsPage() {
           const runs = rows.filter((r) => r.name === chosen);
           const trend = runs.slice(0, RECENT).reverse();
           return rows.length ? (
-            <Card title="Runs" hint={`The newest ${rows.length} runs across all suites.`} flush>
+            <Card title="Runs" hint={`The newest ${plural(rows.length, 'run')} across all suites.`} flush>
               <div className="card-note">
                 <div className="narrow">
                   <Select

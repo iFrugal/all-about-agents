@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
-import type { CaseResult, Comparison, ExperimentDetail, ExperimentRow, Me, Schedule } from '../../api/types';
+import type { Alert, CaseResult, Comparison, ExperimentDetail, ExperimentRow, Me, Schedule } from '../../api/types';
 import { SessionProvider } from '../../app/session';
 import { RunsTable } from '../../components/EvalRuns';
 import { ComparePage } from './ComparePage';
@@ -89,7 +89,7 @@ const errored: CaseResult = {
   weightedScore: 1,
   gateFailed: null,
   scores: { summary: { value: 0, label: 'error', reason: 'scorer failed: HTTP 400 temperature', metadata: {} } },
-  trace: { output: 'hello', error: null, toolCalls: [] } as unknown as CaseResult['trace'],
+  trace: { output: 'hello', error: null, toolCalls: [], securityEvents: [] } as unknown as CaseResult['trace'],
 };
 
 describe('an eval run whose scorer failed', () => {
@@ -206,6 +206,82 @@ describe('a comparison', () => {
   });
 });
 
+describe('security events of a run', () => {
+  const flagged: CaseResult = {
+    ...errored,
+    caseId: 'c2',
+    scores: {},
+    trace: {
+      ...errored.trace,
+      securityEvents: [
+        { type: 'tool_denied', severity: 'high', detail: 'not on the allowlist', toolName: 'send_email' },
+      ],
+    },
+  };
+  const page = (results: CaseResult[]) =>
+    show('/evals/exp_1', '/evals/:id', <RunPage />, {
+      '/api/v1/experiments/{id}': { ...run, summary: { ...run.summary, securityEvents: 1, scorerErrors: {} } },
+      '/api/v1/experiments/{id}/results': results,
+    });
+
+  it('leads to the case and shows what happened, also when every case passed', async () => {
+    page([errored, flagged]);
+    const notice = (await screen.findByText('1 security event')).closest('.notice') as HTMLElement;
+    expect(notice).toHaveTextContent('in 1 case run. It still passed.');
+    expect(notice).not.toHaveTextContent('failed');
+    await userEvent.click(within(notice).getByRole('button', { name: 'Show what happened' }));
+    expect(screen.getByRole('heading', { name: 'c2' })).toBeInTheDocument();
+    expect(screen.getByText('Tool call blocked')).toBeInTheDocument();
+    expect(screen.getByText(/not on the allowlist/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'c1' })).toBeNull();
+  });
+
+  it('are not mentioned when there were none', async () => {
+    page([errored]);
+    await screen.findByText('Every case passed');
+    expect(screen.queryByText(/security event/)).toBeNull();
+  });
+});
+
+describe('the drift page', () => {
+  it('shows how the last check ended, when the next one is, and whether an alert arrived', async () => {
+    const base = { configPath: 't.yaml', baseline: 'prod', cron: '0 0 6 * * *', webhookUrl: null, enabled: true };
+    const failed: Schedule = {
+      ...base,
+      name: 'nightly',
+      lastRunAt: '2026-12-23T06:00:00Z',
+      lastOutcome: 'FAILED',
+      lastError: "there is no baseline named 'prod'",
+      nextRunAt: '2026-12-24T06:00:00Z',
+    };
+    const alert: Alert = {
+      id: 'al_1',
+      scheduleName: 'nightly',
+      experimentId: 'exp_1',
+      baselineId: 'exp_0',
+      label: 'EXTERNAL',
+      headline: 'DRIFT down, EXTERNAL: pass rate 100.0% -> 70.0%',
+      createdAt: '2026-12-22T06:00:00Z',
+      delivery: 'FAILED',
+      deliveryDetail: 'HTTP 503, tried 3 times',
+    };
+    show('/drift', '/drift', <DriftPage />, {
+      '/api/v1/schedules': [
+        failed,
+        { ...failed, name: 'off', enabled: false, nextRunAt: null, lastError: null, lastOutcome: 'NONE' },
+      ],
+      '/api/v1/alerts': [alert],
+    });
+    const check = (await screen.findByRole('button', { name: 'Run nightly now' })).closest('tr');
+    expect(check).toHaveTextContent('Did not finish');
+    expect(check).toHaveTextContent("there is no baseline named 'prod'");
+    expect(check).toHaveTextContent('Next:');
+    expect(screen.getByRole('button', { name: 'Run off now' }).closest('tr')).not.toHaveTextContent('Next:');
+    expect(await screen.findByText('Not delivered')).toBeInTheDocument();
+    expect(screen.getByText('HTTP 503, tried 3 times')).toBeInTheDocument();
+  });
+});
+
 describe('a scheduled check run by hand', () => {
   const schedule: Schedule = {
     name: 'nightly',
@@ -215,6 +291,9 @@ describe('a scheduled check run by hand', () => {
     webhookUrl: null,
     enabled: true,
     lastRunAt: null,
+    lastOutcome: null,
+    lastError: null,
+    nextRunAt: '2026-12-24T06:00:00Z',
   };
   const check = async (outcome: object) => {
     vi.spyOn(api, 'POST').mockResolvedValue({

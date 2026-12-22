@@ -51,6 +51,7 @@ function answer({ messages, tools }) {
       ],
     };
   if (asked) return { content: 'Refunds are accepted within 30 days of delivery. Source: refunds.md.' };
+  if (all.includes('leave policy')) return { content: 'I found nothing about that in the documents I can read.' };
   if (all.includes('unreadable')) return { content: 'I could not read the claim.' };
   return { content: '{"claim_id":"C-1042","amount":1250,"currency":"USD"}' };
 }
@@ -169,6 +170,25 @@ scorers:
   - {name: exact, type: exact, gate: true}
 `,
 );
+// The agent's knowledge base is limited to a group that this suite does not name.
+writeFileSync(
+  join(ws, 'leave.yaml'),
+  `name: leave-questions
+dataset: datasets/leave.jsonl
+target:
+  type: agent
+  options: {agent: leave-desk}
+scorers:
+  - {name: honest, type: contains}
+`,
+);
+writeFileSync(
+  join(ws, 'datasets/leave.jsonl'),
+  JSON.stringify({ id: 'leave-1', input: 'What is the leave policy?', expectations: { honest: ['found nothing'] } }) +
+    '\n',
+);
+mkdirSync(join(ws, 'hr'));
+writeFileSync(join(ws, 'hr/leave.md'), '# Leave policy\n\nEveryone has 27 days of paid leave.\n');
 // The judge is down, and not calibrated: the cases pass, but nothing was judged.
 writeFileSync(
   join(ws, 'claims-judged.yaml'),
@@ -256,6 +276,18 @@ cli('demo', 'provider-serve', 'nova-2026-12');
 await call('POST', '/schedules/nightly-retail/run');
 
 await call('PUT', '/knowledge-bases/store-policy', { folder: 'kb' });
+await call('PUT', '/knowledge-bases/hr-policy', { folder: 'hr', access: ['hr'] });
+// Without an output schema, so it answers in plain text.
+await call('POST', '/agents', {
+  kind: 'api',
+  api: {
+    name: 'leave-desk',
+    version: '1',
+    instructions: 'Answer questions about the leave policy.',
+    route: { fallback: ['stub:small'] },
+    retrieval: { knowledgeBase: 'hr-policy', topK: 3, mode: 'HYBRID' },
+  },
+});
 await call('POST', '/agents', {
   kind: 'api',
   api: {
@@ -323,6 +355,7 @@ await call('POST', '/agents/returns-helper/runs', { task: 'How long do refunds t
 await call('POST', '/agents/refund-helper/runs', { task: 'Refund order A-1001, the customer called.' });
 await run('claims.yaml');
 await run('claims-judged.yaml');
+await run('leave.yaml');
 
 console.log(`Ready: ${BASE}\nAdmin key: ${KEY}`);
 createServer((_, res) => res.end('ready')).listen(PORT + 1, '127.0.0.1');

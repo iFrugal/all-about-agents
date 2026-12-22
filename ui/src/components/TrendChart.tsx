@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { pct, when } from '../lib/format';
+import { pct, plural, when } from '../lib/format';
 
 export interface Point {
   id: string;
@@ -27,7 +27,7 @@ export function TrendChart({ points, label }: { points: Point[]; label: string }
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`${label}. ${points.length} runs, from ${pct(points[0]?.value)} to ${pct(points[last]?.value)}, lowest ${pct(low)}.`}
+        aria-label={`${label}. ${plural(points.length, 'run')}, from ${pct(points[0]?.value)} to ${pct(points[last]?.value)}, lowest ${pct(low)}.`}
         onPointerLeave={() => setActive(null)}
         onPointerMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();

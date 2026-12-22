@@ -7,4 +7,5 @@ description = "Fake credentials in redaction test fixtures"
 regexes = [
   '''AKIAABCDEFGHIJKLMNOP''',
   '''sk-ant-abcdefghijklmnopqrstuvwxyz012345''',
+  '''sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123''',
 ]

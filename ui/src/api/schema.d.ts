@@ -747,7 +747,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List stored traces, newest first */
+        /** List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those */
         get: operations["listTraces"];
         put?: never;
         /** Import OpenTelemetry traces (OTLP/HTTP JSON) */
@@ -854,6 +854,9 @@ export interface components {
             baselineId: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @enum {string|null} */
+            delivery: "NONE" | "SENT" | "REFUSED" | "FAILED" | null;
+            deliveryDetail: string | null;
             experimentId: string | null;
             headline: string | null;
             id: string;
@@ -1120,6 +1123,7 @@ export interface components {
         InvokeResult: {
             errors: string[];
             model: string | null;
+            notices: string[];
             /** @description Any JSON value */
             output: unknown;
             requestId: string;
@@ -1334,9 +1338,14 @@ export interface components {
             configPath: string;
             cron: string;
             enabled: boolean;
+            lastError: string | null;
+            /** @enum {string|null} */
+            lastOutcome: "STARTED" | "FAILED" | "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE" | null;
             /** Format: date-time */
             lastRunAt: string | null;
             name: string;
+            /** Format: date-time */
+            nextRunAt: string | null;
             webhookUrl: string | null;
         };
         ScheduleRequest: {
@@ -1477,6 +1486,7 @@ export interface components {
             caseId: string;
             externalId: string | null;
             id: string;
+            inEval: boolean;
             /** Format: date-time */
             receivedAt: string;
             source: string;
@@ -3100,6 +3110,7 @@ export interface operations {
         parameters: {
             query?: {
                 source?: string;
+                inEval?: boolean;
                 limit?: number;
             };
             header?: never;

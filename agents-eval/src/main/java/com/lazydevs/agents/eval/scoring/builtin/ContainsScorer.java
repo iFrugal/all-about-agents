@@ -56,7 +56,7 @@ public final class ContainsScorer implements Scorer {
         }
         double v = (double) ok / checks;
         return new ScoreResult(v, ok == checks ? ScoreResult.PASS : ScoreResult.FAIL,
-                problems.isEmpty() ? "all " + checks + " checks passed" : Json.abbreviate(String.join("; ", problems)),
+                problems.isEmpty() ? (checks == 1 ? "the check passed" : "all " + checks + " checks passed") : Json.abbreviate(String.join("; ", problems)),
                 java.util.Map.of());
     }
 }

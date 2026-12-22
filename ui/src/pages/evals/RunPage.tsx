@@ -7,7 +7,7 @@ import type { CaseResult, ExperimentDetail } from '../../api/types';
 import { useSession } from '../../app/session';
 import { PassChip } from '../../components/EvalRuns';
 import { Page } from '../../components/Page';
-import { ToolCalls } from '../../components/TraceView';
+import { SecurityEvents, ToolCalls } from '../../components/TraceView';
 import {
   Button,
   ButtonLink,
@@ -93,7 +93,11 @@ function Detail({ run }: { run: ExperimentDetail }) {
             value: pct(s.passRate),
             note: `Needs ${pct(run.experimentThreshold, 0)}. Likely between ${pct(s.passRateCiLow)} and ${pct(s.passRateCiHigh)}.`,
           },
-          { label: 'Case runs', value: count(s.total), note: `${count(s.failed)} failed, ${count(s.errors)} errors` },
+          {
+            label: 'Case runs',
+            value: count(s.total),
+            note: `${count(s.failed)} failed, ${plural(s.errors, 'error')}`,
+          },
           {
             label: 'Unsteady cases',
             value: s.flakyCases.length,
@@ -116,11 +120,6 @@ function Detail({ run }: { run: ExperimentDetail }) {
           {e.example ? <p className="wrap">For example: {e.example}</p> : null}
         </Notice>
       ))}
-      {s.securityEvents ? (
-        <Notice tone="warn" title={plural(s.securityEvents, 'security event')}>
-          The guard blocked or flagged something during this run. Open the failed cases to see what.
-        </Notice>
-      ) : null}
       <Cases id={run.id} />
       <div className="split-even">
         <Card title="Mean score by scorer" flush>
@@ -176,72 +175,90 @@ function Detail({ run }: { run: ExperimentDetail }) {
 const failed = (c: CaseResult) => lower(c.outcome) !== 'pass' && lower(c.outcome) !== 'passed';
 const keyOf = (c: CaseResult) => `${c.caseId}#${c.trial}`;
 
+type Show = 'failed' | 'events' | 'all';
+
 function Cases({ id }: { id: string }) {
   const results = useQuery(q.results(id));
-  const [show, setShow] = useState<'failed' | 'all'>('failed');
+  const [picking, setShow] = useState<Show>('failed');
   const [limit, setLimit] = useState(25);
   const [picked, setPicked] = useState<string | null>(null);
   return (
     <Loaded query={results} what="the cases" rows={8}>
       {(all) => {
         const bad = all.filter(failed);
-        const mode = bad.length ? show : 'all';
-        const rows = mode === 'failed' ? bad : all;
+        const flagged = all.filter((c) => c.trace.securityEvents.length);
+        const events = flagged.reduce((n, c) => n + c.trace.securityEvents.length, 0);
+        const groups: Record<Show, CaseResult[]> = { failed: bad, events: flagged, all };
+        const show = groups[picking].length ? picking : 'all';
+        const rows = groups[show];
+        const options = [
+          { value: 'failed' as const, label: `Failed (${bad.length})` },
+          { value: 'events' as const, label: `Security (${flagged.length})` },
+          { value: 'all' as const, label: `All (${all.length})` },
+        ].filter((o) => groups[o.value].length);
         const open = rows.find((c) => keyOf(c) === picked) ?? rows[0];
         return (
-          <div className="split-even">
-            <Card
-              title="Cases"
-              flush
-              actions={
-                bad.length ? (
-                  <Segmented
-                    label="Cases to show"
-                    value={show}
-                    onChange={setShow}
-                    options={[
-                      { value: 'failed', label: `Failed (${bad.length})` },
-                      { value: 'all', label: `All (${all.length})` },
-                    ]}
-                  />
-                ) : (
-                  <Chip tone="ok">Every case passed</Chip>
-                )
-              }
-            >
-              <Table
-                caption="Cases"
-                rows={rows.slice(0, limit)}
-                rowKey={keyOf}
-                columns={[
-                  {
-                    head: 'Case',
-                    cell: (c) => (
-                      <button
-                        type="button"
-                        className="pick"
-                        aria-pressed={open !== undefined && keyOf(c) === keyOf(open)}
-                        onClick={() => setPicked(keyOf(c))}
-                      >
-                        {c.caseId}
-                      </button>
-                    ),
-                  },
-                  { head: 'Trial', num: true, cell: (c) => c.trial },
-                  { head: 'Score', num: true, cell: (c) => pct(c.weightedScore, 0) },
-                  { head: 'Result', cell: (c) => <Outcome c={c} /> },
-                ]}
-              />
-              {rows.length > limit ? (
-                <div className="card-note">
-                  <Button small onClick={() => setLimit(limit + 100)}>
-                    Show more ({rows.length - limit} left)
+          <>
+            {events ? (
+              <Notice tone="warn" title={plural(events, 'security event')}>
+                <p>
+                  Something was blocked, flagged or left out in {plural(flagged.length, 'case run')}.
+                  {flagged.some(failed) ? '' : flagged.length === 1 ? ' It still passed.' : ' They all still passed.'}
+                </p>
+                {show === 'events' ? null : (
+                  <Button small onClick={() => setShow('events')}>
+                    Show what happened
                   </Button>
-                </div>
-              ) : null}
-            </Card>
-            {open ? <CaseCard key={keyOf(open)} c={open} /> : null}
-          </div>
+                )}
+              </Notice>
+            ) : null}
+            <div className="split-even">
+              <Card
+                title="Cases"
+                flush
+                actions={
+                  <>
+                    {bad.length ? null : <Chip tone="ok">Every case passed</Chip>}
+                    {options.length > 1 ? (
+                      <Segmented label="Cases to show" value={show} onChange={setShow} options={options} />
+                    ) : null}
+                  </>
+                }
+              >
+                <Table
+                  caption="Cases"
+                  rows={rows.slice(0, limit)}
+                  rowKey={keyOf}
+                  columns={[
+                    {
+                      head: 'Case',
+                      cell: (c) => (
+                        <button
+                          type="button"
+                          className="pick"
+                          aria-pressed={open !== undefined && keyOf(c) === keyOf(open)}
+                          onClick={() => setPicked(keyOf(c))}
+                        >
+                          {c.caseId}
+                        </button>
+                      ),
+                    },
+                    { head: 'Trial', num: true, cell: (c) => c.trial },
+                    { head: 'Score', num: true, cell: (c) => pct(c.weightedScore, 0) },
+                    { head: 'Result', cell: (c) => <Outcome c={c} /> },
+                  ]}
+                />
+                {rows.length > limit ? (
+                  <div className="card-note">
+                    <Button small onClick={() => setLimit(limit + 100)}>
+                      Show more ({rows.length - limit} left)
+                    </Button>
+                  </div>
+                ) : null}
+              </Card>
+              {open ? <CaseCard key={keyOf(open)} c={open} /> : null}
+            </div>
+          </>
         );
       }}
     </Loaded>
@@ -284,6 +301,12 @@ function CaseCard({ c }: { c: CaseResult }) {
         <h3>Tool calls</h3>
         <ToolCalls calls={c.trace.toolCalls} />
       </div>
+      {c.trace.securityEvents.length ? (
+        <div>
+          <h3>Security events</h3>
+          <SecurityEvents events={c.trace.securityEvents} />
+        </div>
+      ) : null}
     </Card>
   );
 }
