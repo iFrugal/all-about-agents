@@ -27,6 +27,7 @@ import {
   kindOf,
   platformToolNames,
   toolProblems,
+  usableTools,
   withPlatformTools,
   withTools,
 } from '../../lib/agent';
@@ -118,6 +119,11 @@ function Tools() {
   const [selected, setSelected] = useState(0);
   const [importing, setImporting] = useState(false);
   const tool = tools[selected];
+  const search = def.knowledgeBase ? (
+    <p className="hint">
+      <code>{KB_TOOL}</code> is added for the knowledge base {def.knowledgeBase.knowledgeBase}.
+    </p>
+  ) : null;
   const set = (next: HttpToolDef[]) => update((d) => withTools(d, next));
 
   const add = (more: HttpToolDef[]) => {
@@ -185,13 +191,7 @@ function Tools() {
                 },
               ]}
             />
-            {def.knowledgeBase ? (
-              <div className="card-note">
-                <p className="hint">
-                  <code>{KB_TOOL}</code> is added for the knowledge base {def.knowledgeBase.knowledgeBase}.
-                </p>
-              </div>
-            ) : null}
+            {search ? <div className="card-note">{search}</div> : null}
           </Card>
           {tool ? (
             <ToolEditor
@@ -207,9 +207,14 @@ function Tools() {
           ) : null}
         </div>
       ) : (
-        <Empty title="This agent has no tools yet">
-          Add one HTTP call at a time, or import the operations you need from an OpenAPI description.
-        </Empty>
+        <>
+          <Empty
+            title={usableTools(def).length ? 'This agent has no HTTP tools of its own' : 'This agent has no tools yet'}
+          >
+            Add one HTTP call at a time, or import the operations you need from an OpenAPI description.
+          </Empty>
+          {search}
+        </>
       )}
       <PlatformTools />
     </>

@@ -21,7 +21,17 @@ import {
   TextField,
   Toggle,
 } from '../../components/ui';
-import { kindOf, patchShared, retrievalOf, shared, switchKind, unpriced, VERSION, type Section } from '../../lib/agent';
+import {
+  kindOf,
+  patchShared,
+  retrievalOf,
+  shared,
+  switchKind,
+  unpriced,
+  usableTools,
+  VERSION,
+  type Section,
+} from '../../lib/agent';
 import { plural, when } from '../../lib/format';
 import { inferSchema } from '../../lib/schema';
 import { AgentPage, useAgent } from './workspace';
@@ -344,7 +354,7 @@ function Checklist() {
   const route = shared(def).route;
   const models = new Set([...(route.fallback ?? []), ...(route.rules ?? []).flatMap((r) => r.use)]).size;
   const kb = retrievalOf(def);
-  const tools = def.tools?.length ?? 0;
+  const tools = usableTools(def).length;
   const rows: { section: Section; label: string; state: string }[] = [
     { section: 'setup', label: 'Setup', state: 'Ready' },
     { section: 'routing', label: 'Models and routing', state: plural(models, 'model') },

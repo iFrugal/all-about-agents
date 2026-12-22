@@ -74,6 +74,12 @@ export function platformToolNames(def: AgentDefinition): string[] {
   return (def.agent?.tools ?? []).filter((name) => !own.has(name));
 }
 
+/** Every tool the agent can use: its own, the platform's (also those of MCP servers), and the search of its knowledge base. */
+export function usableTools(def: AgentDefinition): string[] {
+  if (kindOf(def) === 'api') return [];
+  return [...new Set([...(def.agent?.tools ?? []), ...(def.knowledgeBase ? [KB_TOOL] : [])])];
+}
+
 export const withPlatformTools = (def: AgentDefinition, names: string[]) => listTools(def, def.tools ?? [], names);
 
 function listTools(def: AgentDefinition, tools: HttpToolDef[], platform: string[]): AgentDefinition {
