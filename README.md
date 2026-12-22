@@ -9,7 +9,7 @@ Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
 ## Quick start
 
 ```bash
-mvn -q -Dgpg.skip=true install   # builds and runs all tests (JDK 25); ./buildLocally.sh skips tests
+./mvnw -q -Dgpg.skip=true install   # builds and runs all tests (JDK 25); ./buildLocally.sh skips tests
 ./scripts/demo.sh /tmp/aeval-demo
 ```
 
@@ -76,6 +76,21 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
   `providers.example.yaml` to `~/.aeval/providers.yaml`. Config names the env var that holds a key, never the key.
 - Check: `aeval providers` (readiness), `aeval providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
 - Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
+
+## CI/CD
+
+GitHub Actions in `.github/`, following the other iFrugal repositories:
+- `ci.yml` on every PR and push to main: `./mvnw verify` with all tests, a self-check where the platform's own gates
+  must catch the demo's model swap, prompt regression and injection leak, SonarCloud (once `SONAR_TOKEN` is set),
+  the UI's lint, typecheck, tests, build and Playwright e2e, a container build with a Trivy scan, a gitleaks secret
+  scan, dependency hygiene, and dependency review on PRs.
+- `codeql.yml`: Java, JavaScript/TypeScript and the workflows themselves, weekly and on every PR.
+- `release.yml`, manual only and a dry run by default: full tests first, then maven-release-plugin tags the version,
+  publishes aeval-core, aeval-harness and the parent pom to Maven Central, drafts a GitHub release with the attested
+  `aeval.jar`, and pushes `ghcr.io/ifrugal/agent-reliability`. Needs `docs/RELEASE_NOTES_<version>.md`, a
+  `maven-central` environment with a reviewer, and the secrets `CENTRAL_USERNAME`, `CENTRAL_TOKEN`, `GPG_PRIVATE_KEY`,
+  `GPG_PASSPHRASE`.
+- Dependabot for Maven, Actions, Docker and npm.
 
 ## Modules
 
