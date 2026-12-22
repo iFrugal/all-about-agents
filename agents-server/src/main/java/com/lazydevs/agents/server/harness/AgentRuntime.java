@@ -3,6 +3,7 @@ package com.lazydevs.agents.server.harness;
 import com.lazydevs.agents.runtime.agentic.RunStatus;
 
 import com.lazydevs.agents.api.agent.AgentDefinition;
+import com.lazydevs.agents.providers.LlmLimitProperties;
 import com.lazydevs.agents.providers.ModelCatalog;
 
 import java.time.Clock;
@@ -75,7 +76,7 @@ public class AgentRuntime {
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
-                        ModelCatalog models,
+                        ModelCatalog models, LlmLimitProperties limits,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.kbs = kbs;
@@ -88,7 +89,7 @@ public class AgentRuntime {
         this.traces = traces;
         this.metering = metering;
         this.audit = audit;
-        this.router = new ModelRouter(models::get, Clock.systemUTC());
+        this.router = new ModelRouter(models::get, Clock.systemUTC(), limits.maxWait());
         this.sanitizer = new OutputSanitizer(new EgressGuard(linkHosts, false, false), SecretRedactor.global());
     }
 

@@ -150,8 +150,9 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
 - Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
 - **Rate limits** on every LLM call (agents, fallbacks, judges, simulated users), set under `agents.llm.limits`:
   requests and tokens per minute per provider (an Azure resource) or per model (a deployment), a per-tenant limit,
-  and calls in flight. A call over a limit waits up to `max-wait`, then the router falls back to the next model or the
-  caller gets "rate limited, try again later". A provider's 429 holds that model for its `Retry-After`. The default
+  and calls in flight. When a model is over a limit, or its provider answers 429, the router falls back to the next model at
+  once. If no model in the route has room, the call waits for the `Retry-After` (or a growing pause) and tries again, for up
+  to `max-wait` in total, or `eval-max-wait` inside an eval. A rate limit never opens a circuit breaker. The default
   limiter counts in memory per server; replace the `LlmRateLimiter` bean to share counts across servers.
 
   ```yaml
@@ -159,6 +160,7 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
     llm:
       limits:
         max-wait: PT10S
+        eval-max-wait: PT5M
         max-concurrent-per-provider: 64
         rules:
           - {provider: azure, requests-per-minute: 600, tokens-per-minute: 90000, max-concurrent: 32}

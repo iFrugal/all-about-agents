@@ -8,6 +8,7 @@ import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.target.Target;
+import com.lazydevs.agents.eval.target.TargetFailure;
 import com.lazydevs.agents.eval.target.TargetResponse;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 
@@ -54,7 +55,7 @@ public final class AgentTarget implements Target {
             t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in))).trace();
         }
         if (!Trace.OK.equals(t.status())) {
-            throw new IllegalStateException(t.error() == null ? "agent run failed" : t.error());
+            throw new TargetFailure(t.error() == null ? "agent run failed" : t.error(), t.model(), t.usage(), TraceRedaction.spans(t.spans()));
         }
         return new TargetResponse(t.output(), t.toolCalls(), t.endState(), t.model(), t.usage(), TraceRedaction.spans(t.spans()), t.securityEvents());
     }

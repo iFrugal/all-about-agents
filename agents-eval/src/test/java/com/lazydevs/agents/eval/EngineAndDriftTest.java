@@ -162,6 +162,65 @@ class EngineAndDriftTest {
         assertThat(r.results().stream().filter(x -> x.caseId().equals("b")).allMatch(CaseResult::passed)).isTrue();
     }
 
+    /** Runs one case with a timeout of one second and one retry. */
+    static CaseResult runOne(com.lazydevs.agents.eval.target.Target target) {
+        var loaded = new ConfigLoader(k -> null, new SecretRedactor()).parse("""
+                name: one
+                dataset: x.jsonl
+                target: {type: fake, timeoutSeconds: 1, retries: 1}
+                scorers:
+                  - {name: exact, type: exact}
+                """, Path.of("."));
+        var ds = new DatasetLoader().fromJsonl("one", "{\"id\":\"a\",\"input\":1,\"expected\":\"ok\"}");
+        var runner = new Runner(ScorerRegistry.withBuiltins(), new ScorerContext(new OfflineJudge(), JudgeSpec.OFFLINE), new SecretRedactor());
+        return runner.run(loaded.config(), loaded.configHash(), ds, target, Runner.Listener.NONE).results().get(0);
+    }
+
+    static com.lazydevs.agents.eval.target.Target target(java.util.concurrent.Callable<com.lazydevs.agents.eval.target.TargetResponse> call) {
+        return new com.lazydevs.agents.eval.target.Target() {
+            @Override public String version() { return "v1"; }
+            @Override public com.lazydevs.agents.eval.target.TargetResponse invoke(EvalCase c, int trial) throws Exception { return call.call(); }
+        };
+    }
+
+    @Test
+    void waitingForARateLimitDoesNotCountTowardTheTimeoutButOtherTimeDoes() {
+        var waited = runOne(target(() -> {
+            var wait = com.lazydevs.agents.eval.limit.RateLimitWait.current();
+            wait.started();
+            try {
+                Thread.sleep(1500);
+            } finally {
+                wait.ended();
+            }
+            return com.lazydevs.agents.eval.target.TargetResponse.ofOutput(com.lazydevs.agents.eval.json.Json.text("ok"));
+        }));
+        assertThat(waited.trace().status()).as(waited.trace().error()).isEqualTo(Trace.OK);
+        var slow = runOne(target(() -> {
+            Thread.sleep(20_000);
+            return null;
+        }));
+        assertThat(slow.trace().status()).isEqualTo(Trace.TIMEOUT);
+    }
+
+    @Test
+    void aFailedCallKeepsItsStepsAndIsNotRepeatedAfterItGaveUpWaiting() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var now = java.time.Instant.now();
+        var step = new com.lazydevs.agents.eval.model.Span("s1", "root", com.lazydevs.agents.eval.model.Span.MODEL, "chat m", null, null, now, now, null, null, "rate_limited: 429");
+        var r = runOne(target(() -> {
+            calls.incrementAndGet();
+            com.lazydevs.agents.eval.limit.RateLimitWait.current().giveUp();
+            throw new com.lazydevs.agents.eval.target.TargetFailure("rate limited by m after waiting 60 s", com.lazydevs.agents.eval.model.ModelInfo.UNKNOWN,
+                    new com.lazydevs.agents.eval.model.Usage(10, 2, 0), List.of(step));
+        }));
+        assertThat(r.errored()).isTrue();
+        assertThat(r.trace().error()).isEqualTo("rate limited by m after waiting 60 s");
+        assertThat(r.trace().spans()).containsExactly(step);
+        assertThat(r.trace().usage().inputTokens()).isEqualTo(10);
+        assertThat(calls).hasValue(1);
+    }
+
     @Test
     void configSecretsComeFromEnvAndAreRedacted() {
         SecretRedactor red = new SecretRedactor();

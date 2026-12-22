@@ -72,7 +72,7 @@ class HarnessTest {
             public Instant instant() { return now[0]; }
         };
         var router = new ModelRouter(Map.of(
-                "big-a", failing("big-a", ModelException.Kind.RATE_LIMITED, primaryCalls),
+                "big-a", failing("big-a", ModelException.Kind.UNAVAILABLE, primaryCalls),
                 "big-b", ScriptedModel.of("big-b", r -> "from b"),
                 "small", ScriptedModel.of("small", r -> "from small"),
                 "strict", failing("strict", ModelException.Kind.CONTENT_FILTERED, new AtomicInteger())), clock);
@@ -82,7 +82,7 @@ class HarnessTest {
 
         var r = router.route(spec, req, Set.of(), null);
         assertThat(r.model()).isEqualTo("big-b");
-        assertThat(r.attempts()).extracting(ModelRouter.Attempt::outcome).containsExactly("rate_limited", "ok");
+        assertThat(r.attempts()).extracting(ModelRouter.Attempt::outcome).containsExactly("unavailable", "ok");
         assertThat(router.route(spec, req, Set.of("classify"), null).model()).isEqualTo("small");
 
         router.route(spec, req, Set.of(), null);

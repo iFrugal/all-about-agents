@@ -12,6 +12,7 @@ import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.ToolCall;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.target.Target;
+import com.lazydevs.agents.eval.target.TargetFailure;
 import com.lazydevs.agents.eval.target.TargetResponse;
 import tools.jackson.databind.JsonNode;
 
@@ -68,7 +69,14 @@ public final class ConversationTarget implements Target {
             }
             history.add(new Message(Message.USER, said.get()));
             Instant start = Instant.now();
-            TargetResponse r = agent.respond(List.copyOf(history));
+            TargetResponse r;
+            try {
+                r = agent.respond(List.copyOf(history));
+            } catch (TargetFailure e) {
+                // The turns before this one took place and were paid for.
+                spans.addAll(e.spans());
+                throw new TargetFailure("turn " + turn + ": " + e.getMessage(), e.model(), usage.plus(e.usage()), spans);
+            }
             String reply = Json.asText(r.output());
             history.add(new Message(Message.AGENT, reply));
             calls.addAll(r.toolCalls());

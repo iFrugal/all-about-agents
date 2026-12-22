@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.security.GuardedToolbox;
@@ -96,12 +97,13 @@ public final class AgenticAgent {
             ModelRouter.Routed r;
             var stream = new RedactingDeltaSink(listener, SecretRedactor.global());
             try {
-                r = router.route(spec.route(), new ModelRequest(messages, tools, null, spec.temperature(), null), spec.tags(), null,
-                        listener == RunListener.NONE ? null : stream);
+                var request = new ModelRequest(messages, tools, null, spec.temperature(), null);
+                r = RateLimitWait.until(cancel::cancelled).call(() -> router.route(spec.route(), request, spec.tags(), null,
+                        listener == RunListener.NONE ? null : stream));
                 stream.flush();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
-                status = RunStatus.FAILED;
+                status = cancel.cancelled() ? RunStatus.CANCELLED : RunStatus.FAILED;
                 error = e.getMessage();
                 break;
             }
