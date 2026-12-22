@@ -214,6 +214,25 @@ function OutputCard() {
           placeholder="Model default"
         />
       </div>
+      {def.api?.hooks?.length ? (
+        <>
+          <JsonField
+            label="Reply schema, when hooks reshape the answer (optional)"
+            rows={8}
+            value={def.api?.replySchema}
+            onChange={(replySchema) => patchApi(update, { replySchema })}
+            hint="What the model must reply with. Your hooks turn it into the output schema above. Leave empty when they keep its shape."
+          />
+          <NumberField
+            label="Model calls hooks may make per request"
+            min={0}
+            max={10}
+            value={def.api?.maxHookCalls}
+            onChange={(maxHookCalls) => patchApi(update, { maxHookCalls })}
+            placeholder="2"
+          />
+        </>
+      ) : null}
       <Toggle
         label="Use the model's own structured output"
         hint="Also sends the schema to the provider (OpenAI, Azure OpenAI, Anthropic), so the model is held to it while it writes. The answer is still checked here."

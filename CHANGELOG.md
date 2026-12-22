@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- API-mode hooks: a separate reply schema for agents whose hooks reshape the output, model calls from a hook
+  (capped by `maxHookCalls`, traced and rate-limited), answers without a model call, the answering model and usage in
+  the hook context, and `ReplyRejected` (a repair, then `reply_rejected`) apart from `hook_rejected`.
 - Fixed: with several servers on one database, every server ran the same due drift check. Each due check now
   takes a database lock (`JobLockStore`, migration V12) and runs on one server; `agents.canary.lock-at-most`
   (default 2 hours) frees the lock of a server that died mid-run.

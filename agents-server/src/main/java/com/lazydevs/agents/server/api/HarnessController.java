@@ -164,6 +164,7 @@ public class HarnessController {
         return switch (out.failure()) {
             case INVALID_OUTPUT -> "Output failed validation: " + details;
             case HOOK_REJECTED -> "Refused: " + details;
+            case REPLY_REJECTED -> "The model's reply was not usable: " + details;
             case RATE_LIMITED -> "The model provider is rate-limiting requests; retry later. " + details;
             case UNAVAILABLE -> "No model was reachable (outage, timeout or circuit open); retry later. " + details;
             case REJECTED -> "The model provider rejected the request (authentication, bad request or content filter). " + details;
@@ -177,13 +178,14 @@ public class HarnessController {
             case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case REJECTED -> HttpStatus.BAD_GATEWAY;
-            case HOOK_REJECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case HOOK_REJECTED, REPLY_REJECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
     }
 
     /**
      * {@code requestId} also finds the stored trace: GET /traces/{requestId}. {@code failure} is null when valid,
-     * else invalid_output, hook_rejected (both 422), rate_limited, unavailable or rejected.
+     * else invalid_output, hook_rejected (the request), reply_rejected (the model's reply; all three 422), rate_limited,
+     * unavailable or rejected.
      */
     public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage, String failure) {
         static InvokeResult of(ApiAgent.Result res) {

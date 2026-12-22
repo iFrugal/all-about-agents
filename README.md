@@ -93,7 +93,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   also sends the schema to the provider's native structured output (OpenAI, Azure OpenAI, Anthropic);
   `reasoningEffort` (none to max) goes to reasoning models; `promptMode: raw` sends the instructions and the prompt
   exactly as written (then no `data` or retrieval); `hooks` names `ApiAgentHook` beans that run before and after the
-  model call (`GET /agent-hooks` lists them). Callers can send earlier turns in `messages` (user and assistant only).
+  model call (`GET /agent-hooks` lists them). A hook can answer without a model, make its own model calls
+  (`maxHookCalls`, in the same trace and limits), see which model answered, and refuse a reply (sent back as a
+  repair, then `reply_rejected`) apart from refusing the request (`hook_rejected`); `replySchema` is what the model
+  must return when hooks reshape it into `outputSchema`. Callers can send earlier turns in `messages` (user and assistant only).
 - **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,

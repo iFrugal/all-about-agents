@@ -68,6 +68,52 @@ class ApiModeOptionsTest {
         }
     }
 
+    @TestConfiguration
+    static class MoreHooks {
+        /** Reshapes the model's {label} into {label, score, model}; answers "cached" without a model. */
+        @Bean
+        ApiAgentHook scorerHook() {
+            return new ApiAgentHook() {
+                @Override
+                public String name() {
+                    return "scorer";
+                }
+
+                @Override
+                public List<ChatMessage> before(Context ctx, List<ChatMessage> messages) {
+                    if ("cached".equals(ctx.request().prompt())) {
+                        ctx.answer(Json.object().put("label", "cached").put("score", 1.0).put("model", "none"));
+                    }
+                    return messages;
+                }
+
+                @Override
+                public JsonNode after(Context ctx, JsonNode output) {
+                    return Json.object().put("label", output.path("label").asString())
+                            .put("score", output.path("label").asString().length() / 10.0).put("model", ctx.model());
+                }
+            };
+        }
+
+        /** Generate, then check: asks the model whether the label fits, and refuses the reply when it does not. */
+        @Bean
+        ApiAgentHook checkerHook() {
+            return new ApiAgentHook() {
+                @Override
+                public String name() {
+                    return "checker";
+                }
+
+                @Override
+                public JsonNode after(Context ctx, JsonNode output) {
+                    var verdict = ctx.models().call(List.of(ChatMessage.user("CHECK " + output.path("label").asString())), null);
+                    if (!"fits".equals(verdict.text())) throw new ReplyRejected("the label " + output.path("label").asString() + " does not fit");
+                    return output;
+                }
+            };
+        }
+    }
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         TestDb.use(r, "apimode");
@@ -182,7 +228,8 @@ class ApiModeOptionsTest {
     void hooksRunAroundTheModelCall() throws Exception {
         List<ModelRequest> seen = new CopyOnWriteArrayList<>();
         catalog.register(new ScriptedModel("am:hooked", r -> { seen.add(r); return label("refund"); }));
-        assertThat(call("GET", "/api/v1/agent-hooks", null).body()).isEqualTo("[\"policy\"]");
+        assertThat(Json.parse(call("GET", "/api/v1/agent-hooks", null).body()).valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrder("policy", "scorer", "checker");
         save("hooked", "am:hooked", ",\"hooks\":[\"policy\"]");
         var res = call("POST", "/api/v1/agents/hooked/invoke", "{\"prompt\":\"Label it\"}");
         assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
@@ -199,5 +246,64 @@ class ApiModeOptionsTest {
                 {"kind":"api","api":{"name":"no-hook","version":"1","route":{"fallback":["am:hooked"]},"hooks":["missing"]}}""");
         assertThat(unknown.statusCode()).isEqualTo(400);
         assertThat(unknown.body()).contains("unknown hook");
+    }
+
+    static final String SCORED = "{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"score\":{\"type\":\"number\"},"
+            + "\"model\":{\"type\":\"string\"}},\"required\":[\"label\",\"score\",\"model\"]}";
+    static final String REPLY = "{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}";
+
+    @Test
+    void hooksReshapeTheReplyAnswerWithoutAModelAndAreToldTheModel() throws Exception {
+        List<ModelRequest> seen = new CopyOnWriteArrayList<>();
+        catalog.register(new ScriptedModel("am:reply", r -> { seen.add(r); return label("refund"); }));
+        var saved = call("POST", "/api/v1/agents", """
+                {"kind":"api","api":{"name":"scored","version":"1","instructions":"Label it.","outputSchema":%s,"replySchema":%s,
+                  "structuredOutput":true,"hooks":["scorer"],"route":{"fallback":["am:reply"]}}}""".formatted(SCORED, REPLY));
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        var res = call("POST", "/api/v1/agents/scored/invoke", "{\"prompt\":\"x\"}");
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+        JsonNode out = Json.parse(res.body()).path("output");
+        assertThat(out.path("score").asDouble()).isEqualTo(0.6);
+        assertThat(out.path("model").asString()).isEqualTo("am:reply");
+        // The model is asked for the reply shape, natively and in the prompt, not the final one.
+        assertThat(seen.get(0).outputSchema()).isEqualTo(Json.parse(REPLY));
+        assertThat(seen.get(0).messages().get(0).content()).contains("\"additionalProperties\":false").doesNotContain("score");
+
+        var cached = call("POST", "/api/v1/agents/scored/invoke", "{\"prompt\":\"cached\"}");
+        assertThat(cached.statusCode()).as(cached.body()).isEqualTo(200);
+        assertThat(Json.parse(cached.body()).at("/output/label").asString()).isEqualTo("cached");
+        assertThat(seen).hasSize(1);
+
+        var noHooks = call("POST", "/api/v1/agents", """
+                {"kind":"api","api":{"name":"no-hooks","version":"1","outputSchema":%s,"replySchema":%s,"route":{"fallback":["am:reply"]}}}"""
+                .formatted(SCORED, REPLY));
+        assertThat(noHooks.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void aHookCanCheckTheReplyWithAModelAndRefuseIt() throws Exception {
+        List<String> calls = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger replies = new java.util.concurrent.atomic.AtomicInteger();
+        catalog.register(new ScriptedModel("am:gen", r -> {
+            String last = r.messages().get(r.messages().size() - 1).content();
+            calls.add(last.startsWith("CHECK") ? last : "generate");
+            if (last.startsWith("CHECK")) return new ModelReply(last.equals("CHECK refund") ? "fits" : "no", List.of(), new Usage(5, 1, 0.0), "m", null);
+            return label(replies.getAndIncrement() == 0 ? "shipping" : "refund");
+        }));
+        save("checked", "am:gen", ",\"hooks\":[\"checker\"],\"maxRepairs\":1");
+        var res = call("POST", "/api/v1/agents/checked/invoke", "{\"prompt\":\"My money back please\"}");
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+        assertThat(Json.parse(res.body()).at("/output/label").asString()).isEqualTo("refund");
+        assertThat(calls).containsExactly("generate", "CHECK shipping", "generate", "CHECK refund");
+        // Every call, the hook's included, is in the trace's usage.
+        assertThat(Json.parse(res.body()).at("/usage/inputTokens").asLong()).isEqualTo(10 + 5 + 10 + 5);
+
+        // With no repairs left, the caller is told the reply was refused, not that the request was.
+        replies.set(0);
+        save("checked-once", "am:gen", ",\"hooks\":[\"checker\"]");
+        var refused = call("POST", "/api/v1/agents/checked-once/invoke", "{\"prompt\":\"x\"}");
+        assertThat(refused.statusCode()).isEqualTo(422);
+        assertThat(Json.parse(refused.body()).path("failure").asString()).isEqualTo("reply_rejected");
+        assertThat(refused.body()).contains("does not fit");
     }
 }

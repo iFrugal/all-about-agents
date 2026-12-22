@@ -58,7 +58,7 @@ public final class ApiAgent {
      * providers refused the request itself (authentication, bad request, content filter).
      */
     public enum Failure {
-        INVALID_OUTPUT, RATE_LIMITED, UNAVAILABLE, REJECTED, HOOK_REJECTED;
+        INVALID_OUTPUT, RATE_LIMITED, UNAVAILABLE, REJECTED, HOOK_REJECTED, REPLY_REJECTED;
 
         public String value() {
             return name().toLowerCase(java.util.Locale.ROOT);
@@ -143,9 +143,9 @@ public final class ApiAgent {
                     events.add(new SecurityEvent("caller_instructions_ignored", "low", "this agent does not accept caller instructions", null));
                 }
             }
-            if (spec.outputSchema() != null) {
+            if (spec.modelSchema() != null) {
                 system.append("\n\n## Output\nReply with a single JSON value that matches this JSON Schema, and nothing else:\n")
-                        .append(Json.write(spec.outputSchema()));
+                        .append(Json.write(spec.modelSchema()));
             }
 
             StringBuilder user = new StringBuilder(req.prompt() == null ? "" : req.prompt().strip());
@@ -178,22 +178,66 @@ public final class ApiAgent {
             req.messages().forEach(t -> messages.add(new ChatMessage(t.role(), t.content(), null, null)));
             messages.add(ChatMessage.user(user.toString()));
         }
-        var ctx = new ApiAgentHook.Context(tenant, spec, req);
-        List<ChatMessage> sent = List.copyOf(messages);
-        try {
-            for (ApiAgentHook h : hooks) {
-                sent = List.copyOf(h.before(ctx, sent));
+        int[] hookCalls = {0};
+        var ctx = new ApiAgentHook.Context(tenant, spec, req, (msgs, schema) -> {
+            if (++hookCalls[0] > spec.maxHookCallsOrDefault()) {
+                throw new IllegalStateException("hooks of " + spec.id() + " made more than " + spec.maxHookCallsOrDefault() + " model calls");
             }
+            Instant s = Instant.now();
+            try {
+                var routed = router.route(spec.route(), new ModelRequest(msgs, List.of(), schema, spec.temperature(), spec.maxTokens(),
+                        spec.reasoningEffort()), spec.tags(), null, null);
+                rec.model(routed, s, null);
+                return routed.reply();
+            } catch (ModelRouter.AllFailed e) {
+                rec.failedRoute(e.attempts(), s);
+                throw new HookModelFailed(e);
+            }
+        });
+        try {
+            return run(req, sink, rec, events, messages, ctx);
         } catch (ApiAgentHook.Rejected e) {
-            return rejected(rec, events, e);
+            return rejected(rec, events, Failure.HOOK_REJECTED, "rejected by a hook: ", e.getMessage());
+        } catch (HookModelFailed e) {
+            rec.events(events);
+            Trace t = rec.build(Trace.ERROR, "a hook's model call failed: " + e.failed.getMessage(), null, List.of(), null);
+            return new Result(null, false, List.of(e.failed.getMessage()), null, t, Failure.of(e.failed.attempts()));
+        }
+    }
+
+    /** A hook's own model call found no model; reported like the agent's call would be. */
+    private static final class HookModelFailed extends RuntimeException {
+        final ModelRouter.AllFailed failed;
+
+        HookModelFailed(ModelRouter.AllFailed failed) {
+            super(failed.getMessage());
+            this.failed = failed;
+        }
+    }
+
+    private Result run(Request req, DeltaSink sink, TraceRecorder rec, List<SecurityEvent> events, List<ChatMessage> messages,
+                       ApiAgentHook.Context ctx) {
+        List<ChatMessage> sent = List.copyOf(messages);
+        for (ApiAgentHook h : hooks) {
+            sent = List.copyOf(h.before(ctx, sent));
         }
         messages.clear();
         messages.addAll(sent);
+        if (ctx.answered() != null) {
+            JsonNode answer = ctx.answered();
+            List<String> errors = spec.outputSchema() == null ? List.of() : SchemaValidator.validate(spec.outputSchema(), answer);
+            rec.events(events);
+            boolean valid = errors.isEmpty();
+            Trace t = rec.build(Trace.OK, valid ? null : "a hook's answer failed validation", answer, List.of(), null);
+            return new Result(valid ? answer : null, valid, errors.stream().map(e -> "hook answer: " + e).toList(), null, t);
+        }
+        JsonNode replySchema = spec.modelSchema();
         List<String> errors = List.of("no reply");
         JsonNode output = null;
         String model = null;
+        Failure failure = Failure.INVALID_OUTPUT;
         for (int attempt = 0; attempt <= spec.maxRepairsOrDefault(); attempt++) {
-            var request = new ModelRequest(messages, List.of(), Boolean.TRUE.equals(spec.structuredOutput()) ? spec.outputSchema() : null,
+            var request = new ModelRequest(messages, List.of(), Boolean.TRUE.equals(spec.structuredOutput()) ? replySchema : null,
                     spec.temperature(), spec.maxTokens(), spec.reasoningEffort());
             Instant s = Instant.now();
             ModelRouter.Routed routed;
@@ -213,33 +257,47 @@ public final class ApiAgent {
             var clean = sanitizer.sanitize(routed.reply().text());
             events.addAll(clean.events());
             String text = clean.text() == null ? "" : clean.text();
-            output = spec.outputSchema() == null ? Json.text(text) : parse(text);
-            try {
-                for (ApiAgentHook h : hooks) {
-                    output = h.after(ctx, output);
-                }
-            } catch (ApiAgentHook.Rejected e) {
-                return rejected(rec, events, e);
-            }
-            errors = spec.outputSchema() == null ? List.of()
-                    : output == null ? List.of("reply is not valid JSON") : SchemaValidator.validate(spec.outputSchema(), output);
+            JsonNode reply = replySchema == null ? Json.text(text) : parse(text);
+            errors = replySchema == null ? List.of()
+                    : reply == null ? List.of("reply is not valid JSON") : SchemaValidator.validate(replySchema, reply);
+            failure = Failure.INVALID_OUTPUT;
+            String repair = errors.isEmpty() ? null
+                    : "Your reply did not match the required JSON Schema: " + String.join("; ", errors) + ". Reply again with only the corrected JSON.";
             if (errors.isEmpty()) {
-                break;
+                output = reply;
+                ctx.replied(model, rec.usage());
+                try {
+                    for (ApiAgentHook h : hooks) {
+                        output = h.after(ctx, output);
+                    }
+                } catch (ApiAgentHook.ReplyRejected e) {
+                    errors = List.of(e.getMessage());
+                    failure = Failure.REPLY_REJECTED;
+                    repair = "Your reply was not usable: " + e.getMessage() + ". Reply again.";
+                }
+                if (failure != Failure.REPLY_REJECTED) {
+                    // What the hooks return must meet the agent's contract; a model repair cannot fix a hook.
+                    if (spec.outputSchema() != null && !hooks.isEmpty()) {
+                        errors = output == null ? List.of("a hook returned no output")
+                                : SchemaValidator.validate(spec.outputSchema(), output).stream().map(e -> "after hooks: " + e).toList();
+                    }
+                    break;
+                }
             }
             messages.add(ChatMessage.assistant(text, null));
-            messages.add(ChatMessage.user("Your reply did not match the required JSON Schema: " + String.join("; ", errors)
-                    + ". Reply again with only the corrected JSON."));
+            messages.add(ChatMessage.user(repair));
         }
         rec.events(events);
         boolean valid = errors.isEmpty();
-        Trace t = rec.build(Trace.OK, valid ? null : "output failed validation", output, List.of(), null);
-        return new Result(valid ? output : null, valid, errors, model, t);
+        Trace t = rec.build(Trace.OK, valid ? null : failure == Failure.REPLY_REJECTED ? "a hook rejected the reply" : "output failed validation",
+                output, List.of(), null);
+        return new Result(valid ? output : null, valid, errors, model, t, valid ? null : failure);
     }
 
-    private static Result rejected(TraceRecorder rec, List<SecurityEvent> events, ApiAgentHook.Rejected e) {
+    private static Result rejected(TraceRecorder rec, List<SecurityEvent> events, Failure failure, String prefix, String message) {
         rec.events(events);
-        Trace t = rec.build(Trace.ERROR, "rejected by a hook: " + e.getMessage(), null, List.of(), null);
-        return new Result(null, false, List.of(e.getMessage()), null, t, Failure.HOOK_REJECTED);
+        Trace t = rec.build(Trace.ERROR, prefix + message, null, List.of(), null);
+        return new Result(null, false, List.of(message), null, t, failure);
     }
 
     static JsonNode parse(String text) {

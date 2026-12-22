@@ -1020,6 +1020,8 @@ export interface components {
             hooks?: string[] | null;
             instructions?: string | null;
             /** Format: int32 */
+            maxHookCalls?: number | null;
+            /** Format: int32 */
             maxRepairs?: number | null;
             /** Format: int32 */
             maxTokens?: number | null;
@@ -1028,6 +1030,8 @@ export interface components {
             outputSchema?: unknown;
             promptMode?: string | null;
             reasoningEffort?: string | null;
+            /** @description Any JSON value */
+            replySchema?: unknown;
             retrieval?: components["schemas"]["Retrieval"] | null;
             route: components["schemas"]["RouteSpec"];
             structuredOutput?: boolean | null;
