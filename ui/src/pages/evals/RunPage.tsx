@@ -517,7 +517,7 @@ function FailureKinds({ id }: { id: string }) {
         list.length ? (
           <Card
             title="Kinds of failure"
-            hint="Failed cases grouped by the checks that failed and the words of their reasons. Largest group first."
+            hint="Cases that did not pass, grouped by the checks that failed and the words of their reasons. Those that could not be checked are apart. Largest group first."
             flush
           >
             <Table

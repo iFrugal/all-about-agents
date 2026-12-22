@@ -156,7 +156,7 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   A judge that fails has no vote and no score. When fewer than half answer, or when `all` can no longer be shown to
   hold, the score is an error.
 - **Failure clustering**: `GET /experiments/<id>/clusters` groups a run's failed cases by how they failed (run
-  error, or which scorers failed) and by the words of their reasons, largest group first. Offline and deterministic,
+  error, which scorers could not check them, or which scorers failed them) and by the words of their reasons, largest group first. Offline and deterministic,
   no model call. The eval run page shows the groups as Kinds of failure.
 - **Holdout sets**: cases tagged `holdout` in a dataset are left out of day-to-day runs (UI, `POST /runs`, the
   `run` command, canaries) and run only by the release gate (`POST /gate`, publish, the `gate` command), which also

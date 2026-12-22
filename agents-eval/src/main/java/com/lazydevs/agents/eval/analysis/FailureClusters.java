@@ -18,13 +18,15 @@ import com.lazydevs.agents.eval.model.Trace;
 
 /**
  * Groups the failed cases of a run so a person reads a handful of failure kinds instead of every case. Deterministic
- * and offline: cases are first split by how they failed (the run error, or the set of scorers that failed), then, within
+ * and offline: cases are first split by how they failed (the run error, the scorers that gave no verdict, or the scorers
+ * that failed), so a case that could not be checked never sits with wrong answers. Advisory scorers are left out, because
+ * they do not decide the outcome. Then, within
  * that, joined when the words of their failure reasons overlap enough (Jaccard similarity of the reason words, with
  * numbers, ids and quoted values removed). No model is called.
  */
 public final class FailureClusters {
 
-    /** One kind of failure. {@code scorers} are those that failed; {@code reason} is a representative reason; {@code words} are the words most cases share. */
+    /** One kind of failure. {@code scorers} are those that failed, or that gave no verdict when the case could not be checked; {@code reason} is a representative reason; {@code words} are the words most cases share. */
     public record Cluster(String label, int size, List<String> scorers, String status, String reason, List<String> words, List<String> cases) {}
 
     private static final Pattern NOISE = Pattern.compile("\"[^\"]*\"|'[^']*'|\\b[\\w.-]*\\d[\\w.-]*\\b|[^a-z ]");
@@ -55,16 +57,18 @@ public final class FailureClusters {
         return out;
     }
 
-    /** How the case failed: a run error, or the scorers that failed. */
+    /** How the case failed: a run error, the scorers that gave no verdict, or the scorers that failed. */
     static String signature(CaseResult r) {
         if (!Trace.OK.equals(r.trace().status())) return "status:" + r.trace().status();
-        return "scorers:" + String.join(",", failedScorers(r));
+        return (r.errored() ? "unchecked:" : "scorers:") + String.join(",", failedScorers(r));
     }
 
+    /** The scorers behind the outcome: those that gave no verdict for an errored case, else those that failed it. */
     static List<String> failedScorers(CaseResult r) {
+        String label = r.errored() ? ScoreResult.ERROR : ScoreResult.FAIL;
         List<String> names = new ArrayList<>();
         r.scores().forEach((name, s) -> {
-            if (ScoreResult.FAIL.equals(s.label()) || ScoreResult.ERROR.equals(s.label())) names.add(name);
+            if (label.equals(s.label()) && !Boolean.TRUE.equals(s.metadata().get("advisory"))) names.add(name);
         });
         names.sort(null);
         return names;
@@ -137,7 +141,8 @@ public final class FailureClusters {
         List<String> scorers = failedScorers(first);
         String status = first.trace().status();
         String label = !Trace.OK.equals(status) ? "Run " + status + (common.isEmpty() ? "" : ": " + String.join(" ", common.subList(0, Math.min(3, common.size()))))
-                : (scorers.isEmpty() ? "Below the pass mark" : String.join(" + ", scorers) + " failed")
+                : (first.errored() ? "Could not check: " + String.join(" + ", scorers) + " gave no verdict"
+                        : scorers.isEmpty() ? "Below the pass mark" : String.join(" + ", scorers) + " failed")
                 + (common.isEmpty() || !Trace.OK.equals(status) ? "" : ": " + String.join(" ", common.subList(0, Math.min(3, common.size()))));
         List<String> cases = members.stream().map(r -> r.trial() > 1 ? r.caseId() + " (trial " + r.trial() + ")" : r.caseId()).toList();
         String reason = reasonText(first);

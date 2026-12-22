@@ -51,6 +51,31 @@ class FailureClustersTest {
     }
 
     @Test
+    void casesThatCouldNotBeCheckedAreNotMixedWithWrongAnswers() {
+        Trace t = Trace.failure("e", 1, "v", Trace.OK, null, Instant.EPOCH);
+        var right = new ScoreResult(1.0, ScoreResult.PASS, null, Map.of());
+        var broken = ScoreResult.error("the tone of the reply is rude");
+        var results = List.of(
+                failed("w1", "tone", "the tone of the reply is rude"),
+                failed("w2", "tone", "the tone of the reply is rude"),
+                // The same scorer with the same words, but it gave no verdict.
+                new CaseResult("e1", 1, List.of(), CaseResult.ERROR, 1.0, null, Map.of("tone", broken, "other", right), t),
+                // One scorer failed the case and another could not check it: still no verdict.
+                new CaseResult("e2", 1, List.of(), CaseResult.ERROR, 0.0, null, Map.of("tone", broken,
+                        "other", ScoreResult.fail("wrong")), t),
+                // An advisory judge that broke or said no is not why the case failed.
+                new CaseResult("w3", 1, List.of(), CaseResult.FAIL, 0.0, null, Map.of("tone", ScoreResult.fail("the tone of the reply is rude"),
+                        "judge", ScoreResult.error("provider down").withMetadata(Map.of("advisory", true))), t));
+        var clusters = new FailureClusters(0.5).of(results);
+        assertThat(clusters).hasSize(2);
+        assertThat(clusters.get(0).cases()).containsExactly("w1", "w2", "w3");
+        assertThat(clusters.get(0).label()).startsWith("tone failed");
+        assertThat(clusters.get(1).cases()).containsExactly("e1", "e2");
+        assertThat(clusters.get(1).label()).startsWith("Could not check: tone gave no verdict");
+        assertThat(clusters.get(1).scorers()).containsExactly("tone");
+    }
+
+    @Test
     void unrelatedReasonsStayApart() {
         var clusters = new FailureClusters(0.5).of(List.of(
                 failed("a", "judge", "Ignores the refund policy window entirely"),
