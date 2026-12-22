@@ -196,6 +196,11 @@ class EngineAndDriftTest {
             return com.lazydevs.agents.eval.target.TargetResponse.ofOutput(com.lazydevs.agents.eval.json.Json.text("ok"));
         }));
         assertThat(waited.trace().status()).as(waited.trace().error()).isEqualTo(Trace.OK);
+        // The wait is not the agent's doing either, so a latency limit does not see it. It is on the trace by itself.
+        assertThat(waited.trace().latencyMs()).isLessThan(1000);
+        var budget = ScorerRegistry.withBuiltins().get("budget").score(null, waited.trace(), Json.parse("{\"maxLatencyMs\":1000}"), null, null);
+        assertThat(budget.passed()).as(budget.reason()).isTrue();
+        assertThat(Summaries.of(List.of(waited)).meanLatencyMs()).isLessThan(1000);
         var slow = runOne(target(() -> {
             Thread.sleep(20_000);
             return null;

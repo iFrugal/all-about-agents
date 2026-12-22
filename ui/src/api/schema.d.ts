@@ -1872,6 +1872,8 @@ export interface components {
             /** Format: int32 */
             trial: number;
             usage: components["schemas"]["Usage"];
+            /** Format: int64 */
+            waitedMs: number;
         };
         TraceRow: {
             caseId: string;

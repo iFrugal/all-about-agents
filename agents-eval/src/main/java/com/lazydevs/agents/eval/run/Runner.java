@@ -3,6 +3,7 @@ package com.lazydevs.agents.eval.run;
 import com.lazydevs.agents.eval.limit.LlmCallContext;
 import com.lazydevs.agents.eval.limit.RateLimitWait;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.ZoneOffset;
@@ -43,7 +44,8 @@ import com.lazydevs.agents.eval.target.TargetResponse;
 /**
  * Expands a dataset and trial count into jobs, runs them in parallel on virtual threads with a concurrency
  * limit, a per-call timeout and retries, then scores each trace. One failing case never stops a run. Time that a
- * target spends waiting for a rate limit does not count toward the timeout: that wait has its own bound.
+ * target spends waiting for a rate limit does not count toward the timeout (that wait has its own bound), nor toward the
+ * latency; the trace records it apart.
  */
 public final class Runner {
 
@@ -126,6 +128,7 @@ public final class Runner {
         Instant start = Instant.now();
         // Attempts that failed were paid for as well.
         Usage used = Usage.ZERO;
+        Duration waited = Duration.ZERO;
         for (int attempt = 0; attempt <= retries; attempt++) {
             start = Instant.now();
             failed = null;
@@ -140,7 +143,7 @@ public final class Runner {
                                 tc.error() == null ? null : redactor.redact(tc.error()))).toList(),
                         redactor.redact(r.endState()), r.model(), used.plus(r.usage()), start, Instant.now(),
                         r.spans().stream().map(this::redact).toList(),
-                        r.securityEvents());
+                        r.securityEvents()).withWaited(waits.spent());
             } catch (TimeoutException e) {
                 f.cancel(true);
                 status = Trace.TIMEOUT;
@@ -154,6 +157,7 @@ public final class Runner {
                 used = used.plus(failed.usage());
                 lastError = redactor.redact(failed.getMessage());
             }
+            waited = waits.spent();
             if (waits.gaveUp()) break; // It waited as long as it may. Another attempt would only start that over.
             if (attempt < retries) {
                 try {
@@ -164,9 +168,9 @@ public final class Runner {
                 }
             }
         }
-        if (failed == null) return Trace.failure(c.id(), trial, target.version(), status, lastError, start, used);
+        if (failed == null) return Trace.failure(c.id(), trial, target.version(), status, lastError, start, used).withWaited(waited);
         return new Trace(Trace.SCHEMA_VERSION, c.id(), trial, target.version(), status, lastError, null, List.of(), null, failed.model(),
-                used, start, Instant.now(), failed.spans().stream().map(this::redact).toList(), List.of());
+                used, start, Instant.now(), failed.spans().stream().map(this::redact).toList(), List.of()).withWaited(waited);
     }
 
     /** The response, within the timeout plus the time the target spent waiting for rate limits. */

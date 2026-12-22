@@ -5149,9 +5149,13 @@
           },
           "usage" : {
             "$ref" : "#/components/schemas/Usage"
+          },
+          "waitedMs" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
-        "required" : [ "caseId", "end", "endState", "error", "model", "output", "schemaVersion", "securityEvents", "spans", "start", "status", "targetVersion", "toolCalls", "trial", "usage" ]
+        "required" : [ "caseId", "end", "endState", "error", "model", "output", "schemaVersion", "securityEvents", "spans", "start", "status", "targetVersion", "toolCalls", "trial", "usage", "waitedMs" ]
       },
       "TraceRow" : {
         "properties" : {
