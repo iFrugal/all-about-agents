@@ -4,7 +4,7 @@ import java.util.concurrent.Callable;
 
 import org.springframework.stereotype.Component;
 
-import com.lazydevs.agents.server.providers.ProviderRegistry;
+import com.lazydevs.agents.providers.ProviderRegistry;
 import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.judge.JudgeGateway;
 import com.lazydevs.agents.eval.judge.JudgeRequest;

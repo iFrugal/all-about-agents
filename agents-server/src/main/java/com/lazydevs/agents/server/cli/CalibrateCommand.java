@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.server.review.ReviewService;
 import com.lazydevs.agents.server.service.EvalService;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 

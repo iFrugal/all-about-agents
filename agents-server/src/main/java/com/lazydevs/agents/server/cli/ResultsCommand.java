@@ -4,7 +4,7 @@ import java.util.concurrent.Callable;
 
 import org.springframework.stereotype.Component;
 
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.report.ConsoleReport;
 import picocli.CommandLine.Command;

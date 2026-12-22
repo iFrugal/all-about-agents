@@ -24,6 +24,16 @@ class ArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "com.lazydevs.agents.server..", "com.lazydevs.agents.demo..");
 
     @ArchTest
+    static final ArchRule contractsHaveNoFrameworkOrImplementations = noClasses().that().resideInAPackage("com.lazydevs.agents.api..")
+            .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "com.lazydevs.agents.store..",
+                    "com.lazydevs.agents.providers..", "com.lazydevs.agents.autoconfigure..", "com.lazydevs.agents.server..",
+                    "com.lazydevs.agents.demo..");
+
+    @ArchTest
+    static final ArchRule theServerUsesNoImplementationDirectly = noClasses().that().resideInAPackage("com.lazydevs.agents.server..")
+            .should().dependOnClassesThat().resideInAnyPackage("com.lazydevs.agents.store.jdbc..", "com.lazydevs.agents.autoconfigure..");
+
+    @ArchTest
     static final ArchRule onlyTheDemoCommandKnowsTheDemo = noClasses().that().resideInAPackage("com.lazydevs.agents.server..")
             .and().haveNameNotMatching("com\\.lazydevs\\.agents\\.server\\.cli\\.DemoCommand(\\$.*)?")
             .should().dependOnClassesThat().resideInAPackage("com.lazydevs.agents.demo..");

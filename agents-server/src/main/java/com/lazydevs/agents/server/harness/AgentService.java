@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.api.agent.AgentDefinition;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
@@ -7,8 +9,8 @@ import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
-import com.lazydevs.agents.server.harness.store.AgentRunStore;
-import com.lazydevs.agents.server.harness.store.AgentStore;
+import com.lazydevs.agents.api.store.AgentRunStore;
+import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.runtime.agentic.AgenticAgent;
 import com.lazydevs.agents.runtime.api.ApiAgent;

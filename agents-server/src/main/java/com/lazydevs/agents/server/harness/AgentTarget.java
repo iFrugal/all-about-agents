@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.api.agent.AgentDefinition;
+
 import com.lazydevs.agents.eval.config.TargetSpec;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.EvalCase;

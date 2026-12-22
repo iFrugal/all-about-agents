@@ -10,7 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import com.lazydevs.agents.server.service.EvalService;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.run.Runner;
 import com.lazydevs.agents.demo.DemoKit;

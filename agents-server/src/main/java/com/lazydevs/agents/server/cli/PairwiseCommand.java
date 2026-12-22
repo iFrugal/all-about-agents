@@ -5,7 +5,7 @@ import java.util.concurrent.Callable;
 import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.eval.judge.JudgeCache;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.judge.CachingJudgeGateway;
 import com.lazydevs.agents.eval.judge.JudgeGateway;

@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.server.service.EvalService;
 import com.lazydevs.agents.server.service.Workspace;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.drift.DriftDetector;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.run.Runner;

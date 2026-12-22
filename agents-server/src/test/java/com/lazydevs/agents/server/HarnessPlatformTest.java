@@ -19,9 +19,9 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import com.lazydevs.agents.server.harness.ModelCatalog;
+import com.lazydevs.agents.providers.ModelCatalog;
 import com.lazydevs.agents.server.service.EvalService;
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.run.Runner;

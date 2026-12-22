@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.lazydevs.agents.server.service.EvalService;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.calibration.Agreement;
 import com.lazydevs.agents.eval.config.JudgeSpec;

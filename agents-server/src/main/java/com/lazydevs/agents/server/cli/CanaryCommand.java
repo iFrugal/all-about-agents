@@ -6,7 +6,7 @@ import java.util.concurrent.Callable;
 import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.server.service.EvalService;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.drift.DriftDetector;
 import com.lazydevs.agents.eval.report.ConsoleReport;
 import picocli.CommandLine.Command;

@@ -22,10 +22,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.lazydevs.agents.server.harness.AgentDefinition;
+import com.lazydevs.agents.api.agent.AgentDefinition;
 import com.lazydevs.agents.server.harness.AgentService;
 import com.lazydevs.agents.server.harness.KnowledgeBaseService;
-import com.lazydevs.agents.server.harness.store.AgentStore;
+import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.server.tenancy.Principal;
 import com.lazydevs.agents.server.tenancy.Role;
@@ -45,9 +45,9 @@ public class HarnessController {
 
     private final AgentService agents;
     private final KnowledgeBaseService kbs;
-    private final com.lazydevs.agents.server.providers.ProviderRegistry providers;
+    private final com.lazydevs.agents.providers.ProviderRegistry providers;
 
-    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.server.providers.ProviderRegistry providers) {
+    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.providers.ProviderRegistry providers) {
         this.kbs = kbs;
         this.agents = agents;
         this.providers = providers;
@@ -56,7 +56,7 @@ public class HarnessController {
     /** Configured LLM providers and whether their credentials are present. Never returns a key. */
     @Operation(summary = "List LLM providers and whether each is ready. Never returns a key")
     @GetMapping("/providers")
-    public List<com.lazydevs.agents.server.providers.ProviderRegistry.Status> listProviders(HttpServletRequest req) {
+    public List<com.lazydevs.agents.providers.ProviderRegistry.Status> listProviders(HttpServletRequest req) {
         Principal.of(req).require(Role.EDITOR);
         return providers.status();
     }

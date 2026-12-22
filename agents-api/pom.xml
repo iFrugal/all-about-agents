@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.github.ifrugal</groupId>
+    <artifactId>all-about-agents</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>agents-api</artifactId>
+  <name>agents-api</name>
+  <description>Platform contracts: store interfaces, agent definitions, knowledge-base and alert SPIs. No Spring.</description>
+  <dependencies>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-eval</artifactId></dependency>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>agents-runtime</artifactId></dependency>
+    <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <!-- The contract test suites ship as a test-jar so every implementation, in this repo or outside it, runs them. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals><goal>test-jar</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -9,10 +9,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Service;
 
-import com.lazydevs.agents.server.harness.kb.KbIndexFactory;
-import com.lazydevs.agents.server.harness.kb.KbSourceFactory;
-import com.lazydevs.agents.server.harness.store.KnowledgeBaseStore;
-import com.lazydevs.agents.server.harness.store.KnowledgeBaseStore.KbRecord;
+import com.lazydevs.agents.api.kb.KbIndexFactory;
+import com.lazydevs.agents.api.kb.KbSourceFactory;
+import com.lazydevs.agents.api.store.KnowledgeBaseStore;
+import com.lazydevs.agents.api.store.KnowledgeBaseStore.KbRecord;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.runtime.kb.KbIndex;

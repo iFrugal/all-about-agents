@@ -31,8 +31,12 @@
 
   <modules>
     <module>agents-eval</module>
-    <module>agents-demo</module>
     <module>agents-runtime</module>
+    <module>agents-api</module>
+    <module>agents-store-jdbc</module>
+    <module>agents-providers</module>
+    <module>agents-spring-boot-starter</module>
+    <module>agents-demo</module>
     <module>ui</module>
     <module>agents-server</module>
   </modules>
@@ -49,6 +53,7 @@
     <springdoc.version>3.3.0</springdoc.version>
     <picocli.version>4.7.7</picocli.version>
     <archunit.version>1.5.1</archunit.version>
+    <azure-identity.version>1.19.1</azure-identity.version>
   </properties>
 
   <dependencyManagement>
@@ -99,6 +104,31 @@
       </dependency>
       <dependency>
         <groupId>com.github.ifrugal</groupId>
+        <artifactId>agents-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
+        <artifactId>agents-store-jdbc</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
+        <artifactId>agents-providers</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
+        <artifactId>agents-spring-boot-starter</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.azure</groupId>
+        <artifactId>azure-identity</artifactId>
+        <version>${azure-identity.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
         <artifactId>agents-ui</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -124,7 +154,7 @@
       </plugins>
     </pluginManagement>
     <plugins>
-      <!-- Only the libraries go to Maven Central: agents-eval and agents-runtime (and this parent pom). The app ships
+      <!-- Only the libraries go to Maven Central: the parent pom and the library modules. The app ships
            as a container image and a jar on the GitHub release; the demo is a fixture. -->
       <plugin>
         <groupId>org.sonatype.central</groupId>

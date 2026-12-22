@@ -1,6 +1,6 @@
 package com.lazydevs.agents.server.service.targets;
 
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.eval.config.TargetSpec;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.Trace;

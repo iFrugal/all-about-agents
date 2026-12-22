@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.harness.kb;
 
+import com.lazydevs.agents.api.kb.KbSourceFactory;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Set;

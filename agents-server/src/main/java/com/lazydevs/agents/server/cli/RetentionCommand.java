@@ -6,7 +6,7 @@ import java.util.concurrent.Callable;
 import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.server.platform.Retention;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 

@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.drift.DriftDetector;
 import com.lazydevs.agents.eval.gate.ReleaseGate;
 import com.lazydevs.agents.eval.model.ExperimentResult;

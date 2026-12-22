@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.lazydevs.agents.server.review.ReviewService;
 import com.lazydevs.agents.server.service.EvalService;
 import com.lazydevs.agents.server.service.Promoter;
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.judge.JudgeGateway;

@@ -19,7 +19,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import com.lazydevs.agents.server.harness.ModelCatalog;
+import com.lazydevs.agents.providers.ModelCatalog;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.json.SchemaValidator;
 import com.lazydevs.agents.demo.DemoKit;

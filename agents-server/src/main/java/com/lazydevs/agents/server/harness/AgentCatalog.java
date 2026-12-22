@@ -1,11 +1,13 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.api.agent.AgentDefinition;
+
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
-import com.lazydevs.agents.server.harness.store.AgentStore;
+import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
 

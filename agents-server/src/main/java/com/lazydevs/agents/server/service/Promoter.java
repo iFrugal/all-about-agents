@@ -8,7 +8,7 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.Span;

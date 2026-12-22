@@ -1,5 +1,8 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.api.agent.AgentDefinition;
+import com.lazydevs.agents.providers.ModelCatalog;
+
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,10 +13,10 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import com.lazydevs.agents.server.harness.store.AgentRunStore;
-import com.lazydevs.agents.server.harness.store.AgentRunStore.RunState;
+import com.lazydevs.agents.api.store.AgentRunStore;
+import com.lazydevs.agents.api.store.AgentRunStore.RunState;
 import com.lazydevs.agents.server.platform.Metering;
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.security.ApprovalHandler;

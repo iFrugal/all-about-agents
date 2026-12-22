@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.canary;
 
+import com.lazydevs.agents.api.alert.AlertChannel;
+
 import java.util.List;
 import java.util.UUID;
 

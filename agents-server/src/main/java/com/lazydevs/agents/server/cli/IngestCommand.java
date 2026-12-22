@@ -6,8 +6,8 @@ import java.util.concurrent.Callable;
 
 import org.springframework.stereotype.Component;
 
-import com.lazydevs.agents.server.store.ResultStore;
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.ResultStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.otel.OtelTraceMapper;
 import picocli.CommandLine.Command;

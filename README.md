@@ -90,7 +90,7 @@ GitHub Actions in `.github/`, following the other iFrugal repositories:
   scan, dependency hygiene, and dependency review on PRs.
 - `codeql.yml`: Java, JavaScript/TypeScript and the workflows themselves, weekly and on every PR.
 - `release.yml`, manual only and a dry run by default: full tests first, then maven-release-plugin tags the version,
-  publishes agents-eval, agents-runtime and the parent pom to Maven Central, drafts a GitHub release with the attested
+  publishes the parent pom and the library modules to Maven Central, drafts a GitHub release with the attested
   `all-about-agents.jar`, and pushes `ghcr.io/ifrugal/all-about-agents`. Needs `docs/RELEASE_NOTES_<version>.md`, a
   `maven-central` environment with a reviewer, and the secrets `CENTRAL_USERNAME`, `CENTRAL_TOKEN`, `GPG_PRIVATE_KEY`,
   `GPG_PASSPHRASE`.
@@ -98,11 +98,22 @@ GitHub Actions in `.github/`, following the other iFrugal repositories:
 
 ## Modules
 
-- `agents-eval`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.
-- `agents-demo`: the retail environment and simulated provider.
-- `agents-runtime`: framework-free agent runtime: API-mode and agentic agents, router, knowledge base, OTLP export.
-- `ui`: the web UI (React, TypeScript, Vite), packed into the app jar. Uses only the public API.
-- `agents-server`: Spring Boot app: CLI, API, UI, store (H2 file locally, Postgres via `AGENTS_DB_URL`), Spring AI models.
+Laid out like iFrugal/notification-service: contracts, engine, implementations, a starter, and the server.
+
+| Module | What it holds | Spring |
+|---|---|---|
+| `agents-eval` | Eval engine: scorers, runner, drift, release gate, judge calibration, security guards | No |
+| `agents-runtime` | Agent runtime: API-mode and agentic agents, model router and fallback, knowledge-base index, run executor, OTLP export | No |
+| `agents-api` | Platform contracts: store interfaces, agent definitions, knowledge-base and alert SPIs, plus contract test suites (test-jar) | No |
+| `agents-store-jdbc` | JDBC stores (Postgres, H2) and Flyway migrations | Auto-config |
+| `agents-providers` | LLM providers via Spring AI: Azure OpenAI, OpenAI and compatible endpoints, Anthropic | Auto-config |
+| `agents-spring-boot-starter` | Pulls in the defaults; every seam backs off for your own bean of the same type | Auto-config |
+| `agents-demo` | Retail demo environment and simulated provider (not shipped to Maven Central) | No |
+| `ui` (`agents-ui`) | Web UI (React, TypeScript, Vite), packed into the server jar; uses only the public API | |
+| `agents-server` | Spring Boot app: REST API, MCP endpoint, CLI `agents`, UI, tenancy, metering, review | Yes |
+
+To replace an implementation, declare a bean of its interface (for example your own `TraceStore` or `RunExecutor`)
+and run the matching contract suite from `agents-api`'s test-jar against it.
 
 ## Security (OWASP Top 10 for Agentic Applications 2026)
 

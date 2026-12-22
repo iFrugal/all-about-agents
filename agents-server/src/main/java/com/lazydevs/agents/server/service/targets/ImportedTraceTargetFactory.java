@@ -2,7 +2,7 @@ package com.lazydevs.agents.server.service.targets;
 
 import org.springframework.stereotype.Component;
 
-import com.lazydevs.agents.server.store.TraceStore;
+import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.eval.config.TargetSpec;
 import com.lazydevs.agents.eval.target.Target;
 import com.lazydevs.agents.eval.target.TargetContext;

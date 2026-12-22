@@ -8,7 +8,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.server.review.ReviewService;
-import com.lazydevs.agents.server.store.ResultStore;
+import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.config.ConfigLoader;
 import com.lazydevs.agents.eval.config.ScorerSpec;
 import com.lazydevs.agents.eval.dataset.Dataset;
