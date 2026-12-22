@@ -72,6 +72,7 @@ class PublishGateTest {
 
     @LocalServerPort int port;
     @Autowired ModelCatalog catalog;
+    @Autowired com.lazydevs.agents.server.release.PublishService publisher;
     final HttpClient http = HttpClient.newHttpClient();
     static final String ADMIN = "test-admin-token-123456";
 
@@ -172,5 +173,59 @@ class PublishGateTest {
         String viewer = Json.parse(call("POST", "/api/v1/keys", ADMIN, "{\"name\":\"v\",\"role\":\"VIEWER\"}").body()).path("key").asString();
         assertThat(call("GET", "/api/v1/agents/sorter/releases", viewer, null).statusCode()).isEqualTo(200);
         assertThat(call("POST", "/api/v1/agents/sorter/rollback", viewer, "{\"version\":\"1\"}").statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void aPublishThatIsCutOffLeavesATraceAndPublishesNothing() throws Exception {
+        var asked = new java.util.concurrent.CountDownLatch(3);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        catalog.register(new ScriptedModel("pub:slow", r -> {
+            String user = r.messages().get(r.messages().size() - 1).content().toLowerCase();
+            asked.countDown();
+            // Two cases are answered, and right. The third is cut off.
+            if (user.contains("parcel")) {
+                try {
+                    release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return reply(user.contains("parcel") ? "shipping" : "refund");
+        }));
+        TestApi api = TestApi.tenant(port, "cut");
+        api.ok("POST", "/agents", sorter("1", "pub:slow").replace("sorter", "cutter"));
+        Files.writeString(ws.resolve("cutter-gate.yaml"), Files.readString(ws.resolve("sorter-gate.yaml")).replace("agent: sorter", "agent: cutter"));
+        var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        Thread publish = Thread.ofVirtual().start(() -> {
+            try {
+                publisher.publish("cut", "alice", "cutter", "1", "cutter-gate.yaml", null);
+            } catch (Exception e) {
+                error.set(e);
+            }
+        });
+        assertThat(asked.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        // This is all that is left when the server dies here: who started it, for which version, and nothing published.
+        JsonNode started = audited(api, "agent.publish.start");
+        assertThat(started.path("actor").asString()).isEqualTo("alice");
+        assertThat(started.toString()).contains("cutter-gate.yaml");
+        assertThat(api.get("/agents/cutter/releases").path("history").isEmpty()).isTrue();
+
+        // A publish that is interrupted says so itself.
+        publish.interrupt();
+        Thread.sleep(200);
+        release.countDown();
+        publish.join();
+        assertThat(error.get()).isNotNull();
+        assertThat(audited(api, "agent.publish.failed").toString()).contains("interrupted");
+        assertThat(api.get("/agents/cutter/releases").path("history").isEmpty()).isTrue();
+    }
+
+    /** The newest audit entry of this kind. */
+    JsonNode audited(TestApi api, String action) throws Exception {
+        for (JsonNode a : api.get("/audit").path("entries")) {
+            if (action.equals(a.path("action").asString())) return a;
+        }
+        throw new AssertionError("no audit entry " + action);
     }
 }

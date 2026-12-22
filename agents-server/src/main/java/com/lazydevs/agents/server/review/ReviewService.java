@@ -213,6 +213,11 @@ public class ReviewService {
      * @throws NotMeasured when too many calls failed to tell
      */
     public Calibration recheck(String tenant, String actor, EvalService.Prepared p, String scorerName, JudgeGateway uncached) {
+        return recheck(tenant, actor, p, scorerName, uncached, () -> { });
+    }
+
+    /** @param goOn asked before each judge call and before the measurement is stored; it throws to give up */
+    Calibration recheck(String tenant, String actor, EvalService.Prepared p, String scorerName, JudgeGateway uncached, Runnable goOn) {
         var cfg = p.loaded().config();
         ScorerSpec spec = cfg.scorers().stream().filter(s -> s.effectiveName().equals(scorerName)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no scorer named " + scorerName + " in the config"));
@@ -237,6 +242,7 @@ public class ReviewService {
             if (cr.isEmpty()) {
                 continue;
             }
+            goOn.run();
             String failed;
             ScoreResult now = null;
             try {
@@ -257,6 +263,7 @@ public class ReviewService {
             }
             pairs.add(new Agreement.Pair(now.passed(), l.humanPass()));
         }
+        goOn.run();
         Agreement a = Agreement.of(pairs);
         if (a.n() == 0 && errors == 0) {
             // Nothing to measure, for example because the labeled cases left the dataset. What is known about the judge stands.

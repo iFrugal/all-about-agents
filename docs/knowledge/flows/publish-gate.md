@@ -12,4 +12,7 @@ tags: [flow, release, eval]
 5. `AgentCatalog.callable` serves the named version, else the live one, else the newest saved one (or refuses when `agents.publish.required`). MCP lists only callable versions.
 6. Rollback (editor) returns to a version that was published before; force-publish (admin) needs a reason. Every outcome is audited.
 
+The gate decides only on a complete run, so a publish that is cut off publishes nothing.
+`agent.publish.start` is audited before the run, and `agent.publish`, `agent.publish.blocked` or `agent.publish.failed` after it; a start without one of these was cut off by its server and has to be started again.
+
 Interfaces: `ReleaseStore` in [stores](../interfaces/stores.md). Related: [eval experiment and release gate](eval-experiment.md).

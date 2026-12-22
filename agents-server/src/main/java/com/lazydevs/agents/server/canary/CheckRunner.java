@@ -6,19 +6,21 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.function.BiConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.support.CronExpression;
 
 import com.lazydevs.agents.api.store.JobLockStore;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 
 /**
@@ -47,11 +49,23 @@ public final class CheckRunner {
         }
     }
 
+    /** What a check that was cut off by a stop or a crash of its server shows as its error. */
+    public static final String CUT_OFF = "the server stopped before the check finished";
+
+    /** This server is being stopped, so a check on it draws no conclusion any more. */
+    public static final class Stopped extends CheckFailed {
+        Stopped() {
+            super(CUT_OFF, null);
+        }
+    }
+
     /** One check, run while its lock is held. */
     @FunctionalInterface
     public interface Work<T> {
         T run() throws IOException;
     }
+
+    private record Check(String tenant, String name) {}
 
     private final String kind;
     private final JobLockStore locks;
@@ -62,7 +76,8 @@ public final class CheckRunner {
     private final String owner = hostName() + "/" + UUID.randomUUID().toString().substring(0, 8);
     /** Checks that run on this server or wait for a thread of their own. */
     private final Set<String> here = ConcurrentHashMap.newKeySet();
-    private final Set<JobLockStore.Lease> held = ConcurrentHashMap.newKeySet();
+    private final Map<JobLockStore.Lease, Check> held = new ConcurrentHashMap<>();
+    private volatile boolean stopping;
     private final Semaphore permits = new Semaphore(MAX_AT_ONCE);
 
     /** @param kind names the locks and threads, so that checks of two kinds may share a name */
@@ -91,9 +106,9 @@ public final class CheckRunner {
         String key = key(tenant, name);
         if (!here.add(key)) throw new AlreadyRunning(name);
         try {
-            JobLockStore.Lease lease = lock(key).orElseThrow(() -> new AlreadyRunning(name));
+            JobLockStore.Lease lease = lock(tenant, name).orElseThrow(() -> new AlreadyRunning(name));
             try {
-                return work.run();
+                return run(work);
             } finally {
                 unlock(lease);
             }
@@ -108,16 +123,16 @@ public final class CheckRunner {
      */
     public Optional<Thread> start(String tenant, String name, Work<?> work) {
         String key = key(tenant, name);
-        if (!here.add(key)) return Optional.empty();
+        if (stopping || !here.add(key)) return Optional.empty();
         return Optional.of(Thread.ofVirtual().name(kind + "-" + name).start(() -> {
             try {
                 permits.acquire();
                 try {
                     // While the check runs on another server its cron time stays due, and a later tick looks again.
-                    var lease = lock(key);
+                    var lease = lock(tenant, name);
                     if (lease.isEmpty()) return;
                     try {
-                        work.run();
+                        run(work);
                     } finally {
                         unlock(lease.get());
                     }
@@ -143,19 +158,54 @@ public final class CheckRunner {
         return m.length() <= MAX_ERROR ? m : m.substring(0, MAX_ERROR - 3) + "...";
     }
 
-    /** A server that is stopped during a check does not keep others from the next one until the lock runs out. */
-    public void releaseLocks() {
-        List.copyOf(held).forEach(this::unlock);
+    /** Runs a check. Once the server stops, no model call inside waits for a rate limit any longer. */
+    private <T> T run(Work<T> work) throws IOException {
+        checkNotStopped();
+        return RateLimitWait.until(() -> stopping).call(work::run);
     }
 
-    private Optional<JobLockStore.Lease> lock(String key) {
-        var lease = locks.tryLock(kind + ":" + key, owner, clock.instant(), lockAtMost);
-        lease.ifPresent(held::add);
+    /**
+     * A check calls this before it stores or sends what it measured: once its server is being stopped its calls fail or are
+     * cut short, and that must not look like a drop.
+     */
+    public void checkNotStopped() {
+        if (stopping) throw new Stopped();
+    }
+
+    /** Whether this server is being stopped. How its checks ended is recorded by then, and may be another server's business. */
+    public boolean stopping() {
+        return stopping;
+    }
+
+    /**
+     * Stops the checks of this server. {@code cutOff} records that one was running, with its tenant and name. Their locks
+     * are given back, so that other servers need not wait for the next check until they run out.
+     */
+    public void stop(BiConsumer<String, String> cutOff) {
+        stopping = true;
+        Map.copyOf(held).forEach((lease, c) -> {
+            try {
+                cutOff.accept(c.tenant(), c.name());
+            } catch (RuntimeException e) {
+                log.warn("{} {} was not marked as cut off: {}", kind, c.name(), reason(e));
+            }
+            unlock(lease);
+        });
+    }
+
+    /** Whether a check that started at {@code lastRunAt} and has no outcome was cut off: its server's lock on it has run out. */
+    public boolean cutOff(String tenant, String name, Timestamp lastRunAt) {
+        return lastRunAt != null && !here.contains(key(tenant, name)) && lastRunAt.toInstant().plus(lockAtMost).isBefore(clock.instant());
+    }
+
+    private Optional<JobLockStore.Lease> lock(String tenant, String name) {
+        var lease = locks.tryLock(kind + ":" + key(tenant, name), owner, clock.instant(), lockAtMost);
+        lease.ifPresent(l -> held.put(l, new Check(tenant, name)));
         return lease;
     }
 
     private void unlock(JobLockStore.Lease lease) {
-        if (held.remove(lease)) locks.unlock(lease, clock.instant());
+        if (held.remove(lease) != null) locks.unlock(lease, clock.instant());
     }
 
     private static String key(String tenant, String name) {

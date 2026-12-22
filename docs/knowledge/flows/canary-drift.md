@@ -18,7 +18,10 @@ A check that is still running is not started again, and "Run now" on it answers 
 `ScheduleStore.claim` records the attempt before the first model call.
 An attempt therefore uses up its cron time however it ends, a failing check does not spend money again every 30 seconds, and of several servers only one runs it.
 `lastRunAt`, `lastOutcome` and `lastError` (short, redacted) say when the last attempt started and how it ended, for scheduled checks and for "Run now" alike.
-`STARTED` means that it is still running, or that its server stopped before the end.
+`STARTED` means that it is still running.
+A check that is cut off by a stop of its server becomes `FAILED` with "the server stopped before the check finished" at once; it stores no run or measurement and sends no alert.
+One whose server died is shown that way when the lock on it has run out.
+Either way its cron time is used up, and the next one starts from the beginning.
 "Run now" is audited as `schedule.run`.
 
 The server that runs a check also holds a `JobLockStore` lock on it until the check ends.

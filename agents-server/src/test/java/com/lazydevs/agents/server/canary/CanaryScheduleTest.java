@@ -151,6 +151,11 @@ class CanaryScheduleTest {
         throw new AssertionError("no schedule " + name);
     }
 
+    /** The schedule as a server with the clock of the test shows it. */
+    CanaryService.Schedule shown(String name) {
+        return canary.list(tenant).stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow();
+    }
+
     @Test
     void aNewScheduleFirstRunsAtItsNextCronTime() throws Exception {
         save("daily", "one.yaml", DAILY, true);
@@ -332,7 +337,7 @@ class CanaryScheduleTest {
         for (int i = 0; i < 200 && !"NONE".equals(schedule("b-quick").path("lastOutcome").asString(null)); i++) Thread.sleep(25);
         assertThat(schedule("b-quick").path("lastOutcome").asString()).isEqualTo("NONE");
         for (int i = 0; i < 200 && slowCalls.get() == 0; i++) Thread.sleep(25);
-        assertThat(schedule("a-slow").path("lastOutcome").asString()).isEqualTo("STARTED");
+        assertThat(shown("a-slow").lastOutcome()).isEqualTo(CanaryService.CheckOutcome.STARTED);
 
         // The next minute comes while the slow one still runs; asking for it by hand is refused.
         time.to("2026-03-02T20:35:00Z");
@@ -379,7 +384,7 @@ class CanaryScheduleTest {
         assertThat(calls.get()).isEqualTo(1);
         var running = other.list(tenant).getFirst();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running.name())).isInstanceOf(CheckRunner.AlreadyRunning.class);
-        assertThat(schedule("minutely").path("lastOutcome").asString()).isEqualTo("STARTED");
+        assertThat(shown("minutely").lastOutcome()).isEqualTo(CanaryService.CheckOutcome.STARTED);
 
         // Its time was not used up: it runs as soon as the first check has ended.
         release.countDown();
@@ -420,10 +425,52 @@ class CanaryScheduleTest {
         time.to("2026-03-03T06:00:10Z");
         var threads = canary.startDue();
         for (int i = 0; i < 200 && calls.get() == 0; i++) Thread.sleep(25);
-        canary.releaseLocks();
+        canary.stop();
         assertThat(locks.tryLock("canary:" + tenant + "/daily", "other", time.now, Duration.ofHours(2))).isPresent();
         release.countDown();
         for (Thread t : threads) t.join(Duration.ofSeconds(30));
         assertThat(locks.tryLock("canary:" + tenant + "/daily", "third", time.now, Duration.ofHours(2))).as("the end of the old check leaves the new lock alone").isEmpty();
+    }
+
+    @Test
+    void aCheckCutOffByAStopSaysSoAndDrawsNoConclusion() throws Exception {
+        // Every answer after the stop is wrong, which looks like a drop.
+        answer("one", () -> {
+            var wait = com.lazydevs.agents.eval.limit.RateLimitWait.current();
+            try {
+                for (int i = 0; i < 1000 && !wait.stopped(); i++) Thread.sleep(20);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return wait.stopped() ? "bad" : "never stopped";
+        });
+        Files.writeString(ws.resolve("forty.yaml"), Files.readString(ws.resolve("one.yaml")).replace("one.jsonl", "forty.jsonl"));
+        save("daily", "forty.yaml", DAILY, true);
+        int runs = api.get("/experiments").size();
+        time.to("2026-03-03T06:00:10Z");
+        var threads = canary.startDue();
+        for (int i = 0; i < 200 && calls.get() == 0; i++) Thread.sleep(25);
+        canary.stop();
+        assertThat(shown("daily").lastOutcome()).isEqualTo(CanaryService.CheckOutcome.FAILED);
+        assertThat(shown("daily").lastError()).contains("server stopped");
+        for (Thread t : threads) assertThat(t.join(Duration.ofSeconds(15))).as("its waits end").isTrue();
+        assertThat(shown("daily").lastOutcome()).isEqualTo(CanaryService.CheckOutcome.FAILED);
+        assertThat(api.get("/alerts").isEmpty()).as("nothing was measured, so there is no alert").isTrue();
+        assertThat(api.get("/experiments")).as("and no run to compare with").hasSize(runs);
+        time.to("2026-03-03T06:01:00Z");
+        assertThat(server().startDue()).as("its cron time is used up").isEmpty();
+    }
+
+    @Test
+    void aCheckWhoseServerDiedIsShownAsCutOffOnceItsLockRanOut() throws Exception {
+        save("daily", "one.yaml", DAILY, true);
+        time.to("2026-03-03T06:00:10Z");
+        assertThat(schedules.claim(tenant, "daily", time.now, time.now)).isTrue();
+        time.to("2026-03-03T07:59:00Z");
+        assertThat(canary.list(tenant).getFirst().lastOutcome()).as("it may still be running").isEqualTo(CanaryService.CheckOutcome.STARTED);
+        time.to("2026-03-03T08:00:11Z");
+        assertThat(canary.list(tenant).getFirst().lastOutcome()).isEqualTo(CanaryService.CheckOutcome.FAILED);
+        assertThat(canary.list(tenant).getFirst().lastError()).contains("server stopped");
+        assertThat(api.get("/alerts").isEmpty()).isTrue();
     }
 }

@@ -48,7 +48,10 @@ public class CanaryService {
 
     private static final Logger log = LoggerFactory.getLogger(CanaryService.class);
 
-    /** How the last check ended: a drift verdict, FAILED, or STARTED while it runs (or when its server stopped before the end). */
+    /**
+     * How the last check ended: a drift verdict, FAILED, or STARTED while it runs. One that its server did not finish is
+     * FAILED too: at once when the server was stopped, and when the lock on it has run out when the server died.
+     */
     public enum CheckOutcome { STARTED, FAILED, NONE, DROPPED, IMPROVED, INCONCLUSIVE }
 
     /** Stands for the part of a webhook's address that is not shown. */
@@ -156,7 +159,10 @@ public class CanaryService {
                     .orElseThrow(() -> new IllegalArgumentException("there is no baseline named '" + s.baseline() + "'"));
             ExperimentResult base = store.find(tenant, baselineId)
                     .orElseThrow(() -> new IllegalArgumentException("the run behind baseline '" + s.baseline() + "' no longer exists"));
-            ExperimentResult r = eval.run(tenant, eval.prepare(workspace.resolve(s.configPath())), Runner.Listener.NONE);
+            var run = eval.execute(tenant, eval.prepare(workspace.resolve(s.configPath())), Runner.Listener.NONE, List.of(), Instant.now());
+            runner.checkNotStopped();
+            eval.save(tenant, run);
+            ExperimentResult r = run.result();
             DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(base, r);
             boolean look = rep.alert() || rep.verdict() == DriftDetector.Verdict.INCONCLUSIVE;
             String alertId = look ? alerts.record(tenant, s.name(), r.id(), baselineId, rep, s.webhookUrl()) : null;
@@ -165,17 +171,20 @@ public class CanaryService {
             return new Outcome(r, rep, alertId);
         } catch (IOException | RuntimeException e) {
             String why = CheckRunner.reason(e);
-            schedules.finished(tenant, s.name(), CheckOutcome.FAILED.name(), why);
+            if (!runner.stopping()) schedules.finished(tenant, s.name(), CheckOutcome.FAILED.name(), why);
             log.warn("canary {} failed: {}", s.name(), why);
-            if (e instanceof IOException || e instanceof IllegalArgumentException || e instanceof Metering.QuotaExceeded) throw e;
+            if (e instanceof IOException || e instanceof IllegalArgumentException || e instanceof Metering.QuotaExceeded
+                    || e instanceof CheckRunner.CheckFailed) throw e;
             throw new CheckRunner.CheckFailed(why, e);
         }
     }
 
     private Schedule of(ScheduleStore.Schedule s) {
         Instant next = s.enabled() ? next(s) : null;
+        CheckOutcome last = s.lastOutcome() == null ? null : CheckOutcome.valueOf(s.lastOutcome());
+        boolean cutOff = last == CheckOutcome.STARTED && runner.cutOff(s.tenant(), s.name(), s.lastRunAt());
         return new Schedule(s.name(), s.configPath(), s.baseline(), s.cron(), masked(s.webhookUrl()), s.enabled(), s.lastRunAt(),
-                s.lastOutcome() == null ? null : CheckOutcome.valueOf(s.lastOutcome()), s.lastError(), next == null ? null : Timestamp.from(next));
+                cutOff ? CheckOutcome.FAILED : last, cutOff ? CheckRunner.CUT_OFF : s.lastError(), next == null ? null : Timestamp.from(next));
     }
 
     private Instant next(ScheduleStore.Schedule s) {
@@ -207,10 +216,10 @@ public class CanaryService {
         return out;
     }
 
-    /** A server that is stopped during a check does not keep others from the next one until the lock runs out. */
     @PreDestroy
-    void releaseLocks() {
-        runner.releaseLocks();
+    void stop() {
+        runner.stop((tenant, name) -> find(tenant, name).filter(s -> CheckOutcome.STARTED.name().equals(s.lastOutcome()))
+                .ifPresent(s -> schedules.finished(tenant, name, CheckOutcome.FAILED.name(), CheckRunner.CUT_OFF)));
     }
 
     public List<AlertSink.AlertRow> alerts(String tenant, int limit) {

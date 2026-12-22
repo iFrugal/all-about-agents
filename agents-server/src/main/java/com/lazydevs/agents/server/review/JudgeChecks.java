@@ -106,11 +106,22 @@ public class JudgeChecks {
     }
 
     public List<Check> list(String tenant) {
-        return store.list(tenant);
+        return store.list(tenant).stream().map(this::shown).toList();
     }
 
     public Optional<Check> find(String tenant, String name) {
-        return store.find(tenant, name);
+        return store.find(tenant, name).map(this::shown);
+    }
+
+    /** A check that its server did not finish, because it died, says so once the lock on it has run out. */
+    private Check shown(Check c) {
+        if (!unfinished(c) || !runner.cutOff(c.tenant(), c.name(), c.lastRunAt())) return c;
+        return new Check(c.tenant(), c.name(), c.configPath(), c.scorer(), c.cron(), c.webhookUrl(), c.maxDrop(), c.enabled(), c.createdAt(),
+                c.countsFrom(), c.lastRunAt(), null, CheckRunner.CUT_OFF);
+    }
+
+    private static boolean unfinished(Check c) {
+        return c.lastRunAt() != null && c.lastKappa() == null && c.lastError() == null;
     }
 
     public boolean delete(String tenant, String actor, String name) {
@@ -142,7 +153,7 @@ public class JudgeChecks {
             String key = ReviewService.judgeKey(spec, prepared.loaded().config().judgeOrDefault());
             Double before = reviews.latest(tenant, key).filter(k -> k.n() > 0).map(ReviewService.Calibration::kappa).orElse(null);
             boolean gated = reviews.latest(tenant, key).map(ReviewService.Calibration::canGate).orElse(false);
-            var now = reviews.recheck(tenant, actor, prepared, c.scorer(), eval.uncachedJudge());
+            var now = reviews.recheck(tenant, actor, prepared, c.scorer(), eval.uncachedJudge(), runner::checkNotStopped);
             if (now.n() == 0) {
                 store.finished(tenant, c.name(), null, "no labeled items for this judge yet: label some in Reviews first");
                 return new Outcome(now, before, false, null, null);
@@ -162,7 +173,7 @@ public class JudgeChecks {
             return new Outcome(now, before, drifted, headline, alertId);
         } catch (IOException | RuntimeException e) {
             String why = CheckRunner.reason(e);
-            store.finished(tenant, c.name(), null, why);
+            if (!runner.stopping()) store.finished(tenant, c.name(), null, why);
             log.warn("judge check {} failed: {}", c.name(), why);
             if (e instanceof IOException || e instanceof IllegalArgumentException || e instanceof CheckRunner.CheckFailed) throw e;
             throw new CheckRunner.CheckFailed(why, e);
@@ -192,8 +203,9 @@ public class JudgeChecks {
     }
 
     @PreDestroy
-    void releaseLocks() {
-        runner.releaseLocks();
+    void stop() {
+        runner.stop((tenant, name) -> store.find(tenant, name).filter(JudgeChecks::unfinished)
+                .ifPresent(c -> store.finished(tenant, name, null, CheckRunner.CUT_OFF)));
     }
 
     private static ScorerSpec judgeScorer(EvalService.Prepared p, String scorer) {

@@ -19,6 +19,7 @@ import com.lazydevs.agents.eval.gate.ReleaseGate;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.run.Runner;
+import com.lazydevs.agents.server.canary.CheckRunner;
 import com.lazydevs.agents.server.harness.AgentCatalog;
 import com.lazydevs.agents.server.service.EvalService;
 import com.lazydevs.agents.server.service.Workspace;
@@ -69,7 +70,16 @@ public class PublishService {
                     .or(() -> results.find(tenant, baseline))
                     .orElseThrow(() -> new IllegalArgumentException("no baseline or eval run " + baseline));
         }
-        ExperimentResult r = eval.run(tenant, pinned, Runner.Listener.NONE);
+        // A server that dies during the run leaves this entry without an outcome after it, and nothing published.
+        ObjectNode start = Json.object().put("version", def.version()).put("config", config);
+        audit.record(tenant, actor, "agent.publish.start", agent, start);
+        ExperimentResult r;
+        try {
+            r = eval.run(tenant, pinned, Runner.Listener.NONE);
+        } catch (RuntimeException e) {
+            audit.record(tenant, actor, "agent.publish.failed", agent, start.deepCopy().put("error", CheckRunner.reason(e)));
+            throw e;
+        }
         var verdict = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(pinned));
         List<String> reasons = new ArrayList<>(verdict.reasons());
         String expected = def.name() + "@" + def.version();

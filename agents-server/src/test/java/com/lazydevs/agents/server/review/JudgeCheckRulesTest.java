@@ -375,4 +375,45 @@ class JudgeCheckRulesTest {
         assertThat(store.find(tenant, "nightly").orElseThrow().webhookUrl()).isNull();
         assertThat(api.call("GET", "/audit", null).body()).contains("judge-check.put").doesNotContain("notforlogs");
     }
+
+    @Test
+    void aCheckCutOffByAStopSaysSoAndMeasuresNothing() throws Exception {
+        var checks = server();
+        put(checks, "daily", DAILY, true);
+        var stopped = new CountDownLatch(1);
+        // From the stop on, the judge says the opposite of what it said before.
+        instead = n -> {
+            if (n < 10) return null;
+            try {
+                assertThat(stopped.await(30, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return "{\"reasoning\":\"no\",\"score\":0}";
+        };
+        time.to("2026-03-03T03:00:10Z");
+        var threads = checks.startDue();
+        for (int i = 0; i < 400 && calls.get() < 11; i++) Thread.sleep(25);
+        checks.stop();
+        assertThat(store.find(tenant, "daily").orElseThrow().lastError()).contains("server stopped");
+        stopped.countDown();
+        for (Thread t : threads) assertThat(t.join(Duration.ofSeconds(30))).isTrue();
+        assertThat(calls.get()).as("no further calls").isEqualTo(11);
+        assertThat(store.find(tenant, "daily").orElseThrow().lastError()).contains("server stopped");
+        assertThat(api.get("/alerts").isEmpty()).isTrue();
+        assertThat(api.get("/calibrations")).as("no new measurement").hasSize(1);
+        assertThat(api.get("/calibrations").get(0).path("canGate").asBoolean()).isTrue();
+    }
+
+    @Test
+    void aCheckWhoseServerDiedIsShownAsCutOffOnceItsLockRanOut() throws Exception {
+        var checks = server();
+        put(checks, "daily", DAILY, true);
+        time.to("2026-03-03T03:00:10Z");
+        assertThat(store.claim(tenant, "daily", time.now, time.now)).isTrue();
+        assertThat(checks.find(tenant, "daily").orElseThrow().lastError()).isNull();
+        time.to("2026-03-03T05:00:11Z");
+        assertThat(checks.find(tenant, "daily").orElseThrow().lastError()).contains("server stopped");
+        assertThat(checks.list(tenant)).filteredOn(c -> c.name().equals("daily")).first().extracting(c -> c.lastError()).asString().contains("server stopped");
+    }
 }
