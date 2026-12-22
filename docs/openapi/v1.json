@@ -917,7 +917,7 @@
     },
     "/api/v1/approvals/{id}/approve" : {
       "post" : {
-        "operationId" : "approve_1",
+        "operationId" : "approve_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1261,6 +1261,187 @@
         "summary" : "List the eval configs in the workspace"
       }
     },
+    "/api/v1/dataset-suggestions" : {
+      "get" : {
+        "operationId" : "list_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "dataset",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 100
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/SuggestionView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List suggested dataset cases, newest first"
+      },
+      "post" : {
+        "operationId" : "suggest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuggestRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Suggested"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Ask a model to suggest new cases for a dataset; they wait for a person's approval"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApproveRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Approve a suggested case, optionally edited, and add it to its dataset"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/reject" : {
+      "post" : {
+        "operationId" : "reject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Reject a suggested case"
+      }
+    },
     "/api/v1/experiments" : {
       "get" : {
         "operationId" : "listExperiments",
@@ -1343,6 +1524,54 @@
           }
         },
         "summary" : "Get one eval run with its summary and version stamp"
+      }
+    },
+    "/api/v1/experiments/{id}/clusters" : {
+      "get" : {
+        "operationId" : "failureClusters",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "similarity",
+          "required" : false,
+          "schema" : {
+            "type" : "number",
+            "format" : "double",
+            "default" : 0.5
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FailureCluster"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Group the failed cases of an eval run by how and why they failed, largest group first"
       }
     },
     "/api/v1/experiments/{id}/notes" : {
@@ -1572,7 +1801,7 @@
     },
     "/api/v1/judge-checks" : {
       "get" : {
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -1979,7 +2208,7 @@
     },
     "/api/v1/mcp-servers" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "responses" : {
           "200" : {
             "content" : {
@@ -2784,7 +3013,7 @@
     },
     "/api/v1/secrets" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -2874,6 +3103,80 @@
           }
         },
         "summary" : "Set a secret. The value is encrypted and can never be read back"
+      }
+    },
+    "/api/v1/suites" : {
+      "put" : {
+        "operationId" : "save",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuiteSave"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Create or change an eval suite; refused if the file changed since it was read"
+      }
+    },
+    "/api/v1/suites/source" : {
+      "get" : {
+        "operationId" : "read",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Read an eval suite's YAML, with the hash to send back when saving"
       }
     },
     "/api/v1/traces" : {
@@ -3438,6 +3741,14 @@
         },
         "required" : [ "agent", "arguments", "decidedAt", "decidedBy", "expiresAt", "id", "note", "reason", "requestedAt", "requestedBy", "runId", "sideEffect", "status", "tool" ]
       },
+      "ApproveRequest" : {
+        "properties" : {
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          }
+        },
+        "required" : [ "proposedCase" ]
+      },
       "AttributionResult" : {
         "properties" : {
           "externalEvidence" : {
@@ -3891,6 +4202,42 @@
           }
         },
         "required" : [ "agentVersion", "id", "name", "passRate", "passed", "scorerErrors", "startedAt" ]
+      },
+      "FailureCluster" : {
+        "properties" : {
+          "cases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "words" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "cases", "label", "reason", "scorers", "size", "status", "words" ]
       },
       "GateVerdict" : {
         "properties" : {
@@ -4794,6 +5141,14 @@
         },
         "required" : [ "agent", "experimentId", "published", "reasons", "release", "version" ]
       },
+      "RejectRequest" : {
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "note" ]
+      },
       "ReleaseChange" : {
         "properties" : {
           "note" : {
@@ -5457,6 +5812,107 @@
           }
         },
         "required" : [ "timeout" ]
+      },
+      "SuggestRequest" : {
+        "properties" : {
+          "count" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "generator" : {
+            "$ref" : "#/components/schemas/JudgeSpec"
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "dataset", "generator" ]
+      },
+      "Suggested" : {
+        "properties" : {
+          "dropped" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "suggestions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SuggestionView"
+            }
+          }
+        },
+        "required" : [ "dropped", "suggestions" ]
+      },
+      "SuggestionView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "decidedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "decidedBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          },
+          "source" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "suggestedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "createdAt", "dataset", "decidedAt", "decidedBy", "guidance", "id", "note", "proposedCase", "source", "status", "suggestedBy" ]
+      },
+      "SuiteSave" : {
+        "properties" : {
+          "baseHash" : {
+            "type" : [ "string", "null" ]
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "path", "yaml" ]
+      },
+      "SuiteSource" : {
+        "properties" : {
+          "hash" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "hash", "path", "yaml" ]
       },
       "Summary" : {
         "properties" : {

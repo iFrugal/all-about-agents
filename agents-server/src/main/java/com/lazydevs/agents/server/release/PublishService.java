@@ -58,7 +58,7 @@ public class PublishService {
     public Outcome publish(String tenant, String actor, String agent, String version, String config, String baseline) throws IOException {
         AgentDefinition def = agents.find(tenant, agent, required(version, "version"))
                 .orElseThrow(() -> new IllegalArgumentException("no agent " + agent + "@" + version));
-        var prepared = eval.prepare(workspace.resolve(required(config, "config")));
+        var prepared = eval.prepareForGate(workspace.resolve(required(config, "config")));
         TargetSpec t = prepared.loaded().config().target();
         if (t == null || !"agent".equals(t.type()) || t.options() == null || !agent.equals(t.options().path("agent").asString(null))) {
             throw new IllegalArgumentException(config + " does not test agent " + agent + " (its target must be type agent with options.agent: " + agent + ")");

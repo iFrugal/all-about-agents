@@ -126,6 +126,14 @@ public class ApiController {
         return find(p, id).results().stream().filter(c -> (!failed || !c.passed()) && (tag == null || c.tags().contains(tag))).toList();
     }
 
+    @Operation(summary = "Group the failed cases of an eval run by how and why they failed, largest group first")
+    @GetMapping("/experiments/{id}/clusters")
+    public List<com.lazydevs.agents.eval.analysis.FailureClusters.Cluster> failureClusters(HttpServletRequest req, @PathVariable String id,
+                                                                                           @RequestParam(defaultValue = "0.5") double similarity) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return new com.lazydevs.agents.eval.analysis.FailureClusters(similarity).of(find(p, id).results());
+    }
+
     @Operation(summary = "Download a self-contained HTML reliability report")
     @GetMapping(value = "/experiments/{id}/report", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> getReport(HttpServletRequest req, @PathVariable String id, @RequestParam(required = false) String baseline) {
@@ -217,7 +225,7 @@ public class ApiController {
     public ResponseEntity<GateVerdict> runGate(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         ExperimentResult base = body.baseline() == null ? null : find(p, body.baseline());
-        var prepared = eval.prepare(workspace.resolve(body.config()));
+        var prepared = eval.prepareForGate(workspace.resolve(body.config()));
         ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
         var v = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(prepared));
         audit.record(p.tenant(), p.actor(), "gate.evaluate", body.config(), Json.object().put("pass", v.pass()).put("experiment", r.id()));

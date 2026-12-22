@@ -156,4 +156,42 @@ class ScorersTest {
         assertThat(r2.metadata().get("cached")).isEqualTo(true);
         assertThat(judge.providerCalls()).isEqualTo(1);
     }
+
+    @Test
+    void judgeEnsembleCombinesSeveralJudges() {
+        // Each judge model answers with a fixed score; "broken" throws, "garbled" is not JSON.
+        com.lazydevs.agents.eval.judge.JudgeGateway scripted = req -> switch (req.judge().model()) {
+            case "a" -> new com.lazydevs.agents.eval.judge.JudgeResponse("{\"reasoning\":\"Confirms the card refund.\",\"score\":0.9}", "a", false);
+            case "b" -> new com.lazydevs.agents.eval.judge.JudgeResponse("{\"reasoning\":\"Mostly right.\",\"score\":0.7}", "b", false);
+            case "c" -> new com.lazydevs.agents.eval.judge.JudgeResponse("{\"reasoning\":\"Never names the refund method.\",\"score\":0.2}", "c", false);
+            case "garbled" -> new com.lazydevs.agents.eval.judge.JudgeResponse("no idea", "g", false);
+            default -> throw new IllegalStateException("provider down");
+        };
+        var sctx = new ScorerContext(scripted, JudgeSpec.OFFLINE);
+        var t = TestData.trace(Json.text("Refund issued to your card."), List.of(), null);
+        java.util.function.BiFunction<String, String, ScoreResult> score = (judges, combine) -> reg.get("llm_judge").score(
+                TestData.evalCase("x", "llm_judge", Json.object()), t, null, Json.parse("{\"rubric\":\"Refund method confirmed?\",\"judges\":" + judges
+                        + (combine == null ? "" : ",\"combine\":\"" + combine + "\"") + "}"), sctx);
+        String abc = "[{\"provider\":\"p\",\"model\":\"a\"},{\"provider\":\"p\",\"model\":\"b\"},{\"provider\":\"p\",\"model\":\"c\"}]";
+
+        var majority = score.apply(abc, null);
+        assertThat(majority.passed()).isTrue();
+        assertThat(majority.reason()).startsWith("2 of 3 judges passed it (majority)").contains("Dissent: Never names");
+        assertThat(majority.value()).isCloseTo(0.6, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat((Double) majority.metadata().get("agreement")).isCloseTo(2.0 / 3, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(majority.metadata().get("judgeModel")).isEqualTo("p:a+p:b+p:c");
+
+        assertThat(score.apply(abc, "all").passed()).isFalse();
+        assertThat(score.apply(abc, "mean").passed()).isTrue();
+        assertThat(score.apply(abc, "loudest").label()).isEqualTo(ScoreResult.ERROR);
+
+        // A tie fails; a judge that errors is left out of the count.
+        var tie = score.apply("[{\"provider\":\"p\",\"model\":\"a\"},{\"provider\":\"p\",\"model\":\"c\"},{\"provider\":\"p\",\"model\":\"broken\"}]", null);
+        assertThat(tie.passed()).isFalse();
+        assertThat(tie.reason()).startsWith("1 of 2 judges");
+
+        var mostlyBroken = score.apply("[{\"provider\":\"p\",\"model\":\"a\"},{\"provider\":\"p\",\"model\":\"broken\"},{\"provider\":\"p\",\"model\":\"garbled\"}]", null);
+        assertThat(mostlyBroken.label()).isEqualTo(ScoreResult.ERROR);
+        assertThat(mostlyBroken.reason()).isEqualTo("only 1 of 3 judges gave a verdict");
+    }
 }

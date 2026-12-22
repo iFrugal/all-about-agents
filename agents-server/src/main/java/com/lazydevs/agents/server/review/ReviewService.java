@@ -83,18 +83,14 @@ public class ReviewService {
 
     /** Identifies a judge: the scorer, a hash of its config (rubric), the judge model and the prompt version. */
     public static String judgeKey(ScorerSpec spec, JudgeSpec experimentJudge) {
-        JudgeSpec j = experimentJudge;
-        if (spec.config() != null && spec.config().has("judge")) {
-            j = Json.MAPPER.treeToValue(spec.config().get("judge"), JudgeSpec.class);
-        }
+        String ids = String.join("+", LlmJudgeScorer.judges(spec.config(), experimentJudge).stream().map(JudgeSpec::id).toList());
         String cfg = spec.config() == null ? "{}" : Json.canonical(spec.config());
-        return spec.effectiveName() + "@" + Json.sha256(cfg).substring(0, 12) + "|" + j.id() + "|" + LlmJudgeScorer.PROMPT_VERSION;
+        return spec.effectiveName() + "@" + Json.sha256(cfg).substring(0, 12) + "|" + ids + "|" + LlmJudgeScorer.PROMPT_VERSION;
     }
 
     static boolean offline(ScorerSpec spec, JudgeSpec experimentJudge) {
-        JudgeSpec j = spec.config() != null && spec.config().has("judge")
-                ? Json.MAPPER.treeToValue(spec.config().get("judge"), JudgeSpec.class) : experimentJudge;
-        return "offline".equals(j.provider());
+        var js = LlmJudgeScorer.judges(spec.config(), experimentJudge);
+        return !js.isEmpty() && js.stream().allMatch(j -> "offline".equals(j.provider()));
     }
 
     // ---- queue --------------------------------------------------------------------------------------

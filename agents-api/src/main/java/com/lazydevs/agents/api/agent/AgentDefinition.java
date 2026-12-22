@@ -41,13 +41,17 @@ public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, Li
             check(agent.name(), agent.version());
             tools.forEach(HttpToolDef::validate);
             for (HttpToolDef t : tools) {
+                if (com.lazydevs.agents.runtime.agentic.Subagent.isSubagent(t.name())) {
+                    throw new IllegalArgumentException("tool names starting with " + com.lazydevs.agents.runtime.agentic.Subagent.PREFIX + " are for subagents");
+                }
                 if (platformTools.contains(t.name())) throw new IllegalArgumentException("tool name '" + t.name() + "' is taken by a platform tool");
                 if (knowledgeBase != null && KbTool.NAME.equals(t.name())) throw new IllegalArgumentException("tool name '" + t.name() + "' is taken by the search of the knowledge base");
             }
             for (String t : agent.tools()) {
                 boolean known = tools.stream().anyMatch(d -> d.name().equals(t))
                         || platformTools.contains(t)
-                        || (knowledgeBase != null && KbTool.NAME.equals(t));
+                        || (knowledgeBase != null && KbTool.NAME.equals(t))
+                        || com.lazydevs.agents.runtime.agentic.Subagent.isSubagent(t);
                 if (!known) throw new IllegalArgumentException("agent lists tool '" + t + "' with no definition");
             }
         } else {

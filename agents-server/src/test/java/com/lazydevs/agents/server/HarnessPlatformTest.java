@@ -167,4 +167,45 @@ class HarnessPlatformTest {
         assertThat(t.toolCalls()).extracting(c -> c.name()).containsExactly("kb_search");
         assertThat(call("GET", "/api/v1/agent-runs/nope", ADMIN, null).statusCode()).isEqualTo(404);
     }
+
+    @Test
+    void agentsCallOtherAgentsAsSubagents() throws Exception {
+        catalog.register(new ScriptedModel("test:researcher", r -> new ModelReply("Refunds take 5 business days.", List.of(), new Usage(20, 5, 0.01), "p", null)));
+        catalog.register(new ScriptedModel("test:lead", r -> "tool".equals(r.messages().get(r.messages().size() - 1).role())
+                ? new ModelReply("Per the researcher: " + r.messages().get(r.messages().size() - 1).content(), List.of(), new Usage(30, 8, 0.01), "p", null)
+                : new ModelReply(null, List.of(new RequestedCall("c1", "subagent_researcher", Json.parse("{\"task\":\"How long do refunds take?\"}"))),
+                        new Usage(30, 5, 0.01), "p", null)));
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"lead","version":"1","route":{"fallback":["test:lead"]},"tools":["subagent_researcher"]}}""")
+                .statusCode()).isEqualTo(200);
+        // The subagent is looked up when a run starts: until it exists, runs are refused.
+        assertThat(call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"x\"}").statusCode()).isEqualTo(400);
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"researcher","version":"1","instructions":"Look things up.","route":{"fallback":["test:researcher"]}}}""")
+                .statusCode()).isEqualTo(200);
+        String id = Json.parse(call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"Answer the customer.\"}").body()).path("runId").asString();
+        JsonNode state = null;
+        for (int i = 0; i < 50; i++) {
+            state = Json.parse(call("GET", "/api/v1/agent-runs/" + id, ADMIN, null).body());
+            if (!"running".equals(state.path("status").asString())) break;
+            Thread.sleep(100);
+        }
+        assertThat(state.path("status").asString()).as(state.toString()).isEqualTo("ok");
+        assertThat(state.path("answer").asString()).contains("5 business days");
+        var t = traces.find("default", state.path("traceId").asString()).orElseThrow();
+        assertThat(t.toolCalls()).extracting(c -> c.name()).containsExactly("subagent_researcher");
+        assertThat(t.usage().costUsd()).isCloseTo(0.03, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(traces.list("default", "agent-researcher", 10)).isNotEmpty();
+
+        // A cycle is refused when a run starts; a hand-written tool cannot take a subagent name.
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"researcher","version":"2","route":{"fallback":["test:researcher"]},"tools":["subagent_lead"]}}""")
+                .statusCode()).isEqualTo(200);
+        var cyc = call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"x\"}");
+        assertThat(cyc.statusCode()).isEqualTo(400);
+        assertThat(cyc.body()).contains("cycle");
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"x","version":"1","route":{"fallback":["test:lead"]},"tools":["subagent_y"]},
+                 "tools":[{"name":"subagent_y","url":"https://api.example.com/x","allowedHosts":["api.example.com"]}]}""").statusCode()).isEqualTo(400);
+    }
 }

@@ -57,6 +57,11 @@ public final class TraceRecorder {
         model = new ModelInfo(r.model(), r.reply().reportedModel() == null ? r.model() : r.reply().reportedModel(), r.reply().fingerprint());
     }
 
+    /** Adds what a subagent spent, so this run's budget and usage include it. */
+    public synchronized void addUsage(Usage u) {
+        usage = usage.plus(u);
+    }
+
     public synchronized void failedRoute(List<ModelRouter.Attempt> attempts, Instant s) {
         for (ModelRouter.Attempt a : attempts) {
             spans.add(new Span("s" + (++seq), ROOT, Span.MODEL, "chat " + a.model(), null, null, s, Instant.now(), null, null,

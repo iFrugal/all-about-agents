@@ -407,3 +407,71 @@ test('a run that stopped part way is resumed from the list of eval runs', async 
   await expect(result.getByRole('button', { name: 'Resume claims-phone.yaml' })).toBeVisible();
   await expect(row).toHaveCount(0);
 });
+
+test('groups the failed cases of a run by kind', async ({ page, request }) => {
+  const runs = await get<{ id: string; passRate: number }[]>(request, '/experiments?name=retail-canary');
+  const failing = runs.find((r) => r.passRate < 1);
+  expect(failing).toBeDefined();
+  await signIn(page, `/evals/${failing?.id}`);
+  const kinds = page.getByRole('table', { name: 'Kinds of failure' });
+  await expect(kinds).toBeVisible();
+  await expect(kinds.getByRole('row')).not.toHaveCount(1);
+});
+
+test('suggests dataset cases and adds one only when a person approves it', async ({ page }) => {
+  await signIn(page, '/suggested-cases');
+  await page.getByLabel('Dataset').selectOption('datasets/claims.jsonl');
+  await page.getByLabel('How many').fill('2');
+  await page.getByLabel('Generator provider').fill('offline');
+  await page.getByLabel('Generator model').fill('heuristic');
+  await page.getByRole('button', { name: 'Suggest cases' }).click();
+  await expect(page.getByText('2 suggested')).toBeVisible();
+  const first = page.getByRole('region', { name: /Suggested case .*variant-1/ });
+  await first.getByRole('button', { name: 'Approve and add' }).click();
+  const second = page.getByRole('region', { name: /Suggested case .*variant-2/ });
+  await second.getByLabel('Why reject (optional)').fill('Too close to the original.');
+  await second.getByRole('button', { name: 'Reject' }).click();
+  const decided = page.getByRole('table', { name: 'Decided suggestions' });
+  await expect(decided.getByText('Approved')).toBeVisible();
+  await expect(decided.getByText('Too close to the original.')).toBeVisible();
+});
+
+test('lets an agentic agent call another agent', async ({ page, request }) => {
+  const agent = { name: 'team-lead', version: '1', tools: [], route: { fallback: ['stub:small'] } };
+  const saved = await request.post('/api/v1/agents', {
+    headers: { Authorization: `Bearer ${KEY}` },
+    data: { kind: 'agentic', agent, tools: [] },
+  });
+  expect(saved.ok()).toBe(true);
+  await signIn(page, '/agents/team-lead/tools');
+  const table = page.getByRole('table', { name: 'Agents this agent can call' });
+  await table.getByLabel('returns-helper').check();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Save version 2' }).click();
+  await expect
+    .poll(async () => (await get<{ agent: { tools: string[] } }>(request, '/agents/team-lead')).agent.tools)
+    .toEqual(['subagent_returns-helper']);
+});
+
+test('creates and edits an eval suite in the browser', async ({ page }) => {
+  await signIn(page, '/evals');
+  await page.getByRole('link', { name: 'New suite' }).click();
+  await page.getByLabel('File').fill('greeting-suite.yaml');
+  await page
+    .getByLabel('Suite')
+    .fill(
+      'name: greeting-suite\ndataset: datasets/claims.jsonl\ntarget: {type: agent, options: {agent: claims-intake}}\nscorers:\n  - {name: has-text, type: contains}\n',
+    );
+  await page.getByRole('button', { name: 'Create the suite' }).click();
+  await expect(page).toHaveURL(/suites\/edit\?path=greeting-suite.yaml/);
+  await expectAccessible(page);
+  const editor = page.getByLabel('Suite');
+  await editor.fill((await editor.inputValue()).replace('name: greeting-suite', 'name: greeting-suite-v2'));
+  await page.getByRole('button', { name: 'Save the suite' }).click();
+  await expect(page.getByText('Runs started from now on use this version.')).toBeVisible();
+  await editor.fill((await editor.inputValue()).replace('type: contains', 'type: command'));
+  await page.getByRole('button', { name: 'Save the suite' }).click();
+  await expect(page.getByText(/cannot use the command scorer/)).toBeVisible();
+  await page.goto('/evals');
+  await expect(page.getByRole('link', { name: 'Open greeting-suite.yaml' })).toBeVisible();
+});

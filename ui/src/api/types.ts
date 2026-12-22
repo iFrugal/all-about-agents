@@ -49,3 +49,5 @@ export type OnlineSummary = S['OnlineSummary'];
 export type ScorerSpec = S['ScorerSpec'];
 export type NoteView = S['NoteView'];
 export type JudgeCheck = S['JudgeCheckView'];
+export type SuggestionView = S['SuggestionView'];
+export type SuiteSource = S['SuiteSource'];

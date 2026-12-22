@@ -55,7 +55,14 @@ public class EvalService {
 
     public record Prepared(ConfigLoader.Loaded loaded, Dataset dataset) {}
 
+    /** For day-to-day runs: the dataset without its holdout cases. */
     public Prepared prepare(Path configFile) throws IOException {
+        Prepared all = prepareForGate(configFile);
+        return new Prepared(all.loaded(), all.dataset().withoutHoldout());
+    }
+
+    /** For the release gate: every case, the holdout set included. */
+    public Prepared prepareForGate(Path configFile) throws IOException {
         ConfigLoader.Loaded loaded = new ConfigLoader().load(configFile);
         Dataset ds = new DatasetLoader().load(loaded.resolve(loaded.config().dataset()));
         return new Prepared(loaded, ds);

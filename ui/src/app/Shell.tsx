@@ -19,6 +19,7 @@ import {
   Route as RouteIcon,
   ScrollText,
   SlidersHorizontal,
+  Sparkles,
   Wrench,
   X,
   type LucideIcon,
@@ -68,6 +69,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/drift', label: 'Drift', icon: Bell },
       { to: '/reviews', label: 'Review', icon: ClipboardCheck, role: 'REVIEWER' },
       { to: '/judges', label: 'Judges', icon: BadgeCheck },
+      { to: '/suggested-cases', label: 'Suggested cases', icon: Sparkles },
     ],
   },
   {

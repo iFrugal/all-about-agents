@@ -1,5 +1,11 @@
 # Log
 
+* 2026-12-23 - Suite editing (SuiteFiles, /suites; admin only; command scorer, http target and env refs stay file-only).
+* 2026-12-23 - Subagents (runtime agentic.Subagent, AgenticAgent.CALLER, cycle and depth checks in AgentRuntime).
+* 2026-12-23 - Synthetic cases with human approval (CaseProposalStore, V18 case_proposals, CaseSuggestions, /dataset-suggestions).
+* 2026-12-23 - Judge ensembles (llm_judge judges + combine; calibration key covers every judge).
+* 2026-12-23 - Failure clustering (agents-eval analysis.FailureClusters, GET /experiments/{id}/clusters).
+* 2026-12-23 - Holdout sets: left out of day-to-day runs, checked on their own by the gate.
 * 2026-12-23 - A resumed run repeats the cases that errored and keeps the rest; its usage and summary count both parts once (`EvalRunStore.replaceCase`, V27).
 * 2026-12-23 - A stop of the server ends its eval runs as resumable and its scheduled checks as `FAILED`, without an alert; a publish audits its start.
 * 2026-12-23 - Resumable eval runs (EvalRunStore, V17, owner-token fencing).

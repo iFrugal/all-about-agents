@@ -70,7 +70,9 @@ public class OpenApiConfig {
             Map.entry("ScorerSpec", List.of("type")),
             Map.entry("JudgeSpec", List.of("provider", "model")),
             Map.entry("NoteRequest", List.of("caseId")),
-            Map.entry("JudgeCheckRequest", List.of("config", "scorer", "cron")));
+            Map.entry("JudgeCheckRequest", List.of("config", "scorer", "cron")),
+            Map.entry("SuggestRequest", List.of("dataset", "generator")),
+            Map.entry("SuiteSave", List.of("path", "yaml")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -102,14 +104,18 @@ public class OpenApiConfig {
             "OnlineSummary.passRate", "OnlineSummary.meanScore",
             "NoteView.outcome", "NoteView.comment", "NoteView.createdAt", "ResultNotes.passRateWithOverrides",
             "JudgeCheckView.lastRunAt", "JudgeCheckView.lastKappa", "JudgeCheckView.lastError", "JudgeCheckView.nextRunAt",
-            "JudgeCheckRun.previousKappa", "JudgeCheckRun.headline", "JudgeCheckRun.alertId");
+            "JudgeCheckRun.previousKappa", "JudgeCheckRun.headline", "JudgeCheckRun.alertId", "FailureCluster.reason",
+            "SuggestionView.source", "SuggestionView.guidance", "SuggestionView.createdAt", "SuggestionView.decidedBy",
+            "SuggestionView.decidedAt", "SuggestionView.note");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(
             Map.entry("ReviewService", "Review"), Map.entry("KbIndex", "Kb"), Map.entry("TraceStore", "Trace"),
             Map.entry("Metering", "Usage"), Map.entry("Retention", "Retention"), Map.entry("Attribution", "Attribution"),
             Map.entry("ApiKeyService", "ApiKey"), Map.entry("ProviderRegistry", "Provider"), Map.entry("PlatformAudit", "Audit"),
-            Map.entry("ApiAgent", "Invoke"), Map.entry("RouteSpec", "Route"), Map.entry("McpServers", "Mcp"), Map.entry("OnlineEvals", "Online"));
+            Map.entry("ApiAgent", "Invoke"), Map.entry("RouteSpec", "Route"), Map.entry("McpServers", "Mcp"), Map.entry("OnlineEvals", "Online"),
+            Map.entry("FailureClusters", "Failure"),
+            Map.entry("SuiteFiles", "Suite"));
 
     private static final String ANY = "Any JSON value";
 

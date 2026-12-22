@@ -39,6 +39,7 @@ import com.lazydevs.agents.eval.security.ToolGuard;
 import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.eval.security.UntrustedContent;
 import com.lazydevs.agents.runtime.agentic.AgenticAgent;
+import com.lazydevs.agents.runtime.agentic.Subagent;
 import com.lazydevs.agents.runtime.agentic.Cancellation;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.kb.KbIndex;
@@ -152,9 +153,29 @@ public class AgentRuntime {
     }
 
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
+        return agentic(tenant, def, groups, approvals, List.of(def.name()));
+    }
+
+    /** @param path the agents above this one, to refuse a subagent cycle and limit nesting */
+    private AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals, List<String> path) {
         List<Tool> tools = new ArrayList<>();
         def.tools().forEach(t -> tools.add(t.toTool(vault.resolver(tenant))));
         tools.addAll(platformTools(tenant, def));
+        for (String t : def.agent().tools()) {
+            if (!Subagent.isSubagent(t) || def.tools().stream().anyMatch(d -> d.name().equals(t))) continue;
+            String child = Subagent.agentName(t);
+            if (path.contains(child)) throw new IllegalArgumentException("subagent cycle: " + String.join(" -> ", path) + " -> " + child);
+            if (path.size() >= Subagent.MAX_DEPTH) throw new IllegalArgumentException("subagents nest at most " + Subagent.MAX_DEPTH + " deep: " + String.join(" -> ", path) + " -> " + child);
+            AgentDefinition childDef = catalog.require(tenant, child, null, AgentDefinition.AGENTIC);
+            List<String> below = new ArrayList<>(path);
+            below.add(child);
+            AgenticAgent sub = agentic(tenant, childDef, groups, approvals, below);
+            var effect = com.lazydevs.agents.eval.security.SideEffect.NONE;
+            for (Tool ct : subTools(tenant, childDef)) if (ct.policy().sideEffect().compareTo(effect) > 0) effect = ct.policy().sideEffect();
+            String parentName = def.name();
+            tools.add(Subagent.tool(Subagent.policy(child, firstLine(childDef.agent().instructions()), effect, 5), sub,
+                    run -> traces.save(tenant, "agent-" + child, "sub-of-" + parentName, run.trace(), null)));
+        }
         if (def.knowledgeBase() != null) {
             KbIndex kb = kbs.get(tenant, def.knowledgeBase().knowledgeBase());
             if (kb == null) throw new IllegalArgumentException("knowledge base " + def.knowledgeBase().knowledgeBase() + " is not set up");
@@ -168,12 +189,26 @@ public class AgentRuntime {
         }, sanitizer);
     }
 
+    /** The tools a subagent itself holds, to rate the side effect of calling it (subagents count as their own tools). */
+    private List<Tool> subTools(String tenant, AgentDefinition def) {
+        List<Tool> out = new ArrayList<>(platformTools(tenant, def));
+        def.tools().forEach(t -> out.add(t.toTool(vault.resolver(tenant))));
+        if (def.knowledgeBase() != null) out.add(Tool.of(KbTool.policy(8), a -> a));
+        return out;
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) return "";
+        String line = s.strip().lines().findFirst().orElse("");
+        return line.length() > 200 ? line.substring(0, 200) + "..." : line;
+    }
+
     /** The platform tools this agent lists. One that has been removed since the agent was saved stops the run. */
     private List<Tool> platformTools(String tenant, AgentDefinition def) {
         Map<String, Tool> offered = platformTools.forTenant(tenant);
         List<Tool> out = new ArrayList<>();
         for (String name : def.agent().tools()) {
-            if (KbTool.NAME.equals(name) || def.tools().stream().anyMatch(t -> t.name().equals(name))) continue;
+            if (KbTool.NAME.equals(name) || Subagent.isSubagent(name) || def.tools().stream().anyMatch(t -> t.name().equals(name))) continue;
             Tool t = offered.get(name);
             if (t == null) throw new IllegalArgumentException("the platform no longer offers tool '" + name + "' to this agent");
             out.add(t);

@@ -14,3 +14,10 @@ A scorer that throws, or whose judge gives no usable verdict, returns a score la
 If the scorer counts, the case run is an ERROR, which counts as not passed.
 If the scorer is advisory (an uncalibrated judge), the case outcome does not change.
 Either way `Summary.scorerErrors` records per scorer how many case runs it failed on, how many it was tried on, and an example reason, and the run page, the list of runs, the CLI and the HTML report show it.
+
+# Judge ensembles
+`llm_judge` takes `judges: [{provider, model}, ...]` and `combine: majority | mean | all` (default `majority`; a tie fails).
+Each judge scores the same prompt, and the score records each judge's verdict and the agreement.
+A judge that fails, also one that stayed rate limited, is left out: it is neither a vote nor a score of 0.
+When fewer than half of the judges answer, the score is an error.
+Calibration keys an ensemble by all its judge ids, so changing a member asks for a fresh calibration.

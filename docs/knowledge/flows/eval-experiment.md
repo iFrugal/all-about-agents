@@ -55,3 +55,8 @@ The run's own totals include those too, except for calls that timed out (see [Ta
 For such targets (`Target.usageCounted()`, also conversations with them and stored traces of them) the eval run therefore adds no tokens; for every other target it adds what the responses report.
 `agents.limits.case-runs-per-day` limits case runs and agent calls together: an eval checks all of its cases before it starts, and a call from outside checks one.
 Days recorded before migration `V21` keep their old counts, in which agent calls were part of the runs and case runs.
+
+# Holdout sets
+Cases tagged `holdout` are left out of day-to-day runs: `EvalService.prepare` drops them (`Dataset.withoutHoldout`, whose hash ends in `-no-holdout`).
+`prepareForGate` keeps them, and is used by `POST /gate`, `PublishService` and the `gate` command.
+`ReleaseGate` fails when the holdout cases alone are below the experiment threshold.

@@ -131,6 +131,7 @@ function Detail({ run }: { run: ExperimentDetail }) {
           {e.example ? <p className="wrap">For example: {e.example}</p> : null}
         </Notice>
       ))}
+      {s.failed + s.errors > 0 ? <FailureKinds id={run.id} /> : null}
       <Cases id={run.id} />
       <div className="split-even">
         <Card title="Mean score by scorer" flush>
@@ -504,5 +505,43 @@ function ReviewCard({ run }: { run: ExperimentDetail }) {
         </Notice>
       ) : null}
     </Card>
+  );
+}
+
+/** The failed cases grouped by how and why they failed, so the biggest problem is read first. */
+function FailureKinds({ id }: { id: string }) {
+  const clusters = useQuery(q.clusters(id));
+  return (
+    <Loaded query={clusters} what="the kinds of failure" rows={3}>
+      {(list) =>
+        list.length ? (
+          <Card
+            title="Kinds of failure"
+            hint="Failed cases grouped by the checks that failed and the words of their reasons. Largest group first."
+            flush
+          >
+            <Table
+              caption="Kinds of failure"
+              rows={list}
+              rowKey={(c) => c.label + c.cases.join()}
+              columns={[
+                { head: 'Kind', cell: (c) => <span className="strong">{c.label}</span> },
+                { head: 'Cases', num: true, cell: (c) => c.size },
+                { head: 'Example reason', cell: (c) => <span className="wrap">{c.reason ?? ''}</span> },
+                {
+                  head: 'Which',
+                  cell: (c) => (
+                    <span className="mono wrap">
+                      {c.cases.slice(0, 8).join(', ')}
+                      {c.cases.length > 8 ? ', ...' : ''}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        ) : null
+      }
+    </Loaded>
   );
 }

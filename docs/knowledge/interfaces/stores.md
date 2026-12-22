@@ -25,6 +25,7 @@ tags: [interface, persistence]
 | `EvalRunStore` | API eval runs, their per-case checkpoints and the owner token that fences old executions |
 | `JudgeCheckStore` | Scheduled judge drift checks and their last result |
 | `ResultNoteStore` | People's comments and outcome overrides on eval results (results stay unchanged) |
+| `CaseProposalStore` | Suggested dataset cases waiting for a person; a pending one is decided once (approve or reject) |
 | `MonitorStore` | Live-scoring monitors per agent and the scores of sampled production calls |
 | `SecretStore` | Encrypted secrets (ciphertext only; the key stays in the server) |
 | `RetentionStore` | Counting and purging old traces and experiments |

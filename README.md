@@ -106,6 +106,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,
   cancel with `DELETE`. Runs execute on virtual threads.
+- **Subagents**: list `subagent_<name>` in an agentic agent's `tools` to let it hand a task to another agentic agent
+  (its published version). The subagent keeps its own tools and limits, but never more than the caller's remaining
+  budget or its scopes; it stops when the caller is cancelled, its spending counts toward the caller, and its trace is
+  saved under `agent-<name>`. Cycles are refused and calls nest at most 3 deep.
 - **Approval inbox**: a tool that needs approval (irreversible ones always do) pauses its run, which shows status
   `waiting_approval`. `GET /approvals` lists what waits; `POST /approvals/<id>/approve` or `/deny` (editor role,
   optional note) decides it, once; the arguments are shown with secrets removed. A request not decided within
@@ -140,6 +144,22 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces, answers and errors from the moment they are set (other servers learn them within 30 seconds). Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Edit suites in the UI**: `GET /suites/source?path=` and `PUT /suites` (admin; the workspace is shared by every
+  tenant). A save names the version it replaces (`baseHash`), so concurrent edits get 409 instead of overwriting.
+  Suites saved this way are checked like any config and may not use the `command` scorer, the `http` target or
+  `${env:...}`; suites that do stay file-only.
+- **Synthetic cases with human approval**: `POST /dataset-suggestions` asks a generator model for new cases
+  modelled on a JSONL dataset's own (never its holdout cases). They wait as suggestions; a person approves (and can
+  edit) or rejects each one on the Suggested cases page, and only approved cases are appended, tagged `synthetic`.
+- **Judge ensembles**: an `llm_judge` scorer with `judges: [...]` asks several judge models and combines them
+  (`combine: majority`, `mean` or `all`), recording each verdict and how far they agreed.
+- **Failure clustering**: `GET /experiments/<id>/clusters` groups a run's failed cases by how they failed (run
+  error, or which scorers failed) and by the words of their reasons, largest group first. Offline and deterministic,
+  no model call. The eval run page shows the groups as Kinds of failure.
+- **Holdout sets**: cases tagged `holdout` in a dataset are left out of day-to-day runs (UI, `POST /runs`, the
+  `run` command, canaries) and run only by the release gate (`POST /gate`, publish, the `gate` command), which also
+  requires the holdout cases to meet the threshold on their own. An agent tuned on everyday results is still checked
+  on cases nobody tuned it on.
 - **Resumable eval runs**: runs started with `POST /runs` are kept in the database with a checkpoint of every
   finished case trial. A run that failed or whose server was stopped, or that stopped sending heartbeats
   (`agents.runs.stale-after`, default 5 minutes) because its server died, can be resumed with `POST /runs/<id>/resume`:
