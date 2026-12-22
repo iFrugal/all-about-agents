@@ -96,7 +96,8 @@ public class OpenApiConfig {
             "Releases.liveVersion", "ReleaseView.experimentId", "ReleaseView.note", "ReleaseView.createdAt",
             "PublishResult.release", "McpToolView.reason", "McpServerView.updatedAt", "SecretRow.updatedAt",
             "MonitorReport.monitor", "MonitorView.judge", "MonitorView.passThreshold", "MonitorView.updatedAt",
-            "OnlineScoreView.version", "OnlineScoreView.gateFailed", "OnlineSummary.passRate", "OnlineSummary.meanScore");
+            "OnlineScoreView.version", "OnlineScoreView.gateFailed", "OnlineScoreView.score", "OnlineScoreView.error",
+            "OnlineSummary.passRate", "OnlineSummary.meanScore");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(

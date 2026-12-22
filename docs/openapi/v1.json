@@ -4155,6 +4155,9 @@
           "createdAt" : {
             "type" : "string"
           },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
           "gateFailed" : {
             "type" : [ "string", "null" ]
           },
@@ -4162,7 +4165,7 @@
             "type" : "string"
           },
           "score" : {
-            "type" : "number",
+            "type" : [ "number", "null" ],
             "format" : "double"
           },
           "scores" : {
@@ -4179,10 +4182,21 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "createdAt", "gateFailed", "outcome", "score", "scores", "seq", "traceId", "version" ]
+        "required" : [ "createdAt", "error", "gateFailed", "outcome", "score", "scores", "seq", "traceId", "version" ]
       },
       "OnlineSummary" : {
         "properties" : {
+          "errors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "errorsByScorer" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
           "meanByScorer" : {
             "type" : "object",
             "additionalProperties" : {
@@ -4207,7 +4221,7 @@
             "format" : "int64"
           }
         },
-        "required" : [ "meanByScorer", "meanScore", "passRate", "scored", "skippedWhenBusy" ]
+        "required" : [ "errors", "errorsByScorer", "meanByScorer", "meanScore", "passRate", "scored", "skippedWhenBusy" ]
       },
       "PlatformTool" : {
         "properties" : {

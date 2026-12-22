@@ -6,9 +6,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,8 +28,10 @@ import com.lazydevs.agents.eval.judge.JudgeGateway;
 import com.lazydevs.agents.eval.judge.JudgeRequest;
 import com.lazydevs.agents.eval.judge.JudgeResponse;
 import com.lazydevs.agents.eval.json.Json;
-import com.lazydevs.agents.eval.model.Usage;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.providers.ModelCatalog;
+import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
 import com.lazydevs.agents.runtime.model.ScriptedModel;
 import tools.jackson.databind.JsonNode;
@@ -36,10 +43,21 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:online;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "agents.api.token=test-admin-token-123456",
+        "agents.llm.limits.max-wait=PT0.2S",
+        "agents.llm.limits.eval-max-wait=PT7S",
         "agents.canary.tick-ms=3600000"})
 class OnlineEvalsTest {
 
     static final List<JudgeRequest> judged = new CopyOnWriteArrayList<>();
+    static final List<String> judgedAs = new CopyOnWriteArrayList<>();
+    static final CountDownLatch slow = new CountDownLatch(1);
+    static Path ws;
+
+    @BeforeAll
+    static void workspace() throws Exception {
+        ws = Files.createTempDirectory("agents-online");
+        Files.createDirectories(ws.resolve("datasets"));
+    }
 
     @TestConfiguration
     static class RecordingJudge {
@@ -47,6 +65,15 @@ class OnlineEvalsTest {
         @Bean @Primary JudgeGateway recordingJudge() {
             return req -> {
                 judged.add(req);
+                judgedAs.add(LlmCallContext.tenant() + " " + RateLimitWait.current().max(null));
+                if (req.prompt().contains("judge is down")) throw new IllegalStateException("rate limited by p:judge-m after waiting 7 s");
+                if (req.prompt().contains("judge is slow")) {
+                    try {
+                        slow.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
                 boolean fits = req.prompt().contains("refund please");
                 return new JudgeResponse(Json.write(Json.object().put("reasoning", "checked").put("score", fits ? 1.0 : 0.0)), "judge-m", false);
             };
@@ -56,6 +83,8 @@ class OnlineEvalsTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         TestDb.use(r, "online");
+        r.add("agents.workspace", () -> ws.toString());
+        r.add("agents.home", () -> ws.resolve(".all-about-agents").toString());
     }
 
     @LocalServerPort int port;
@@ -130,6 +159,92 @@ class OnlineEvalsTest {
         call("POST", "/api/v1/agents/triage/invoke", "{\"prompt\":\"refund please\"}");
         Thread.sleep(500);
         assertThat(report("triage", 3).path("recent")).hasSize(2);
+    }
+
+    /** A tenant with an agent "triage" whose every call is scored by the judge and the schema check. */
+    TestApi monitored(String tenant) throws Exception {
+        catalog.register(new ScriptedModel("on:" + tenant, r -> {
+            String prompt = r.messages().getLast().content();
+            if (prompt.contains("busy")) throw new ModelException(ModelException.Kind.RATE_LIMITED, "HTTP 429");
+            if (prompt.contains("outage")) throw new ModelException(ModelException.Kind.UNAVAILABLE, "HTTP 500");
+            return ModelReply.text("{\"label\":\"refund\"}");
+        }));
+        var api = TestApi.tenant(port, tenant);
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"triage","version":"1","outputSchema":%s,"route":{"fallback":["on:%s"]}}}""".formatted(SCHEMA, tenant));
+        api.ok("PUT", "/agents/triage/monitor", """
+                {"rate":1.0,"judge":{"provider":"p","model":"judge-m"},"scorers":[{"name":"shape","type":"json_schema","config":{"schema":%s}},
+                  {"name":"fit","type":"llm_judge","config":{"rubric":"Is the label right for the message?"}}]}""".formatted(SCHEMA));
+        return api;
+    }
+
+    static JsonNode report(TestApi api, int atLeast) throws Exception {
+        JsonNode r = null;
+        for (int i = 0; i < 100; i++) {
+            r = api.get("/agents/triage/monitor");
+            if (r.path("recent").size() >= atLeast) return r;
+            Thread.sleep(100);
+        }
+        return r;
+    }
+
+    @Test
+    void callsThatCouldNotBeScoredAreErrorsAndNotBadAnswers() throws Exception {
+        var api = monitored("online-errors");
+        assertThat(api.call("POST", "/agents/triage/invoke", "{\"prompt\":\"outage\"}").statusCode()).isEqualTo(503);
+        JsonNode r = report(api, 1);
+        assertThat(r.at("/summary/scored").asInt()).as(r.toString()).isZero();
+        assertThat(r.at("/summary/errors").asInt()).isEqualTo(1);
+        assertThat(r.at("/summary/passRate").isNull()).isTrue();
+        assertThat(r.at("/summary/meanScore").isNull()).isTrue();
+
+        api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"the judge is down\"}");
+        api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"refund please\"}");
+        // Last, because the model then pauses for every caller.
+        assertThat(api.call("POST", "/agents/triage/invoke", "{\"prompt\":\"busy\"}").statusCode()).isEqualTo(429);
+        r = report(api, 4);
+        assertThat(r.at("/summary/scored").asInt()).as(r.toString()).isEqualTo(1);
+        assertThat(r.at("/summary/errors").asInt()).isEqualTo(3);
+        assertThat(r.at("/summary/passRate").asDouble()).isEqualTo(1.0);
+        assertThat(r.at("/summary/meanScore").asDouble()).isEqualTo(1.0);
+        assertThat(r.at("/summary/meanByScorer/fit").asDouble()).isEqualTo(1.0);
+        assertThat(r.at("/summary/errorsByScorer/fit").asInt()).isEqualTo(1);
+        assertThat(r.path("recent")).filteredOn(s -> "error".equals(s.path("outcome").asString())).hasSize(3)
+                .allSatisfy(s -> assertThat(s.path("score").isNull()).isTrue());
+        assertThat(r.path("recent").valueStream().map(s -> s.path("error").asString("")).toList())
+                .anyMatch(e -> e.contains("rate limited by on:online-errors")).anyMatch(e -> e.contains("HTTP 500"))
+                .anyMatch(e -> e.startsWith("fit: ") && e.contains("rate limited by p:judge-m"));
+    }
+
+    @Test
+    void callsThatEvalsMakeAreNotLiveTraffic() throws Exception {
+        var api = monitored("online-evals");
+        Files.writeString(ws.resolve("datasets/two.jsonl"), "{\"id\":\"a\",\"input\":\"refund please\"}\n{\"id\":\"b\",\"input\":\"refund please, now\"}\n");
+        Files.writeString(ws.resolve("two.yaml"), """
+                name: two
+                dataset: datasets/two.jsonl
+                target: {type: agent, options: {agent: triage}}
+                scorers: [{name: shape, type: json_schema, config: {schema: {type: object}}}]
+                """);
+        assertThat(api.eval("two.yaml").at("/summary/passed").asInt()).isEqualTo(2);
+        api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"refund please\"}");
+        report(api, 1);
+        Thread.sleep(500);
+        assertThat(report(api, 1).path("recent")).hasSize(1);
+        assertThat(api.get("/traces?limit=10")).hasSize(3);
+    }
+
+    @Test
+    void theJudgeRunsForTheTenantWithTheEvalWaitAndNeverHoldsUpTheCaller() throws Exception {
+        var api = monitored("online-slow");
+        long start = System.nanoTime();
+        assertThat(api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"the judge is slow\"}").path("valid").asBoolean()).isTrue();
+        assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(10_000);
+        for (int i = 0; i < 100 && judgedAs.stream().noneMatch(j -> j.startsWith("online-slow ")); i++) Thread.sleep(50);
+        assertThat(judgedAs).contains("online-slow PT7S");
+        assertThat(api.get("/agents/triage/monitor").path("recent")).as("still being judged").isEmpty();
+        slow.countDown();
+        assertThat(report(api, 1).path("recent")).hasSize(1);
     }
 
     @Test

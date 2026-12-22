@@ -43,16 +43,16 @@ public class JdbcMonitorStore implements MonitorStore {
     public OnlineScore record(String tenant, OnlineScore s) {
         var keys = new GeneratedKeyHolder();
         Timestamp now = new Timestamp(System.currentTimeMillis());
-        jdbc.sql("insert into online_scores (tenant_id, agent, version, trace_id, outcome, score, gate_failed, scores, created_at) "
-                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(tenant, s.agent(), s.version(), s.traceId(), s.outcome(), s.score(), s.gateFailed(), Json.write(s.scores()), now)
+        jdbc.sql("insert into online_scores (tenant_id, agent, version, trace_id, outcome, score, gate_failed, scores, error, created_at) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(tenant, s.agent(), s.version(), s.traceId(), s.outcome(), s.score(), s.gateFailed(), Json.write(s.scores()), s.error(), now)
                 .update(keys, "seq");
-        return new OnlineScore(keys.getKey().longValue(), s.agent(), s.version(), s.traceId(), s.outcome(), s.score(), s.gateFailed(), s.scores(), now);
+        return new OnlineScore(keys.getKey().longValue(), s.agent(), s.version(), s.traceId(), s.outcome(), s.score(), s.gateFailed(), s.scores(), s.error(), now);
     }
 
     @Override
     public List<OnlineScore> recent(String tenant, String agent, int limit) {
-        return jdbc.sql("select seq, agent, version, trace_id, outcome, score, gate_failed, scores, created_at from online_scores "
+        return jdbc.sql("select seq, agent, version, trace_id, outcome, score, gate_failed, scores, error, created_at from online_scores "
                         + "where tenant_id = ? and agent = ? order by seq desc limit ?")
                 .params(tenant, agent, Math.max(1, limit)).query().listOfRows().stream().map(JdbcMonitorStore::toScore).toList();
     }
@@ -60,6 +60,6 @@ public class JdbcMonitorStore implements MonitorStore {
     private static OnlineScore toScore(Map<String, Object> r) {
         return new OnlineScore(((Number) r.get("seq")).longValue(), (String) r.get("agent"), (String) r.get("version"), (String) r.get("trace_id"),
                 (String) r.get("outcome"), ((Number) r.get("score")).doubleValue(), (String) r.get("gate_failed"), Json.parse((String) r.get("scores")),
-                (Timestamp) r.get("created_at"));
+                (String) r.get("error"), (Timestamp) r.get("created_at"));
     }
 }

@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.config.ScorerSpec;
+import com.lazydevs.agents.eval.model.CaseResult;
 import tools.jackson.databind.JsonNode;
 
 /** Online evals: which production calls of an agent to score, and the scores. */
@@ -19,9 +20,16 @@ public interface MonitorStore {
         }
     }
 
-    /** One scored call. {@code scores} maps scorer name to its result; {@code outcome} is pass, fail or error. */
+    /**
+     * One sampled call. {@code scores} maps scorer name to its result; {@code outcome} is pass, fail or error. An error has
+     * no verdict, so its {@code score} means nothing, and {@code error} says why.
+     */
     record OnlineScore(long seq, String agent, String version, String traceId, String outcome, double score, String gateFailed,
-                       JsonNode scores, Timestamp createdAt) {}
+                       JsonNode scores, String error, Timestamp createdAt) {
+        public boolean errored() {
+            return CaseResult.ERROR.equals(outcome);
+        }
+    }
 
     void put(String tenant, Monitor monitor);
 

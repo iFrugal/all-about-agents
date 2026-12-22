@@ -1493,10 +1493,11 @@ export interface components {
         };
         OnlineScoreView: {
             createdAt: string;
+            error: string | null;
             gateFailed: string | null;
             outcome: string;
             /** Format: double */
-            score: number;
+            score: number | null;
             /** @description Any JSON value */
             scores: unknown;
             /** Format: int64 */
@@ -1505,6 +1506,11 @@ export interface components {
             version: string | null;
         };
         OnlineSummary: {
+            /** Format: int32 */
+            errors: number;
+            errorsByScorer: {
+                [key: string]: number;
+            };
             meanByScorer: {
                 [key: string]: number;
             };

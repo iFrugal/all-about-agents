@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ok } from '../../api/client';
 import { q } from '../../api/queries';
-import type { MonitorView, OnlineScoreView, ScorerSpec } from '../../api/types';
+import type { MonitorView, OnlineScoreView, OnlineSummary, ScorerSpec } from '../../api/types';
 import { useSession } from '../../app/session';
 import {
   Button,
@@ -21,7 +21,7 @@ import {
   Toggle,
   type Tone,
 } from '../../components/ui';
-import { count, pct, when } from '../../lib/format';
+import { count, pct, plural, when } from '../../lib/format';
 import { AgentPage, useAgent } from './workspace';
 
 const OUTCOME: Record<string, Tone> = { pass: 'ok', fail: 'bad', error: 'warn' };
@@ -47,9 +47,14 @@ export function MonitorPage() {
                 <>
                   <Stats
                     items={[
-                      { label: 'Calls scored', value: count(r.summary.scored), note: 'of the newest shown below' },
+                      { label: 'Calls scored', value: count(r.summary.scored), note: 'of the newest calls' },
                       { label: 'Pass rate', value: pct(r.summary.passRate) },
                       { label: 'Mean score', value: pct(r.summary.meanScore) },
+                      {
+                        label: 'Could not score',
+                        value: count(r.summary.errors),
+                        note: 'the call or a check failed, not counted as a bad answer',
+                      },
                       {
                         label: 'Skipped when busy',
                         value: count(r.summary.skippedWhenBusy),
@@ -57,9 +62,9 @@ export function MonitorPage() {
                       },
                     ]}
                   />
-                  {Object.keys(r.summary.meanByScorer).length ? (
+                  {checks(r.summary).length ? (
                     <Card title="Mean by check">
-                      <Facts items={Object.entries(r.summary.meanByScorer).map(([k, v]) => [k, pct(v)])} />
+                      <Facts items={checks(r.summary)} />
                     </Card>
                   ) : null}
                 </>
@@ -72,6 +77,15 @@ export function MonitorPage() {
       )}
     </AgentPage>
   );
+}
+
+/** Each check with its mean, and how often it could not run. A check that never ran has no mean. */
+function checks({ meanByScorer, errorsByScorer }: OnlineSummary): [string, string][] {
+  const names = [...new Set([...Object.keys(meanByScorer), ...Object.keys(errorsByScorer)])].sort();
+  return names.map((name) => {
+    const errors = errorsByScorer[name];
+    return [name, pct(meanByScorer[name]) + (errors ? ` (failed to run on ${plural(errors, 'call')})` : '')];
+  });
 }
 
 function Settings({ monitor }: { monitor: MonitorView | null }) {
@@ -196,8 +210,8 @@ function Recent({ rows }: { rows: OnlineScoreView[] }) {
             { head: 'When', cell: (r) => when(r.createdAt) },
             { head: 'Version', cell: (r) => r.version ?? '' },
             { head: 'Outcome', cell: (r) => <Chip tone={OUTCOME[r.outcome] ?? 'plain'}>{r.outcome}</Chip> },
-            { head: 'Score', cell: (r) => pct(r.score) },
-            { head: 'Failed check', cell: (r) => r.gateFailed ?? '' },
+            { head: 'Score', cell: (r) => (r.score == null ? 'Error' : pct(r.score)) },
+            { head: 'Failed check or error', cell: (r) => r.error ?? r.gateFailed ?? '' },
             { head: 'Trace', cell: (r) => <Link to={`/traces/${r.traceId}`}>{r.traceId}</Link> },
           ]}
         />

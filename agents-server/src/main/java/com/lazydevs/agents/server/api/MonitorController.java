@@ -54,11 +54,12 @@ public class MonitorController {
         }
     }
 
-    public record OnlineScoreView(long seq, String version, String traceId, String outcome, double score, String gateFailed, JsonNode scores,
-                                  String createdAt) {
+    /** {@code score} is null and {@code error} says why when the outcome is "error": the call could not be scored. */
+    public record OnlineScoreView(long seq, String version, String traceId, String outcome, Double score, String gateFailed, JsonNode scores,
+                                  String error, String createdAt) {
         static OnlineScoreView of(OnlineScore s) {
-            return new OnlineScoreView(s.seq(), s.version(), s.traceId(), s.outcome(), s.score(), s.gateFailed(), s.scores(),
-                    s.createdAt() == null ? null : s.createdAt().toInstant().toString());
+            return new OnlineScoreView(s.seq(), s.version(), s.traceId(), s.outcome(), s.errored() ? null : (Double) s.score(), s.gateFailed(), s.scores(),
+                    s.error(), s.createdAt() == null ? null : s.createdAt().toInstant().toString());
         }
     }
 

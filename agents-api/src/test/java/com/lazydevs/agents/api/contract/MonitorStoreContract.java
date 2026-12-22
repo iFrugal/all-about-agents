@@ -32,9 +32,9 @@ public abstract class MonitorStoreContract {
         s.put("t1", new Monitor("triage", 1.0, List.of(spec), null, null, false, "bob", null));
         assertThat(s.find("t1", "triage").orElseThrow().enabled()).isFalse();
 
-        OnlineScore a = s.record("t1", new OnlineScore(0, "triage", "1", "tr_1", "pass", 1.0, null, Json.parse("{\"shape\":{\"value\":1}}"), null));
-        s.record("t1", new OnlineScore(0, "triage", "1", "tr_2", "fail", 0.0, "shape", Json.object(), null));
-        s.record("t1", new OnlineScore(0, "other", "1", "tr_3", "pass", 1.0, null, Json.object(), null));
+        OnlineScore a = s.record("t1", new OnlineScore(0, "triage", "1", "tr_1", "pass", 1.0, null, Json.parse("{\"shape\":{\"value\":1}}"), null, null));
+        s.record("t1", new OnlineScore(0, "triage", "1", "tr_2", "fail", 0.0, "shape", Json.object(), null, null));
+        s.record("t1", new OnlineScore(0, "other", "1", "tr_3", "pass", 1.0, null, Json.object(), null, null));
         assertThat(a.seq()).isPositive();
         assertThat(a.createdAt()).isNotNull();
         List<OnlineScore> recent = s.recent("t1", "triage", 10);
@@ -42,13 +42,17 @@ public abstract class MonitorStoreContract {
         assertThat(recent.get(0).gateFailed()).isEqualTo("shape");
         assertThat(recent.get(1).scores().at("/shape/value").asInt()).isEqualTo(1);
         assertThat(s.recent("t1", "triage", 1)).hasSize(1);
+        assertThat(recent.get(0).error()).isNull();
+        s.record("t1", new OnlineScore(0, "triage", "1", "tr_4", "error", 0.0, null, Json.object(), "rate limited", null));
+        assertThat(s.recent("t1", "triage", 1).get(0).error()).isEqualTo("rate limited");
+        assertThat(s.recent("t1", "triage", 1).get(0).errored()).isTrue();
     }
 
     @Test
     void neverCrossesTenants() {
         MonitorStore s = newStore();
         s.put("t1", new Monitor("triage", 1.0, List.of(), null, null, true, "alice", null));
-        s.record("t1", new OnlineScore(0, "triage", "1", "tr_1", "pass", 1.0, null, Json.object(), null));
+        s.record("t1", new OnlineScore(0, "triage", "1", "tr_1", "pass", 1.0, null, Json.object(), null, null));
         assertThat(s.find("t2", "triage")).isEmpty();
         assertThat(s.recent("t2", "triage", 10)).isEmpty();
     }

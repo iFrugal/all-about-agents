@@ -1,5 +1,7 @@
 # Log
 
+* 2026-12-23 - Live scoring: calls and checks that failed are counted as errors with their reason (V25), apart from bad answers, and calls made by evals are not sampled.
+* 2026-12-23 - Every secret in the vault is redacted from the moment it is set, on every server, whether or not a tool has used it.
 * 2026-12-23 - ui: Traces shows real use by default, Drift shows how checks and alert deliveries ended, and "Try it" takes access groups.
 * 2026-12-23 - agents-server: a schedule first runs at its next cron time, an attempt uses up its time and stores its outcome, and alerts show whether they were delivered.
 * 2026-12-23 - agents-store-jdbc: traces of calls made by evals are marked (`in_eval`), and `GET /traces?inEval=false` leaves them out.
