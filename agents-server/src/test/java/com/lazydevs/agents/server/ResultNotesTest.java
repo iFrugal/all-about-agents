@@ -21,6 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.providers.ModelCatalog;
+import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
 import com.lazydevs.agents.runtime.model.ScriptedModel;
 import tools.jackson.databind.JsonNode;
@@ -127,5 +128,48 @@ class ResultNotesTest {
         assertThat(call("GET", path, viewer, null).statusCode()).isEqualTo(200);
         assertThat(call("POST", path, viewer, "{\"caseId\":\"r1\",\"comment\":\"x\"}").statusCode()).isEqualTo(403);
         assertThat(call("GET", "/api/v1/audit?limit=50", ADMIN, null).body()).contains("result.override");
+    }
+
+    /** A comparison or gate answer without what differs between any two runs. */
+    static String verdict(HttpResponse<String> r) {
+        assertThat(r.statusCode()).as(r.body()).isIn(200, 409);
+        var o = (tools.jackson.databind.node.ObjectNode) Json.parse(r.body());
+        o.remove("experimentId");
+        return o.toString();
+    }
+
+    @Test
+    void anErroredCaseCanBeOverriddenAndEveryVerdictKeepsUsingTheScoredResult() throws Exception {
+        // The provider refuses r2, so that case has no verdict of its own.
+        catalog.register(new ScriptedModel("notes:half", r -> {
+            if (r.messages().toString().contains("parcel")) throw new ModelException(ModelException.Kind.CONTENT_FILTERED, "simulated filter");
+            return new ModelReply("{\"category\":\"refund\"}", List.of(), new Usage(1, 1, 0.0), "m", null);
+        }));
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"api","api":{"name":"halfsorter","version":"1","instructions":"Classify.","route":{"fallback":["notes:half"]},
+                  "outputSchema":{"type":"object","properties":{"category":{"type":"string"}},"required":["category"]}}}""").statusCode()).isEqualTo(200);
+        Files.writeString(ws.resolve("half.yaml"), Files.readString(ws.resolve("sorter.yaml")).replace("agent: sorter", "agent: halfsorter").replace("sorter-notes", "half-notes"));
+        String gate = "{\"config\":\"half.yaml\",\"baseline\":\"half\"}";
+        String exp = Json.parse(call("POST", "/api/v1/gate", ADMIN, "{\"config\":\"half.yaml\"}").body()).path("experimentId").asString();
+        assertThat(call("PUT", "/api/v1/baselines/half", ADMIN, "{\"experimentId\":\"" + exp + "\"}").statusCode()).isLessThan(300);
+        String compare = "/api/v1/compare?baseline=half&current=" + exp;
+        String run = "/api/v1/experiments/" + exp;
+        var summary = Json.parse(call("GET", run, ADMIN, null).body()).path("summary");
+        assertThat(summary.path("errors").asInt()).isEqualTo(1);
+        String compared = verdict(call("GET", compare, ADMIN, null)), gated = verdict(call("POST", "/api/v1/gate", ADMIN, gate));
+        assertThat(compared).contains("\"baselineErrors\":1");
+
+        for (var o : List.of(java.util.Map.entry("fail", 0.5), java.util.Map.entry("pass", 1.0))) {
+            var over = call("POST", run + "/notes", ADMIN, "{\"caseId\":\"r2\",\"outcome\":\"" + o.getKey() + "\",\"comment\":\"Checked by hand.\"}");
+            assertThat(over.statusCode()).as(over.body()).isEqualTo(200);
+            assertThat(Json.parse(over.body()).path("overrides").asInt()).isEqualTo(1);
+            assertThat(Json.parse(over.body()).path("passRateWithOverrides").asDouble()).isEqualTo(o.getValue());
+
+            // A new run has no overrides, so a baseline with some would show a drop that is none. All three use the scored result.
+            assertThat(Json.parse(call("GET", run, ADMIN, null).body()).path("summary")).isEqualTo(summary);
+            assertThat(call("GET", run + "/results", ADMIN, null).body()).contains("\"outcome\":\"error\"");
+            assertThat(verdict(call("GET", compare, ADMIN, null))).isEqualTo(compared);
+            assertThat(verdict(call("POST", "/api/v1/gate", ADMIN, gate))).isEqualTo(gated);
+        }
     }
 }

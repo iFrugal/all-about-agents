@@ -5,11 +5,21 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
-import type { Alert, CaseResult, Comparison, ExperimentDetail, ExperimentRow, Me, Schedule } from '../../api/types';
+import type {
+  Alert,
+  CaseResult,
+  Comparison,
+  ExperimentDetail,
+  ExperimentRow,
+  JudgeCheck,
+  Me,
+  Schedule,
+} from '../../api/types';
 import { SessionProvider } from '../../app/session';
 import { RunsTable } from '../../components/EvalRuns';
 import { ComparePage } from './ComparePage';
 import { DriftPage } from './DriftPage';
+import { JudgesPage } from './JudgesPage';
 import { RunPage } from './RunPage';
 
 /** Shows a page as an editor, with the server's answers by API path. Anything not listed is an empty list. */
@@ -119,6 +129,33 @@ describe('an eval run whose scorer failed', () => {
     expect(within(table).getByRole('row', { name: /c1/ })).not.toHaveTextContent('%');
     expect(within(table).getAllByText('Error')).toHaveLength(2);
     expect(screen.getByText(/Waited 2.5 s for a rate limit/)).toBeInTheDocument();
+  });
+
+  it("shows a person's verdict on it instead of the error, also when that is a fail", async () => {
+    const note = (caseId: string, seq: number, outcome: string) => ({
+      seq,
+      caseId,
+      trial: 1,
+      outcome,
+      comment: 'Checked by hand.',
+      actor: 'tester',
+      createdAt: '2026-12-22T08:00:00Z',
+    });
+    show('/evals/exp_1', '/evals/:id', <RunPage />, {
+      '/api/v1/experiments/{id}': run,
+      '/api/v1/experiments/{id}/results': [
+        { ...errored, outcome: 'error', weightedScore: 0 },
+        { ...errored, caseId: 'c2', outcome: 'error', weightedScore: 0 },
+      ],
+      '/api/v1/experiments/{id}/notes': {
+        notes: [note('c1', 1, 'fail'), note('c2', 2, 'pass')],
+        overrides: 2,
+        passRateWithOverrides: 0.9,
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Cases' });
+    expect(await within(table).findByText('Failed, by a person')).toBeInTheDocument();
+    expect(within(table).getByText('Passed, by a person')).toBeInTheDocument();
   });
 
   it('is marked in the list of runs', () => {
@@ -292,6 +329,42 @@ describe('the drift page', () => {
     expect(screen.getByRole('button', { name: 'Run off now' }).closest('tr')).not.toHaveTextContent('Next:');
     expect(await screen.findByText('Not delivered')).toBeInTheDocument();
     expect(screen.getByText('HTTP 503, tried 3 times')).toBeInTheDocument();
+  });
+});
+
+describe('the scheduled judge checks', () => {
+  it('show how the last run ended and when the next one is', async () => {
+    const base: JudgeCheck = {
+      name: 'ok',
+      config: 't.yaml',
+      scorer: 'tone',
+      cron: '0 0 3 * * *',
+      webhook: false,
+      maxDrop: 0.1,
+      enabled: true,
+      lastRunAt: '2026-12-23T03:00:00Z',
+      lastKappa: 0.82,
+      lastError: null,
+      nextRunAt: '2026-12-24T03:00:00Z',
+    };
+    const why = 'the judge could not grade 9 of 40 labeled items: rate limited';
+    show('/judges', '/judges', <JudgesPage />, {
+      '/api/v1/judge-checks': [
+        base,
+        { ...base, name: 'limited', lastKappa: null, lastError: why },
+        { ...base, name: 'busy', lastKappa: null },
+        { ...base, name: 'new', lastKappa: null, lastRunAt: null, enabled: false, nextRunAt: null },
+      ],
+    });
+    const line = async (name: string) =>
+      (await screen.findByRole('button', { name: `Run ${name} now` })).closest('tr') as HTMLElement;
+    expect(await line('ok')).toHaveTextContent('kappa 0.82');
+    expect(await line('ok')).toHaveTextContent('Next:');
+    expect(within(await line('limited')).getByText('Did not finish')).toHaveClass('chip');
+    expect(within(await line('limited')).getByText(why)).not.toHaveClass('chip');
+    expect(await line('busy')).toHaveTextContent('Started, no result yet');
+    expect(await line('new')).toHaveTextContent('Not run yet');
+    expect(await line('new')).not.toHaveTextContent('Next:');
   });
 });
 

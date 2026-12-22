@@ -297,7 +297,9 @@ function Cases({ id }: { id: string }) {
 }
 
 function Outcome({ c, override }: { c: CaseResult; override?: string }) {
-  if (override && override !== (failed(c) ? 'fail' : 'pass'))
+  // An errored case has no verdict of its own, so marking it either way is a change.
+  const scored = !failed(c) ? 'pass' : lower(c.outcome) === 'error' ? 'error' : 'fail';
+  if (override && override !== scored)
     return (
       <Chip tone={override === 'pass' ? 'ok' : 'bad'}>{override === 'pass' ? 'Passed' : 'Failed'}, by a person</Chip>
     );

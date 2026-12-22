@@ -18,6 +18,13 @@ The trace records it apart as `waitedMs`, so a latency limit judges the agent an
 A case that gave up waiting is not repeated by the target's `retries`.
 An errored case carries the reason from the agent's own trace, with the steps and tokens of the failed call (`TargetFailure`).
 
+# Notes and overrides
+People can comment on a case run or mark it passed or failed with a reason (`ResultNoteStore`), also one that errored.
+Overrides are a layer beside the scored run: only `passRateWithOverrides` of `GET /experiments/{id}/notes` applies them.
+The summary, the release gate, `/compare` and the scheduled checks all use the scored results on both sides.
+A new run never has overrides, so applying them to a baseline would show a drop or a rise that is not there.
+To accept a case for good, fix its expectation or its scorer.
+
 # Usage
 Every count is made once.
 An eval run adds one run and its case runs; a call to an agent from outside an eval adds one agent call.
