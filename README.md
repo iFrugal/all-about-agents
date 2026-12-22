@@ -1,4 +1,4 @@
-# Agent reliability platform (aeval)
+# all-about-agents
 
 Evals, drift detection and release gates for AI agents, plus an agent harness (API-mode and agentic agents,
 model router with fallback, knowledge bases, MCP), with agent security built in.
@@ -11,7 +11,7 @@ Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
 
 ```bash
 ./mvnw -q -Dgpg.skip=true install   # builds and runs all tests (JDK 25); ./buildLocally.sh skips tests
-./scripts/demo.sh /tmp/aeval-demo
+./scripts/demo.sh /tmp/agents-demo
 ```
 
 The demo runs offline. It writes a retail workspace (a tau-bench-style tool-using agent), records a
@@ -25,32 +25,32 @@ tools, database, scoring, statistics and attribution are real. Point the same co
 
 | Command | What it does |
 | --- | --- |
-| `aeval run config.yaml [--report out.html]` | Run an experiment, store it, print the summary |
-| `aeval results <id> [--failed] [--tag t]` | Results table with a reason per failing scorer |
-| `aeval compare <baseline> <id>` | Regressed, improved and unchanged cases, plus attribution |
-| `aeval baseline <name> <id>` | Pin a baseline for canaries and the gate |
-| `aeval canary config.yaml --baseline <name>` | Canary run; exit 1 on a drift alert |
-| `aeval gate config.yaml [--baseline <name>]` | CI release gate; exit 0 ship, 1 blocked |
-| `aeval report <id> -o report.html` | Self-contained reliability report |
-| `aeval audit-verify audit.jsonl` | Check the audit log's hash chain |
-| `aeval demo init / provider-serve / status` | Offline demo workspace and simulated provider |
-| `aeval ingest traces.json` / `aeval promote <trace> --to ds.jsonl` | Import OTel traces; turn one into a dataset case |
-| `aeval review enqueue/list/show/label` | Human review of judge verdicts |
-| `aeval calibrate -c cfg --scorer s [--recheck]` | Judge agreement with labels (Cohen's kappa); recheck bypasses the cache |
-| `aeval pairwise`, `aeval dataset-diff`, `aeval schedule` | Pairwise judge, dataset versions, scheduled canaries |
-| `aeval usage`, `aeval retention [--apply]` | Metering and quotas; retention purge (audited) |
-| `aeval serve` | Web UI and REST API on 127.0.0.1:8787 |
+| `agents run config.yaml [--report out.html]` | Run an experiment, store it, print the summary |
+| `agents results <id> [--failed] [--tag t]` | Results table with a reason per failing scorer |
+| `agents compare <baseline> <id>` | Regressed, improved and unchanged cases, plus attribution |
+| `agents baseline <name> <id>` | Pin a baseline for canaries and the gate |
+| `agents canary config.yaml --baseline <name>` | Canary run; exit 1 on a drift alert |
+| `agents gate config.yaml [--baseline <name>]` | CI release gate; exit 0 ship, 1 blocked |
+| `agents report <id> -o report.html` | Self-contained reliability report |
+| `agents audit-verify audit.jsonl` | Check the audit log's hash chain |
+| `agents demo init / provider-serve / status` | Offline demo workspace and simulated provider |
+| `agents ingest traces.json` / `agents promote <trace> --to ds.jsonl` | Import OTel traces; turn one into a dataset case |
+| `agents review enqueue/list/show/label` | Human review of judge verdicts |
+| `agents calibrate -c cfg --scorer s [--recheck]` | Judge agreement with labels (Cohen's kappa); recheck bypasses the cache |
+| `agents pairwise`, `agents dataset-diff`, `agents schedule` | Pairwise judge, dataset versions, scheduled canaries |
+| `agents usage`, `agents retention [--apply]` | Metering and quotas; retention purge (audited) |
+| `agents serve` | Web UI and REST API on 127.0.0.1:8787 |
 
 ## Server, UI and API
 
-`aeval serve` starts the web UI (agent setup, evals, compare, drift, review, judges, traces, usage, keys) and the API
-under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AEVAL_UI_ENABLED=false` serves the API alone,
-and `AEVAL_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
+`agents serve` starts the web UI (agent setup, evals, compare, drift, review, judges, traces, usage, keys) and the API
+under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AGENTS_UI_ENABLED=false` serves the API alone,
+and `AGENTS_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
 separately or building your own.
-Authentication: the bootstrap token (`AEVAL_API_TOKEN`), per-tenant API keys with roles
-(viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AEVAL_SSO_PROXY_SECRET`).
-`docker compose up` runs it with Postgres. Key settings: `AEVAL_MAX_CASE_RUNS_PER_DAY`,
-`AEVAL_TRACE_RETENTION_DAYS`, `AEVAL_REDACT_PII` (default on), `AEVAL_REQUIRE_JUDGE_CALIBRATION` (default on).
+Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys with roles
+(viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`).
+`docker compose up` runs it with Postgres. Key settings: `AGENTS_MAX_CASE_RUNS_PER_DAY`,
+`AGENTS_TRACE_RETENTION_DAYS`, `AGENTS_REDACT_PII` (default on), `AGENTS_REQUIRE_JUDGE_CALIBRATION` (default on).
 
 ## Harness
 
@@ -77,8 +77,8 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
   Optional: `AZURE_OPENAI_DEPLOYMENTS=gpt-5-mini,gpt-5` (allowlist) and `AZURE_OPENAI_API_VERSION`. The model part
   of an id is the deployment name, for example `azure:gpt-5-mini`.
 - More providers, including any OpenAI-compatible server (vLLM, Ollama, LiteLLM, a gateway): copy
-  `providers.example.yaml` to `~/.aeval/providers.yaml`. Config names the env var that holds a key, never the key.
-- Check: `aeval providers` (readiness), `aeval providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
+  `providers.example.yaml` to `~/.all-about-agents/providers.yaml`. Config names the env var that holds a key, never the key.
+- Check: `agents providers` (readiness), `agents providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
 - Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
 
 ## CI/CD
@@ -90,19 +90,19 @@ GitHub Actions in `.github/`, following the other iFrugal repositories:
   scan, dependency hygiene, and dependency review on PRs.
 - `codeql.yml`: Java, JavaScript/TypeScript and the workflows themselves, weekly and on every PR.
 - `release.yml`, manual only and a dry run by default: full tests first, then maven-release-plugin tags the version,
-  publishes aeval-core, aeval-harness and the parent pom to Maven Central, drafts a GitHub release with the attested
-  `aeval.jar`, and pushes `ghcr.io/ifrugal/agent-reliability`. Needs `docs/RELEASE_NOTES_<version>.md`, a
+  publishes agents-eval, agents-runtime and the parent pom to Maven Central, drafts a GitHub release with the attested
+  `all-about-agents.jar`, and pushes `ghcr.io/ifrugal/all-about-agents`. Needs `docs/RELEASE_NOTES_<version>.md`, a
   `maven-central` environment with a reviewer, and the secrets `CENTRAL_USERNAME`, `CENTRAL_TOKEN`, `GPG_PRIVATE_KEY`,
   `GPG_PASSPHRASE`.
 - Dependabot for Maven, Actions, Docker and npm.
 
 ## Modules
 
-- `aeval-core`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.
-- `aeval-demo`: the retail environment and simulated provider.
-- `aeval-harness`: framework-free agent runtime: API-mode and agentic agents, router, knowledge base, OTLP export.
+- `agents-eval`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.
+- `agents-demo`: the retail environment and simulated provider.
+- `agents-runtime`: framework-free agent runtime: API-mode and agentic agents, router, knowledge base, OTLP export.
 - `ui`: the web UI (React, TypeScript, Vite), packed into the app jar. Uses only the public API.
-- `aeval-app`: Spring Boot app: CLI, API, UI, store (H2 file locally, Postgres via `AEVAL_DB_URL`), Spring AI models.
+- `agents-server`: Spring Boot app: CLI, API, UI, store (H2 file locally, Postgres via `AGENTS_DB_URL`), Spring AI models.
 
 ## Security (OWASP Top 10 for Agentic Applications 2026)
 

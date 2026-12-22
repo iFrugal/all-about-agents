@@ -116,7 +116,7 @@ export function SignIn() {
           type="password"
           autoComplete="off"
           mono
-          placeholder="aev_"
+          placeholder="aag_"
           value={key}
           onChange={setKey}
           error={error}

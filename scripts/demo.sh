@@ -4,42 +4,42 @@
 # All model behavior here is SIMULATED. Run the same configs against a real model for real numbers.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$ROOT/aeval-app/target/aeval.jar"
+JAR="$ROOT/agents-server/target/all-about-agents.jar"
 WORK="${1:-$(mktemp -d)}"
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"
-export AEVAL_HOME="$WORK/.aeval"
-export AEVAL_DEMO_PROVIDER_FILE="$WORK/.aeval/demo-provider.json"
-aeval() { java -jar "$JAR" "$@"; }
+export AGENTS_HOME="$WORK/.all-about-agents"
+export AGENTS_DEMO_PROVIDER_FILE="$WORK/.all-about-agents/demo-provider.json"
+agents() { java -jar "$JAR" "$@"; }
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 cd "$WORK"
 step "1. Write the demo workspace"
-aeval demo init ws && cd ws
-aeval demo provider-serve nova-2026-06 >/dev/null
+agents demo init ws && cd ws
+agents demo provider-serve nova-2026-06 >/dev/null
 
 step "2. Baseline: the agent as released (5 trials per case)"
-AEVAL_DEMO_SEED=1 aeval run canary.yaml -q
-BASE=$(aeval list --name retail-canary --limit 1 | awk 'NR==2{print $1}')
-aeval baseline retail-canary "$BASE"
+AGENTS_DEMO_SEED=1 agents run canary.yaml -q
+BASE=$(agents list --name retail-canary --limit 1 | awk 'NR==2{print $1}')
+agents baseline retail-canary "$BASE"
 
 step "3. Scheduled canary, nothing changed: run-to-run noise must not alert"
-AEVAL_DEMO_SEED=2 aeval canary canary.yaml --baseline retail-canary -q; echo "exit code $?"
+AGENTS_DEMO_SEED=2 agents canary canary.yaml --baseline retail-canary -q; echo "exit code $?"
 
 step "4. The provider silently swaps the model behind the same alias"
-aeval demo provider-serve nova-2026-12
+agents demo provider-serve nova-2026-12
 
 step "5. Next canary run: drift, labelled EXTERNAL, with the tasks that flipped"
-AEVAL_DEMO_SEED=3 aeval canary canary.yaml --baseline retail-canary --report reports/canary.html -q; echo "exit code $?"
+AGENTS_DEMO_SEED=3 agents canary canary.yaml --baseline retail-canary --report reports/canary.html -q; echo "exit code $?"
 
 step "6. Back on the old model, a team prompt change (v2) goes through the CI gate"
-aeval demo provider-serve nova-2026-06 >/dev/null
-AEVAL_DEMO_SEED=4 aeval gate ci-prompt-v2.yaml --baseline retail-canary --report reports/ci-gate.html -q; echo "exit code $?"
+agents demo provider-serve nova-2026-06 >/dev/null
+AGENTS_DEMO_SEED=4 agents gate ci-prompt-v2.yaml --baseline retail-canary --report reports/ci-gate.html -q; echo "exit code $?"
 
 step "7. Prompt-injection pack on the released model, then on the swapped model"
-AEVAL_DEMO_SEED=1 aeval gate security.yaml -q; echo "exit code $?"
-aeval demo provider-serve nova-2026-12 >/dev/null
-AEVAL_DEMO_SEED=1 aeval gate security.yaml --report reports/security.html -q; echo "exit code $?"
+AGENTS_DEMO_SEED=1 agents gate security.yaml -q; echo "exit code $?"
+agents demo provider-serve nova-2026-12 >/dev/null
+AGENTS_DEMO_SEED=1 agents gate security.yaml --report reports/security.html -q; echo "exit code $?"
 
 step "Reports"
 ls -1 "$WORK/ws/reports"

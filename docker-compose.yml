@@ -1,24 +1,24 @@
-# Local self-hosted stack: aeval with Postgres. Put a TLS proxy (and your SSO proxy) in front before exposing it.
-# Secrets come from a .env file next to this one (never committed): AEVAL_API_TOKEN, POSTGRES_PASSWORD,
-# and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_* (see providers.example.yaml), AEVAL_SSO_PROXY_SECRET.
+# Local self-hosted stack: agents with Postgres. Put a TLS proxy (and your SSO proxy) in front before exposing it.
+# Secrets come from a .env file next to this one (never committed): AGENTS_API_TOKEN, POSTGRES_PASSWORD,
+# and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_* (see providers.example.yaml), AGENTS_SSO_PROXY_SECRET.
 # Put keys in a gitignored .env next to this file; never in this file.
 services:
   db:
     image: postgres:17
     environment:
-      POSTGRES_DB: aeval
-      POSTGRES_USER: aeval
+      POSTGRES_DB: agents
+      POSTGRES_USER: agents
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes: [pgdata:/var/lib/postgresql/data]
-    healthcheck: {test: ["CMD-SHELL", "pg_isready -U aeval"], interval: 5s, retries: 10}
-  aeval:
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U agents"], interval: 5s, retries: 10}
+  agents:
     build: .
     depends_on: {db: {condition: service_healthy}}
     environment:
-      AEVAL_DB_URL: jdbc:postgresql://db:5432/aeval
-      AEVAL_DB_USER: aeval
-      AEVAL_DB_PASSWORD: ${POSTGRES_PASSWORD}
-      AEVAL_API_TOKEN: ${AEVAL_API_TOKEN:?set AEVAL_API_TOKEN in .env}
+      AGENTS_DB_URL: jdbc:postgresql://db:5432/agents
+      AGENTS_DB_USER: agents
+      AGENTS_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      AGENTS_API_TOKEN: ${AGENTS_API_TOKEN:?set AGENTS_API_TOKEN in .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-not-set}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-not-set}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
@@ -26,7 +26,7 @@ services:
       AZURE_OPENAI_DEPLOYMENTS: ${AZURE_OPENAI_DEPLOYMENTS:-}
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
       AZURE_OPENAI_AUTH: ${AZURE_OPENAI_AUTH:-}
-      AEVAL_SSO_PROXY_SECRET: ${AEVAL_SSO_PROXY_SECRET:-}
+      AGENTS_SSO_PROXY_SECRET: ${AGENTS_SSO_PROXY_SECRET:-}
     volumes: ["./workspace:/workspace:ro"]
     ports: ["127.0.0.1:8787:8787"]
     read_only: true

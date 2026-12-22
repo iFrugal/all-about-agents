@@ -1,6 +1,6 @@
 /target/
 /*/target/
-.aeval/
+.all-about-agents/
 *.log
 .idea/
 *.iml

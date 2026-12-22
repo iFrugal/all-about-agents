@@ -21,7 +21,7 @@ Prompt-injection bypasses, tool-guard or egress-guard escapes, cross-tenant acce
 
 ## Running it safely
 1. Supply model keys through environment variables or a secret store, never in YAML. Config files name the variable.
-2. Put the server behind your SSO proxy and set `AEVAL_SSO_PROXY_SECRET`; do not expose it directly.
+2. Put the server behind your SSO proxy and set `AGENTS_SSO_PROXY_SECRET`; do not expose it directly.
 3. Keep the default allowlists for tool egress and the workspace path confinement.
 4. Run the container as the non-root user it ships with.
 5. Keep dependencies current (Dependabot is configured) and review the CodeQL and image-scan results.

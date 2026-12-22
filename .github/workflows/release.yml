@@ -146,14 +146,14 @@ jobs:
         if: ${{ !inputs.dry-run }}
         run: |
           mkdir -p dist
-          cp target/checkout/aeval-app/target/aeval.jar "dist/aeval-${VERSION}.jar"
-          (cd dist && sha256sum "aeval-${VERSION}.jar" > "aeval-${VERSION}.jar.sha256")
+          cp target/checkout/agents-server/target/all-about-agents.jar "dist/all-about-agents-${VERSION}.jar"
+          (cd dist && sha256sum "all-about-agents-${VERSION}.jar" > "all-about-agents-${VERSION}.jar.sha256")
 
       - name: Attest build provenance for the jar
         if: ${{ !inputs.dry-run }}
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/aeval-*.jar
+          subject-path: dist/all-about-agents-*.jar
 
       - name: Draft the GitHub release
         if: ${{ !inputs.dry-run }}
@@ -165,8 +165,8 @@ jobs:
           draft: true
           generate_release_notes: true
           files: |
-            dist/aeval-*.jar
-            dist/aeval-*.jar.sha256
+            dist/all-about-agents-*.jar
+            dist/all-about-agents-*.jar.sha256
 
   image:
     name: Container image

@@ -6,12 +6,12 @@
 
   <parent>
     <groupId>com.github.ifrugal</groupId>
-    <artifactId>agent-reliability</artifactId>
+    <artifactId>all-about-agents</artifactId>
     <version>1.0.0-SNAPSHOT</version>
   </parent>
 
-  <artifactId>aeval-ui</artifactId>
-  <name>aeval-ui</name>
+  <artifactId>agents-ui</artifactId>
+  <name>agents-ui</name>
   <description>The web UI, built with Vite and packed as static files under ui/ in this jar.</description>
 
   <properties>

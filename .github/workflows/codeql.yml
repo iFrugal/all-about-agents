@@ -24,7 +24,7 @@ jobs:
         include:
           - language: java-kotlin
             build-mode: manual
-          # The web UI (ui/ and the static pages served by aeval-app): no build needed to analyse it.
+          # The web UI (ui/ and the static pages served by agents-server): no build needed to analyse it.
           - language: javascript-typescript
             build-mode: none
           # The workflows themselves: catches script injection and over-broad permissions.

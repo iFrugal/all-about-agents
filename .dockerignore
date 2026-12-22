@@ -1,7 +1,7 @@
 target/
 **/target/
 .git/
-.aeval/
+.all-about-agents/
 .env
 *.log
 ui/node_modules/

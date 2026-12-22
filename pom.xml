@@ -15,26 +15,26 @@
   </parent>
 
   <groupId>com.github.ifrugal</groupId>
-  <artifactId>agent-reliability</artifactId>
+  <artifactId>all-about-agents</artifactId>
   <version>1.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <name>agent-reliability</name>
+  <name>all-about-agents</name>
   <description>Evals, drift detection and release gates for AI agents, plus an agent harness</description>
-  <url>https://github.com/iFrugal/agent-reliability</url>
+  <url>https://github.com/iFrugal/all-about-agents</url>
 
   <scm>
-    <connection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/agent-reliability.git</connection>
-    <developerConnection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/agent-reliability.git</developerConnection>
-    <url>https://github.com/iFrugal/agent-reliability</url>
+    <connection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/all-about-agents.git</connection>
+    <developerConnection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/all-about-agents.git</developerConnection>
+    <url>https://github.com/iFrugal/all-about-agents</url>
     <tag>HEAD</tag>
   </scm>
 
   <modules>
-    <module>aeval-core</module>
-    <module>aeval-demo</module>
-    <module>aeval-harness</module>
+    <module>agents-eval</module>
+    <module>agents-demo</module>
+    <module>agents-runtime</module>
     <module>ui</module>
-    <module>aeval-app</module>
+    <module>agents-server</module>
   </modules>
 
   <properties>
@@ -84,22 +84,22 @@
       </dependency>
       <dependency>
         <groupId>com.github.ifrugal</groupId>
-        <artifactId>aeval-core</artifactId>
+        <artifactId>agents-eval</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>com.github.ifrugal</groupId>
-        <artifactId>aeval-demo</artifactId>
+        <artifactId>agents-demo</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>com.github.ifrugal</groupId>
-        <artifactId>aeval-harness</artifactId>
+        <artifactId>agents-runtime</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
         <groupId>com.github.ifrugal</groupId>
-        <artifactId>aeval-ui</artifactId>
+        <artifactId>agents-ui</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>
@@ -124,16 +124,16 @@
       </plugins>
     </pluginManagement>
     <plugins>
-      <!-- Only the libraries go to Maven Central: aeval-core and aeval-harness (and this parent pom). The app ships
+      <!-- Only the libraries go to Maven Central: agents-eval and agents-runtime (and this parent pom). The app ships
            as a container image and a jar on the GitHub release; the demo is a fixture. -->
       <plugin>
         <groupId>org.sonatype.central</groupId>
         <artifactId>central-publishing-maven-plugin</artifactId>
         <configuration>
           <excludeArtifacts>
-            <excludeArtifact>aeval-app</excludeArtifact>
-            <excludeArtifact>aeval-demo</excludeArtifact>
-            <excludeArtifact>aeval-ui</excludeArtifact>
+            <excludeArtifact>agents-server</excludeArtifact>
+            <excludeArtifact>agents-demo</excludeArtifact>
+            <excludeArtifact>agents-ui</excludeArtifact>
           </excludeArtifacts>
         </configuration>
       </plugin>

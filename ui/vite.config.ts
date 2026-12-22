@@ -5,8 +5,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    // In development the UI runs here and calls a local "aeval serve".
-    proxy: { '/api': process.env.AEVAL_API ?? 'http://127.0.0.1:8787' },
+    // In development the UI runs here and calls a local "agents serve".
+    proxy: { '/api': process.env.AGENTS_API ?? 'http://127.0.0.1:8787' },
   },
   build: {
     // The server's Content-Security-Policy allows only files from our own origin, so nothing is inlined.

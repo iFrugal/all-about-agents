@@ -3,7 +3,7 @@ import { q } from '../../api/queries';
 import { Page } from '../../components/Page';
 import { Card, Chip, Code, Loaded, Table } from '../../components/ui';
 
-const EXAMPLE = `aeval:
+const EXAMPLE = `agents:
   providers:
     - name: my-gateway
       type: openai-compatible

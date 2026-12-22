@@ -5,7 +5,7 @@ test('signs in with a key, returns to the page that was asked for, and signs out
   await page.goto('/drift');
   await expect(page).toHaveURL(/sign-in/);
   await expectAccessible(page);
-  await page.getByLabel('API key').fill('aev_wrong');
+  await page.getByLabel('API key').fill('aag_wrong');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('That key was not accepted.')).toBeVisible();
   await page.getByLabel('API key').fill(KEY);

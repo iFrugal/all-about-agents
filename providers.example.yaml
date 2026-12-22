@@ -1,10 +1,10 @@
-# Copy to ~/.aeval/providers.yaml (or $AEVAL_HOME/providers.yaml). No secrets go in this file: each provider
+# Copy to ~/.all-about-agents/providers.yaml (or $AGENTS_HOME/providers.yaml). No secrets go in this file: each provider
 # names the environment variable that holds its key. Use models as "<name>:<model>", for example in an agent
 # route ["azure:gpt-5-mini", "azure-eu:gpt-5-mini"] or as a judge {provider: azure, model: gpt-5-mini}.
 #
 # Built in without this file: anthropic (ANTHROPIC_API_KEY), openai (OPENAI_API_KEY), and azure when
 # AZURE_OPENAI_ENDPOINT is set (AZURE_OPENAI_API_KEY, or AZURE_OPENAI_AUTH=entra for keyless sign-in).
-aeval:
+agents:
   providers:
     # Azure OpenAI / Microsoft Foundry. The model part of an id is your DEPLOYMENT name.
     - name: azure-eu

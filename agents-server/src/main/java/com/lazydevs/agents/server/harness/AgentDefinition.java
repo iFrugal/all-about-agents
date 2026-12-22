@@ -1,0 +1,51 @@
+package com.lazydevs.agents.server.harness;
+
+import java.util.List;
+
+import com.lazydevs.agents.runtime.agentic.AgentSpec;
+import com.lazydevs.agents.runtime.api.ApiAgentSpec;
+
+/**
+ * What the UI or API saves for an agent. kind "api": {@code api} holds the API-mode spec. kind "agentic":
+ * {@code agent} holds the loop spec, {@code tools} its HTTP tools, and {@code knowledgeBase} adds kb_search.
+ */
+public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, List<HttpToolDef> tools,
+                              ApiAgentSpec.Retrieval knowledgeBase) {
+    public static final String API = "api";
+    public static final String AGENTIC = "agentic";
+
+    public AgentDefinition {
+        tools = tools == null ? List.of() : List.copyOf(tools);
+    }
+
+    public String name() {
+        return API.equals(kind) ? api.name() : agent.name();
+    }
+
+    public String version() {
+        return API.equals(kind) ? api.version() : agent.version();
+    }
+
+    public void validate() {
+        if (API.equals(kind)) {
+            if (api == null || api.route() == null) throw new IllegalArgumentException("an api agent needs api.route");
+            check(api.name(), api.version());
+        } else if (AGENTIC.equals(kind)) {
+            if (agent == null || agent.route() == null) throw new IllegalArgumentException("an agentic agent needs agent.route");
+            check(agent.name(), agent.version());
+            tools.forEach(HttpToolDef::validate);
+            for (String t : agent.tools()) {
+                boolean known = tools.stream().anyMatch(d -> d.name().equals(t))
+                        || (knowledgeBase != null && com.lazydevs.agents.runtime.kb.KbTool.NAME.equals(t));
+                if (!known) throw new IllegalArgumentException("agent lists tool '" + t + "' with no definition");
+            }
+        } else {
+            throw new IllegalArgumentException("kind must be api or agentic");
+        }
+    }
+
+    private static void check(String name, String version) {
+        if (name == null || !name.matches("[a-z][a-z0-9-]{1,60}")) throw new IllegalArgumentException("name must be lowercase letters, digits and '-'");
+        if (version == null || !version.matches("[A-Za-z0-9._-]{1,40}")) throw new IllegalArgumentException("version is required");
+    }
+}

@@ -14,8 +14,10 @@ import { join, resolve } from 'node:path';
 const PORT = Number(process.env.E2E_PORT ?? 18787);
 const KEY = process.env.E2E_KEY ?? 'e2e-admin-token-for-this-machine-only';
 const BASE = `http://127.0.0.1:${PORT}`;
-const target = resolve(import.meta.dirname, '../../aeval-app/target');
-const jar = process.env.E2E_JAR ?? join(target, readdirSync(target).find((f) => f === 'aeval.jar') ?? 'aeval.jar');
+const target = resolve(import.meta.dirname, '../../agents-server/target');
+const jar =
+  process.env.E2E_JAR ??
+  join(target, readdirSync(target).find((f) => f === 'all-about-agents.jar') ?? 'all-about-agents.jar');
 if (!existsSync(jar)) throw new Error(`${jar} is missing. Run "./mvnw -DskipTests -Dgpg.skip=true package" first.`);
 
 const root = mkdtempSync(join(tmpdir(), 'agents-e2e-'));
@@ -68,7 +70,7 @@ await new Promise((r) => stub.listen(0, '127.0.0.1', r));
 
 writeFileSync(
   join(home, 'providers.yaml'),
-  `aeval:
+  `agents:
   providers:
     - name: stub
       type: openai-compatible
@@ -83,11 +85,11 @@ writeFileSync(
 
 const env = {
   ...process.env,
-  AEVAL_HOME: home,
-  AEVAL_WORKSPACE: ws,
-  AEVAL_DEMO_PROVIDER_FILE: join(home, 'demo-provider.json'),
-  AEVAL_API_TOKEN: KEY,
-  AEVAL_PORT: String(PORT),
+  AGENTS_HOME: home,
+  AGENTS_WORKSPACE: ws,
+  AGENTS_DEMO_PROVIDER_FILE: join(home, 'demo-provider.json'),
+  AGENTS_API_TOKEN: KEY,
+  AGENTS_PORT: String(PORT),
   STUB_KEY: 'not-a-secret',
 };
 const cli = (...args) => execFileSync('java', ['-jar', jar, ...args], { cwd: root, env, stdio: 'ignore' });

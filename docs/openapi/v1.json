@@ -2,7 +2,7 @@
   "openapi" : "3.1.0",
   "info" : {
     "description" : "Evals, drift detection and release gates for AI agents, plus an agent harness. Send an API key as a bearer token. Each operation needs a role: viewer, reviewer, editor or admin.",
-    "title" : "Agent reliability platform API",
+    "title" : "all-about-agents API",
     "version" : "v1"
   },
   "servers" : [ {
@@ -3627,7 +3627,7 @@
     },
     "securitySchemes" : {
       "apiKey" : {
-        "description" : "API key (aev_...)",
+        "description" : "API key (aag_...)",
         "scheme" : "bearer",
         "type" : "http"
       }
