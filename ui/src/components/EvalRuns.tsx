@@ -8,6 +8,9 @@ import { useSession } from '../app/session';
 import { pct, plural, when } from '../lib/format';
 import { Button, Card, Chip, ErrorNotice, Notice, Table } from './ui';
 
+const DIED = 'the server stopped before the run finished';
+const RESUME_HINT = 'Resuming keeps the cases that passed or failed and runs the rest, including those that errored.';
+
 /** A run that passed while a scorer failed is not a clean pass: something it was meant to check was not checked. */
 export function PassChip({ passed, scorerErrors }: { passed: boolean; scorerErrors: number }) {
   if (!passed) return <Chip tone="bad">Below the bar</Chip>;
@@ -111,7 +114,11 @@ function JobStatus({ id, path }: { id: string; path: string }) {
   if (status === 'failed' || status === 'interrupted')
     return (
       <Notice tone="bad" title={status === 'failed' ? `${path} failed to run` : `${path} stopped part way`}>
-        {job.data?.error ?? 'The server stopped while it ran.'} <ResumeButton id={id} done={job.data?.done ?? 0} />
+        <p className="wrap">{job.data?.error ?? DIED}</p>
+        <p>
+          {job.data?.done} of {job.data?.total} cases were done. {RESUME_HINT}
+        </p>
+        <ResumeButton id={id} path={path} />
       </Notice>
     );
   if (status === 'done') {
@@ -132,12 +139,13 @@ function JobStatus({ id, path }: { id: string; path: string }) {
   );
 }
 
-/** Resumes a run that stopped part way. The cases it finished are kept. */
-export function ResumeButton({ id, done }: { id: string; done: number }) {
+/** Resumes a run that stopped part way. */
+export function ResumeButton({ id, path, onResumed }: { id: string; path: string; onResumed?: () => void }) {
   const { can } = useSession();
   const client = useQueryClient();
   const resume = useMutation({
     mutationFn: () => ok(api.POST('/api/v1/runs/{jobId}/resume', { params: { path: { jobId: id } } })),
+    onSuccess: onResumed,
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ['evalRun', id] });
       void client.invalidateQueries({ queryKey: ['evalRuns'] });
@@ -146,37 +154,53 @@ export function ResumeButton({ id, done }: { id: string; done: number }) {
   if (!can('EDITOR')) return null;
   return (
     <>
-      <Button small busy={resume.isPending} onClick={() => resume.mutate()}>
-        Resume, keeping {done} finished {done === 1 ? 'case' : 'cases'}
+      <Button small aria-label={`Resume ${path}`} busy={resume.isPending} onClick={() => resume.mutate()}>
+        Resume
       </Button>
       <ErrorNotice error={resume.error} title="The run did not resume" />
     </>
   );
 }
 
-/** Runs started here that stopped part way, so they can be resumed after a restart. */
+/** Runs started here that stopped part way, so they can be resumed after a restart, and how the resumed ones do. */
 export function UnfinishedRuns() {
   const runs = useQuery(q.evalRuns);
-  const stopped = (runs.data ?? []).filter((r) => r.resumable);
-  if (!stopped.length) return null;
+  const [resumed, setResumed] = useState<{ id: string; path: string }[]>([]);
+  const stopped = (runs.data ?? []).filter((r) => r.resumable && !resumed.some((x) => x.id === r.id));
+  if (!stopped.length && !resumed.length) return null;
   return (
-    <Card
-      title="Runs that stopped part way"
-      hint="Resuming keeps the cases a run finished and runs only the rest."
-      flush
-    >
-      <Table
-        caption="Runs that stopped part way"
-        rows={stopped}
-        rowKey={(r) => r.id}
-        columns={[
-          { head: 'Suite', cell: (r) => <span className="mono">{r.config}</span> },
-          { head: 'Started', cell: (r) => when(r.startedAt) },
-          { head: 'Done', num: true, cell: (r) => `${r.done} of ${r.total}` },
-          { head: 'Why', cell: (r) => r.error ?? 'The server stopped while it ran' },
-          { head: 'Actions', quiet: true, cell: (r) => <ResumeButton id={r.id} done={r.done} /> },
-        ]}
-      />
+    <Card title="Runs that stopped part way" hint={RESUME_HINT} flush>
+      {stopped.length ? (
+        <Table
+          caption="Runs that stopped part way"
+          rows={stopped}
+          rowKey={(r) => r.id}
+          columns={[
+            { head: 'Suite', cell: (r) => <span className="mono">{r.config}</span> },
+            { head: 'Started', cell: (r) => when(r.startedAt) },
+            { head: 'Done', num: true, cell: (r) => `${r.done} of ${r.total}` },
+            { head: 'Why', cell: (r) => <span className="wrap">{r.error ?? DIED}</span> },
+            {
+              head: 'Actions',
+              quiet: true,
+              cell: (r) => (
+                <ResumeButton
+                  id={r.id}
+                  path={r.config}
+                  onResumed={() => setResumed((all) => [...all, { id: r.id, path: r.config }])}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : null}
+      {resumed.length ? (
+        <div className="card-note stack">
+          {resumed.map((r) => (
+            <JobStatus key={r.id} id={r.id} path={r.path} />
+          ))}
+        </div>
+      ) : null}
     </Card>
   );
 }

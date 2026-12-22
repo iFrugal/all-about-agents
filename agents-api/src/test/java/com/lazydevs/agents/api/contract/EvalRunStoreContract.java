@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import com.lazydevs.agents.api.store.EvalRunStore;
 import com.lazydevs.agents.api.store.EvalRunStore.EvalRun;
 import com.lazydevs.agents.api.store.EvalRunStore.Status;
+import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.Trace;
 
@@ -72,5 +73,45 @@ public abstract class EvalRunStoreContract {
         assertThat(s.claim("t2", "er_1", "E", t(1000), t(60))).isFalse();
         s.create(new EvalRun("er_2", "t1", "suite.yaml", "ch", "dh", Status.RUNNING, 0, 1, null, null, null, null, "alice", "A", t(5), t(5)));
         assertThat(s.list("t1", 10)).extracting(EvalRun::id).containsExactly("er_2", "er_1");
+    }
+
+    @Test
+    void anErroredCheckpointCanBeReplacedByItsNextAttempt() {
+        EvalRunStore s = newStore();
+        s.create(new EvalRun("er_1", "t1", "suite.yaml", "ch", "dh", Status.RUNNING, 0, 2, null, null, null, null, "alice", "A", t(0), t(0)));
+        CaseResult errored = new CaseResult("c1", 1, List.of(), CaseResult.ERROR, 0, null, Map.of(),
+                Trace.failure("c1", 1, "v", Trace.ERROR, "rate limited", Instant.ofEpochSecond(1_800_000_000L)));
+        assertThat(s.saveCase("t1", "er_1", "A", errored)).isTrue();
+        CaseResult second = result("c1", 2), better = result("c1", 1);
+        assertThat(s.saveCase("t1", "er_1", "A", second)).isTrue();
+
+        assertThat(s.replaceCase("t1", "er_1", "B", result("c1", 1))).as("another owner").isFalse();
+        assertThat(s.replaceCase("t2", "er_1", "A", result("c1", 1))).as("another tenant").isFalse();
+        assertThat(s.replaceCase("t1", "er_1", "A", result("c9", 1))).as("never saved").isFalse();
+        assertThat(s.cases("t1", "er_1")).extracting(Json::write).containsExactly(Json.write(errored), Json.write(second));
+
+        assertThat(s.replaceCase("t1", "er_1", "A", better)).isTrue();
+        assertThat(s.cases("t1", "er_1")).extracting(Json::write).containsExactly(Json.write(better), Json.write(second));
+        assertThat(s.finish("t1", "er_1", "A", Status.FAILED, null, null, null, "stopped", t(9))).isTrue();
+        assertThat(s.replaceCase("t1", "er_1", "A", errored)).as("the run has ended").isFalse();
+    }
+
+    @Test
+    void aCheckpointKeepsWhatTheSummaryNeeds() {
+        EvalRunStore s = newStore();
+        s.create(new EvalRun("er_1", "t1", "suite.yaml", "ch", "dh", Status.RUNNING, 0, 1, null, null, null, null, "alice", "A", t(0), t(0)));
+        Instant at = Instant.ofEpochSecond(1_800_000_000L);
+        Trace trace = new Trace(Trace.SCHEMA_VERSION, "c1", 1, "v", Trace.OK, null, Json.text("hi"), List.of(), null,
+                com.lazydevs.agents.eval.model.ModelInfo.UNKNOWN, com.lazydevs.agents.eval.model.Usage.unpriced(10, 2), at, at.plusSeconds(9), List.of(), List.of())
+                .withWaited(java.time.Duration.ofSeconds(7));
+        CaseResult r = new CaseResult("c1", 1, List.of("tag"), CaseResult.PASS, 1.0, null,
+                Map.of("tone", com.lazydevs.agents.eval.model.ScoreResult.error("the judge is down")), trace);
+        assertThat(s.saveCase("t1", "er_1", "A", r)).isTrue();
+        CaseResult back = s.cases("t1", "er_1").getFirst();
+        assertThat(back.trace().usage()).isEqualTo(trace.usage());
+        assertThat(back.trace().waitedMs()).isEqualTo(7000);
+        assertThat(back.trace().latencyMs()).isEqualTo(2000);
+        assertThat(back.tags()).containsExactly("tag");
+        assertThat(back.scores().get("tone").errored()).isTrue();
     }
 }

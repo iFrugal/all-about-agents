@@ -70,11 +70,12 @@ public class EvalService {
     /** A run that finished. {@code tokensCounted} says that its tokens are in the usage already, see {@link Metering#record}. */
     public record Executed(ExperimentResult result, boolean tokensCounted) {}
 
-    /** Runs the case trials not in {@code prior} and returns the whole result, unsaved. */
+    /** Runs the case trials without a verdict in {@code prior} (see {@link Runner}) and returns the whole result, unsaved. */
     public Executed execute(String tenant, Prepared p, Runner.Listener listener, List<com.lazydevs.agents.eval.model.CaseResult> prior,
                                     java.time.Instant started) {
         var cfg = p.loaded().config();
-        metering.check(tenant, Math.max(0, p.dataset().cases().size() * cfg.trialsOrDefault() - prior.size()));
+        int kept = (int) prior.stream().filter(r -> !r.errored()).count();
+        metering.check(tenant, Math.max(0, p.dataset().cases().size() * cfg.trialsOrDefault() - kept));
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
         var target = targets(tenant).create(cfg.target());
@@ -85,9 +86,18 @@ public class EvalService {
         return new Executed(r, target.usageCounted());
     }
 
-    /** Stores a finished run and counts it in the usage of the tenant, once, with the case trials it kept from before a resume. */
+    /** Stores a finished run and counts it in the usage of the tenant. */
     public void save(String tenant, Executed e) {
+        store(tenant, e);
+        meter(tenant, e);
+    }
+
+    void store(String tenant, Executed e) {
         store.save(tenant, e.result());
+    }
+
+    /** Counts a finished run once, as a whole: the case trials that it kept from before a resume have not been counted yet. */
+    void meter(String tenant, Executed e) {
         metering.record(tenant, e.result(), e.tokensCounted());
     }
 

@@ -255,6 +255,17 @@ scorers:
   - {name: clear, type: llm_judge, config: {rubric: Is the answer clear?}}
 `,
 );
+// Its kind of target needs a plugin that is not there, so a run of it stops and can be resumed.
+writeFileSync(
+  join(ws, 'claims-phone.yaml'),
+  `name: claims-phone
+dataset: datasets/claims.jsonl
+target:
+  type: phone-line
+scorers:
+  - {name: exact, type: exact}
+`,
+);
 writeFileSync(
   join(ws, 'datasets/claims.jsonl'),
   ['C-1042', 'C-2000']
@@ -408,6 +419,7 @@ await call('POST', '/agents/refund-helper/runs', { task: 'Refund order A-1001, t
 await run('claims.yaml');
 await run('claims-judged.yaml');
 await run('leave.yaml');
+await run('claims-phone.yaml').catch(() => {});
 await call('PUT', '/mcp-servers/crm', { url: `http://127.0.0.1:${PORT + 2}/mcp`, sideEffect: 'READ' });
 
 console.log(`Ready: ${BASE}\nAdmin key: ${KEY}`);

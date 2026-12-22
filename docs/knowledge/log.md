@@ -1,5 +1,7 @@
 # Log
 
+* 2026-12-23 - A resumed run repeats the cases that errored and keeps the rest; its usage and summary count both parts once (`EvalRunStore.replaceCase`, V27).
+* 2026-12-23 - A stop of the server ends its eval runs as resumable and its scheduled checks as `FAILED`, without an alert; a publish audits its start.
 * 2026-12-23 - Resumable eval runs (EvalRunStore, V17, owner-token fencing).
 * 2026-12-23 - An agentic agent with a knowledge base is always offered `kb_search`, whether or not `agent.tools` lists it.
 * 2026-12-23 - Scheduled judge checks follow the rules of the scheduled canaries (`CheckRunner`, V26), and a failed judge call is an error, not a disagreement.

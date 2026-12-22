@@ -78,18 +78,24 @@ public final class Runner {
     }
 
     /**
-     * Resumes a run: the case trials in {@code prior} are kept as they were and not run again; the rest run now.
-     * {@code started} is when the run first started.
+     * Resumes a run. The case trials in {@code prior} that passed or failed are kept as they were and not run again. Those
+     * that errored have no verdict, so they run again with the rest, and what their earlier attempts used is added to
+     * their usage. {@code started} is when the run first started.
+     *
+     * <p>When {@code listener} throws, the run ends with that exception and starts no further cases.
      */
     public ExperimentResult run(ExperimentConfig cfg, String configHash, Dataset dataset, Target target,
                                 Listener listener, java.util.Set<String> advisoryScorers, List<CaseResult> prior, Instant started) {
-        java.util.Set<String> doneKeys = new java.util.HashSet<>();
-        prior.forEach(r -> doneKeys.add(r.caseId() + "#" + r.trial()));
+        List<CaseResult> kept = prior.stream().filter(r -> !r.errored()).toList();
+        Set<String> doneKeys = new java.util.HashSet<>();
+        kept.forEach(r -> doneKeys.add(r.caseId() + "#" + r.trial()));
+        Map<String, Usage> usedBefore = new java.util.HashMap<>();
+        prior.stream().filter(CaseResult::errored).forEach(r -> usedBefore.put(r.caseId() + "#" + r.trial(), r.trace().usage()));
         CaseScorer scorer = new CaseScorer(registry, cfg.scorers(), cfg.passThresholdOrDefault(), scorerContext, advisoryScorers);
         int trials = cfg.trialsOrDefault();
         int total = dataset.cases().size() * trials;
         Semaphore permits = new Semaphore(cfg.concurrencyOrDefault(), true);
-        List<CaseResult> results = new ArrayList<>(prior);
+        List<CaseResult> results = new ArrayList<>(kept);
         int timeout = cfg.target().timeoutOrDefault();
         int retries = cfg.target().retriesOrDefault();
         RateLimiter limiter = new RateLimiter(cfg.target().rateLimitPerSecond());
@@ -101,12 +107,13 @@ public final class Runner {
                 for (int trial = 1; trial <= trials; trial++) {
                     final int tr = trial;
                     if (doneKeys.contains(c.id() + "#" + trial)) continue;
+                    Usage before = usedBefore.getOrDefault(c.id() + "#" + trial, Usage.ZERO);
                     // Model calls inside count against the caller's tenant LLM limits.
                     futures.add(completion.submit(LlmCallContext.propagate(() -> {
                         permits.acquire();
                         try {
                             limiter.acquire();
-                            Trace trace = invoke(target, c, tr, timeout, retries, pool);
+                            Trace trace = invoke(target, c, tr, timeout, retries, before, pool);
                             return scorer.score(c, trace);
                         } finally {
                             permits.release();
@@ -138,13 +145,13 @@ public final class Runner {
                 cfg.passThresholdOrDefault(), cfg.experimentThresholdOrDefault(), results, Summaries.of(results));
     }
 
-    private Trace invoke(Target target, EvalCase c, int trial, int timeoutSeconds, int retries, ExecutorService pool) {
+    private Trace invoke(Target target, EvalCase c, int trial, int timeoutSeconds, int retries, Usage before, ExecutorService pool) {
         String lastError = null;
         String status = Trace.ERROR;
         TargetFailure failed = null;
         Instant start = Instant.now();
-        // Attempts that failed were paid for as well.
-        Usage used = Usage.ZERO;
+        // Attempts that failed were paid for as well, also those from before a resume.
+        Usage used = before;
         Duration waited = Duration.ZERO;
         for (int attempt = 0; attempt <= retries; attempt++) {
             start = Instant.now();

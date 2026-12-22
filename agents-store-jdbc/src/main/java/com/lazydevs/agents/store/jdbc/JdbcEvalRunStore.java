@@ -61,6 +61,13 @@ public class JdbcEvalRunStore implements EvalRunStore {
     }
 
     @Override
+    public boolean replaceCase(String tenant, String id, String owner, CaseResult result) {
+        return jdbc.sql("update eval_run_cases set result = ? where run_id = ? and tenant_id = ? and case_id = ? and trial = ? "
+                        + "and exists (select 1 from eval_runs where tenant_id = ? and id = ? and owner = ? and status = ?)")
+                .params(Json.write(result), id, tenant, result.caseId(), result.trial(), tenant, id, owner, Status.RUNNING.value()).update() == 1;
+    }
+
+    @Override
     public List<CaseResult> cases(String tenant, String id) {
         return jdbc.sql("select result from eval_run_cases where tenant_id = ? and run_id = ? order by case_id, trial").params(tenant, id)
                 .query(String.class).list().stream().map(j -> Json.MAPPER.readValue(j, CaseResult.class)).toList();

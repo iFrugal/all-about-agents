@@ -161,7 +161,8 @@ public class ApiController {
 
     /**
      * An eval run started through the API. {@code status}: running, done, failed, or interrupted (it stopped sending
-     * heartbeats, for example because the server restarted). {@code resumable} runs keep their finished cases on resume.
+     * heartbeats, for example because the server restarted). A {@code resumable} run keeps the cases that passed or failed.
+     * {@code done} counts finished cases, with those that errored.
      * {@code scorerErrors} is how many times a scorer failed in the finished run.
      */
     public record RunJob(String id, String status, String tenant, String config, String experimentId, Double passRate, Integer scorerErrors,
@@ -198,7 +199,7 @@ public class ApiController {
         return evalRuns.list(p.tenant(), Math.clamp(limit, 1, 200)).stream().map(RunJob::of).toList();
     }
 
-    @Operation(summary = "Resume an eval run that stopped part way. Finished cases are kept; the rest run now")
+    @Operation(summary = "Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored")
     @ApiResponse(responseCode = "202", description = "Resumed. Poll the run for its result")
     @ApiResponse(responseCode = "409", description = "Not resumable: finished, still running, or the suite changed")
     @PostMapping("/runs/{jobId}/resume")

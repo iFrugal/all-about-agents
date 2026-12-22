@@ -942,7 +942,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resume an eval run that stopped part way. Finished cases are kept; the rest run now */
+        /** Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored */
         post: operations["resumeEvalRun"];
         delete?: never;
         options?: never;

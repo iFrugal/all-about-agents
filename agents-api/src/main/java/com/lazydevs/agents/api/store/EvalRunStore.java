@@ -42,6 +42,12 @@ public interface EvalRunStore {
     /** Checkpoints one finished case trial. False when {@code owner} no longer holds the run. Saving the same trial twice keeps the first. */
     boolean saveCase(String tenant, String id, String owner, CaseResult result);
 
+    /**
+     * Puts the result of a further attempt in the place of the checkpoint of the same case trial. False when there is no
+     * such checkpoint or {@code owner} no longer holds the run.
+     */
+    boolean replaceCase(String tenant, String id, String owner, CaseResult result);
+
     /** The checkpointed case trials. */
     List<CaseResult> cases(String tenant, String id);
 

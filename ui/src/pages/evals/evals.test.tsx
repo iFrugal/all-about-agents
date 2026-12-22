@@ -13,10 +13,11 @@ import type {
   ExperimentRow,
   JudgeCheck,
   Me,
+  RunJob,
   Schedule,
 } from '../../api/types';
 import { SessionProvider } from '../../app/session';
-import { RunsTable } from '../../components/EvalRuns';
+import { RunsTable, UnfinishedRuns } from '../../components/EvalRuns';
 import { ComparePage } from './ComparePage';
 import { DriftPage } from './DriftPage';
 import { JudgesPage } from './JudgesPage';
@@ -448,5 +449,53 @@ describe('a scheduled check run by hand', () => {
     });
     const title = await screen.findByText('Could not check for a change');
     expect(title.closest('.notice')).toHaveClass('notice-warn');
+  });
+});
+
+describe('the runs that stopped part way', () => {
+  const cut: RunJob = {
+    id: 'er_1',
+    status: 'failed',
+    tenant: 'default',
+    config: 'four.yaml',
+    experimentId: null,
+    passRate: null,
+    scorerErrors: null,
+    error: 'the server stopped before the run finished',
+    done: 3,
+    total: 4,
+    resumable: true,
+    startedAt: '2026-12-23T06:00:00Z',
+  };
+
+  it('can be resumed, and show their progress until the result is there', async () => {
+    const post = vi
+      .spyOn(api, 'POST')
+      .mockResolvedValue({ data: { ...cut, status: 'running' }, response: new Response() } as never);
+    show('/evals', '/evals', <UnfinishedRuns />, {
+      '/api/v1/runs': [cut, { ...cut, id: 'er_2', config: 'other.yaml', status: 'done', resumable: false }],
+      '/api/v1/runs/{jobId}': {
+        ...cut,
+        status: 'done',
+        resumable: false,
+        error: null,
+        experimentId: 'exp_1',
+        passRate: 0.75,
+        scorerErrors: 2,
+        done: 4,
+      },
+    });
+    const button = await screen.findByRole('button', { name: 'Resume four.yaml' });
+    expect(button.closest('tr')).toHaveTextContent('3 of 4');
+    expect(button.closest('tr')).toHaveTextContent('the server stopped');
+    expect(screen.queryByText('other.yaml')).toBeNull();
+    expect(screen.getByText(/keeps the cases that passed or failed/)).toBeInTheDocument();
+
+    await userEvent.click(button);
+    expect(await screen.findByText('four.yaml finished: 75.0% passed')).toBeInTheDocument();
+    expect(screen.getByText(/Scorers failed 2 times/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the result' })).toHaveAttribute('href', '/evals/exp_1');
+    expect(post).toHaveBeenCalledWith('/api/v1/runs/{jobId}/resume', { params: { path: { jobId: 'er_1' } } });
+    expect(screen.queryByRole('button', { name: 'Resume four.yaml' })).toBeNull();
   });
 });

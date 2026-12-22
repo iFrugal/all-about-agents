@@ -391,3 +391,18 @@ test('schedules a judge drift check and runs it now', async ({ page }) => {
   await expect(page.getByText(/No drift|Nothing to check yet|The judge has drifted/)).toBeVisible();
   await expect(table).not.toContainText('Not run yet');
 });
+
+test('a run that stopped part way is resumed from the list of eval runs', async ({ page }) => {
+  await signIn(page, '/evals');
+  const card = page.locator('section', { hasText: 'Runs that stopped part way' });
+  const row = card.getByRole('row', { name: /claims-phone\.yaml/ });
+  await expect(row).toContainText('0 of 2');
+  await expect(row).toContainText('phone-line');
+  await row.getByRole('button', { name: 'Resume claims-phone.yaml' }).click();
+  // The plugin is still missing, so it stops again and says why where it was resumed.
+  const result = card.getByRole('alert');
+  await expect(result).toContainText('claims-phone.yaml failed to run');
+  await expect(result).toContainText('0 of 2 cases were done');
+  await expect(result.getByRole('button', { name: 'Resume claims-phone.yaml' })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});

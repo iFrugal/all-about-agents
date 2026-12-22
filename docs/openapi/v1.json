@@ -2666,7 +2666,7 @@
             "description" : "Error"
           }
         },
-        "summary" : "Resume an eval run that stopped part way. Finished cases are kept; the rest run now"
+        "summary" : "Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored"
       }
     },
     "/api/v1/schedules" : {

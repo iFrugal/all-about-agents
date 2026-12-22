@@ -5,11 +5,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
 
@@ -22,6 +25,7 @@ import com.lazydevs.agents.api.store.EvalRunStore;
 import com.lazydevs.agents.api.store.EvalRunStore.EvalRun;
 import com.lazydevs.agents.api.store.EvalRunStore.Status;
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.security.SecretRedactor;
@@ -29,10 +33,13 @@ import com.lazydevs.agents.server.tenancy.PlatformAudit;
 
 /**
  * Eval runs started through the API, kept in the database with a checkpoint of every finished case trial. A run that
- * stops part way, because the server restarted or the run failed, can be resumed: the checkpointed trials are kept
- * and only the rest run. A run is resumable when it failed, or when it is marked running but has sent no heartbeat
- * for {@code agents.runs.stale-after}. Each execution holds the run under its own token, so an execution that was
- * taken over cannot write any more.
+ * stops part way, because the server restarted or the run failed, can be resumed: the checkpointed trials that passed
+ * or failed are kept, and the rest run. That includes trials that errored, for example because their model was rate
+ * limited: an error is no verdict. The result, its summary and its usage cover both parts as one run.
+ *
+ * <p>A run is resumable when it failed or its server was stopped, or when it is marked running but has sent no
+ * heartbeat for {@code agents.runs.stale-after}. Each execution holds the run under its own token, so an execution that
+ * was taken over cannot write any more.
  */
 @Service
 public class EvalRuns {
@@ -55,6 +62,8 @@ public class EvalRuns {
     private final PlatformAudit audit;
     private final Duration staleAfter;
     private final Duration heartbeat;
+    private final Set<Execution> executions = ConcurrentHashMap.newKeySet();
+    private volatile boolean stopping;
     private final ScheduledExecutorService beats = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("eval-run-heartbeat").factory());
 
     public EvalRuns(EvalRunStore store, EvalService eval, Workspace workspace, PlatformAudit audit,
@@ -67,9 +76,23 @@ public class EvalRuns {
         this.heartbeat = heartbeat;
     }
 
+    /** Ends the runs of a server that is stopped, so that they can be resumed at once. One that dies leaves that to {@code stale-after}. */
     @PreDestroy
     void stop() {
+        stopping = true;
         beats.shutdownNow();
+        for (Execution x : List.copyOf(executions)) {
+            try {
+                store.finish(x.tenant, x.id, x.owner, Status.FAILED, null, null, null, "the server stopped before the run finished", now());
+            } catch (RuntimeException e) {
+                log.warn("eval run {} was not marked as stopped: {}", x.id, e.getMessage());
+            }
+        }
+    }
+
+    /** The executions that have not ended on this server. */
+    int running() {
+        return executions.size();
     }
 
     /** Starts a run of the config at {@code configPath} and returns at once. */
@@ -86,7 +109,7 @@ public class EvalRuns {
         return view(store.find(tenant, id).orElseThrow());
     }
 
-    /** Resumes a run that stopped part way: its finished case trials are kept, the rest run now. */
+    /** Resumes a run that stopped part way: its case trials that passed or failed are kept, the rest run now. */
     public View resume(String tenant, String actor, String id) throws java.io.IOException {
         EvalRun run = store.find(tenant, id).orElseThrow(() -> new java.util.NoSuchElementException(id));
         View v = view(run);
@@ -103,7 +126,8 @@ public class EvalRuns {
             throw new NotResumable("someone else resumed this run first");
         }
         List<CaseResult> prior = store.cases(tenant, id);
-        audit.record(tenant, actor, "run.resume", run.configPath(), Json.object().put("run", id).put("kept", prior.size()));
+        audit.record(tenant, actor, "run.resume", run.configPath(), Json.object().put("run", id).put("kept", kept(prior)).put("errored", prior.size() - kept(prior)));
+        store.progress(tenant, id, owner, kept(prior), now);
         launch(tenant, id, owner, p, prior, run.startedAt().toInstant());
         return view(store.find(tenant, id).orElseThrow());
     }
@@ -122,43 +146,79 @@ public class EvalRuns {
         return new View(r, status, stale || r.status() == Status.FAILED);
     }
 
+    /** One execution of a run on this server. It is lost when another execution took the run over. */
+    private static final class Execution {
+        final String tenant;
+        final String id;
+        final String owner;
+        final AtomicInteger done;
+        volatile boolean lost;
+
+        Execution(String tenant, String id, String owner, int done) {
+            this.tenant = tenant;
+            this.id = id;
+            this.owner = owner;
+            this.done = new AtomicInteger(done);
+        }
+    }
+
     private void launch(String tenant, String id, String owner, EvalService.Prepared p, List<CaseResult> prior, Instant started) {
-        AtomicInteger done = new AtomicInteger(prior.size());
+        Execution x = new Execution(tenant, id, owner, kept(prior));
+        Set<String> again = prior.stream().filter(CaseResult::errored).map(EvalRuns::key).collect(Collectors.toSet());
+        executions.add(x);
         var beat = beats.scheduleAtFixedRate(() -> {
             try {
-                store.progress(tenant, id, owner, done.get(), new Timestamp(System.currentTimeMillis()));
+                if (!beat(x)) x.lost = true;
             } catch (RuntimeException e) {
                 log.warn("eval run {} heartbeat failed: {}", id, e.getMessage());
             }
         }, heartbeat.toMillis(), heartbeat.toMillis(), TimeUnit.MILLISECONDS);
         Thread.ofVirtual().name("eval-run-" + id).start(() -> {
             try {
-                EvalService.Executed e = eval.execute(tenant, p, (n, total, result) -> {
-                    if (!store.saveCase(tenant, id, owner, result) && !held(tenant, id, owner)) {
-                        throw new IllegalStateException("eval run " + id + " was taken over by another execution");
-                    }
-                    done.set(n);
-                    store.progress(tenant, id, owner, n, new Timestamp(System.currentTimeMillis()));
-                }, prior, started);
-                // Save the experiment only while this execution still holds the run.
-                if (held(tenant, id, owner)) {
-                    eval.save(tenant, e);
+                // Once this server stops, or the run is taken over, no call inside waits for a rate limit any longer.
+                EvalService.Executed e = RateLimitWait.until(() -> stopping || x.lost).call(() -> eval.execute(tenant, p, (n, total, result) -> {
+                    boolean saved = again.contains(key(result)) ? store.replaceCase(tenant, id, owner, result) : store.saveCase(tenant, id, owner, result);
+                    x.done.set(n);
+                    if (!beat(x)) throw new IllegalStateException("eval run " + id + " was ended or taken over by another execution");
+                    if (!saved) log.warn("eval run {}: case {} had a checkpoint already", id, key(result));
+                }, prior, started));
+                // The heartbeat renews the hold on the run, so nobody takes it over while the experiment is stored. It is
+                // counted last: a server that dies in between leaves it out rather than counting it again on a resume.
+                if (beat(x)) {
                     ExperimentResult r = e.result();
-                    store.finish(tenant, id, owner, Status.DONE, r.id(), r.summary().passRate(), r.summary().scorerErrorCount(), null, new Timestamp(System.currentTimeMillis()));
+                    eval.store(tenant, e);
+                    if (store.finish(tenant, id, owner, Status.DONE, r.id(), r.summary().passRate(), r.summary().scorerErrorCount(), null, now())) {
+                        eval.meter(tenant, e);
+                    }
                 }
             } catch (RuntimeException e) {
-                String msg = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
-                if (!store.finish(tenant, id, owner, Status.FAILED, null, null, null, msg, new Timestamp(System.currentTimeMillis()))) {
-                    log.info("eval run {}: an execution that was taken over stopped: {}", id, msg);
+                String msg = SecretRedactor.global().redact(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                if (!store.finish(tenant, id, owner, Status.FAILED, null, null, null, msg, now())) {
+                    log.info("eval run {}: an execution that no longer holds it stopped: {}", id, msg);
                 }
             } finally {
                 beat.cancel(false);
+                executions.remove(x);
             }
         });
     }
 
-    private boolean held(String tenant, String id, String owner) {
-        return store.find(tenant, id).map(r -> r.owner().equals(owner) && r.status() == Status.RUNNING).orElse(false);
+    /** Records the progress of an execution. False when it no longer holds its run. */
+    private boolean beat(Execution x) {
+        return store.progress(x.tenant, x.id, x.owner, x.done.get(), now());
+    }
+
+    /** The case trials that a resume keeps: those with a verdict. */
+    private static int kept(List<CaseResult> prior) {
+        return (int) prior.stream().filter(r -> !r.errored()).count();
+    }
+
+    private static String key(CaseResult r) {
+        return r.caseId() + "#" + r.trial();
+    }
+
+    private static Timestamp now() {
+        return new Timestamp(System.currentTimeMillis());
     }
 
     private static String newOwner() {
