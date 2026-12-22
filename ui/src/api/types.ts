@@ -34,3 +34,6 @@ export type UsageDay = S['UsageDay'];
 export type SideEffect = NonNullable<HttpToolDef['sideEffect']>;
 export type Approval = S['ApprovalView'];
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled';
+export type Releases = S['Releases'];
+export type ReleaseView = S['ReleaseView'];
+export type PublishResult = S['PublishResult'];

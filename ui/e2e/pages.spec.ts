@@ -18,6 +18,7 @@ const PAGES: [string, (find: (path: string) => Promise<Row[]>) => Promise<string
   ['agent knowledge', () => '/agents/returns-helper/knowledge'],
   ['routing', () => '/agents/claims-intake/routing'],
   ['agent evals', () => '/agents/claims-intake/evals'],
+  ['releases', () => '/agents/claims-intake/releases'],
   ['API-mode runs', () => '/agents/claims-intake/runs'],
   ['agentic runs', () => '/agents/returns-helper/runs'],
   ['knowledge', () => '/knowledge'],

@@ -283,6 +283,52 @@
         "summary" : "Get an agent definition, the newest version unless one is given"
       }
     },
+    "/api/v1/agents/{name}/force-publish" : {
+      "post" : {
+        "operationId" : "force",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReleaseChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Publish without the release gate (administrators only; the reason is kept in the history)"
+      }
+    },
     "/api/v1/agents/{name}/invoke" : {
       "post" : {
         "operationId" : "invokeAgent",
@@ -397,6 +443,153 @@
           }
         },
         "summary" : "Call an API-mode agent and stream its reply (Server-Sent Events)"
+      }
+    },
+    "/api/v1/agents/{name}/publish" : {
+      "post" : {
+        "operationId" : "publish",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublishResult"
+                }
+              }
+            },
+            "description" : "Published"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublishResult"
+                }
+              }
+            },
+            "description" : "Blocked by the release gate: see reasons"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Run the suite against this exact version and make it live if the release gate passes"
+      }
+    },
+    "/api/v1/agents/{name}/releases" : {
+      "get" : {
+        "operationId" : "releases",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Releases"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Live version of an agent and its release history"
+      }
+    },
+    "/api/v1/agents/{name}/rollback" : {
+      "post" : {
+        "operationId" : "rollback",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReleaseChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Make a version that was published before live again"
       }
     },
     "/api/v1/agents/{name}/runs" : {
@@ -3236,6 +3429,108 @@
           }
         },
         "required" : [ "auth", "endpoint", "models", "name", "problem", "ready", "type" ]
+      },
+      "PublishRequest" : {
+        "properties" : {
+          "baseline" : {
+            "type" : [ "string", "null" ]
+          },
+          "config" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "config", "version" ]
+      },
+      "PublishResult" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "experimentId" : {
+            "type" : "string"
+          },
+          "published" : {
+            "type" : "boolean"
+          },
+          "reasons" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "release" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ReleaseView"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agent", "experimentId", "published", "reasons", "release", "version" ]
+      },
+      "ReleaseChange" : {
+        "properties" : {
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "version" ]
+      },
+      "ReleaseView" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "actor" : {
+            "type" : "string"
+          },
+          "agent" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "experimentId" : {
+            "type" : [ "string", "null" ]
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "action", "actor", "agent", "createdAt", "experimentId", "note", "seq", "version" ]
+      },
+      "Releases" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReleaseView"
+            }
+          },
+          "liveVersion" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "agent", "history", "liveVersion" ]
       },
       "RetentionPlan" : {
         "properties" : {

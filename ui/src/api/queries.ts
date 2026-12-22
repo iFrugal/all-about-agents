@@ -38,6 +38,11 @@ export const q = {
       queryKey: ['agents', name],
       queryFn: () => ok(api.GET('/api/v1/agents/{name}', { params: { path: { name } } })),
     }),
+  releases: (name: string) =>
+    queryOptions({
+      queryKey: ['releases', name],
+      queryFn: () => ok(api.GET('/api/v1/agents/{name}/releases', { params: { path: { name } } })),
+    }),
   experiment: (id: string) =>
     queryOptions({
       queryKey: ['experiments', id],

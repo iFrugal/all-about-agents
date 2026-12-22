@@ -227,3 +227,20 @@ test('works from the keyboard and on a phone', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Usage' })).toBeHidden();
 });
+
+test('the gate blocks a failing version, then an admin forces it live and the history shows both', async ({ page }) => {
+  await signIn(page, '/agents/claims-intake/releases');
+  await expect(page.getByText('Nothing is published yet')).toBeVisible();
+  // The stub always answers C-1042, so claim-2 fails its exact gate.
+  await page.getByRole('button', { name: 'Run the gate and publish 1' }).click();
+  await expect(page.getByText('Version 1 was not published')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/pass rate|gate/i).first()).toBeVisible();
+
+  await expect(page.getByRole('button', { name: 'Force 1 live' })).toBeDisabled();
+  await page.getByLabel('Reason').fill('Known claim-2 data issue, fixing in the dataset');
+  await page.getByRole('button', { name: 'Force 1 live' }).click();
+  await expect(page.getByText('Version 1', { exact: true })).toBeVisible();
+  const history = page.getByRole('table', { name: 'Release history' });
+  await expect(history).toContainText('Forced, gate skipped');
+  await expect(history).toContainText('Known claim-2 data issue');
+});

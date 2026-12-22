@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Publish gate: a version goes live only after its eval suite passes the release gate on that exact version
+  (`/agents/{name}/publish`); rollback, admin force-publish with a reason, release history, audit, and a Releases page
+  in the web UI. Unpinned calls and MCP get the live version. New `ReleaseStore` (migration V10).
 - Approval inbox: tool calls that need approval pause their run until a person approves or denies them (API and web
   UI), expire to a denial, are withdrawn when the run is cancelled, and are audited. Optional separation of duties.
 - Streaming: providers stream tokens; agentic runs publish live events (`/agent-runs/{id}/events`, SSE) and API-mode

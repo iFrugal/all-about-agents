@@ -217,7 +217,13 @@ public class HarnessController {
                     for (var row : agents.list(p.tenant())) {
                         String name = row.name();
                         if (!"api".equals(row.kind()) || !seen.add(name)) continue;
-                        var def = agents.find(p.tenant(), name, null).orElseThrow();
+                        AgentDefinition def;
+                        try {
+                            def = agents.callable(p.tenant(), name).orElse(null);
+                        } catch (IllegalArgumentException unpublished) {
+                            def = null;
+                        }
+                        if (def == null || !"api".equals(def.kind())) continue;
                         var t = tools.addObject().put("name", "agent_" + name.replace('-', '_'))
                                 .put("description", "Agent " + name + "@" + def.version() + ". " + firstLine(def.api().instructions()));
                         t.set("inputSchema", Json.parse("""

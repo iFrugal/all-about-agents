@@ -12,6 +12,7 @@ import {
   KeyRound,
   Menu,
   Plug,
+  Rocket,
   Route as RouteIcon,
   ScrollText,
   SlidersHorizontal,
@@ -83,6 +84,7 @@ const AGENT: Item[] = [
   { to: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { to: 'routing', label: 'Models and routing', icon: RouteIcon },
   { to: 'evals', label: 'Evals', icon: FlaskConical },
+  { to: 'releases', label: 'Releases', icon: Rocket },
   { to: 'runs', label: 'Runs', icon: Activity },
 ];
 

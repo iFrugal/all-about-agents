@@ -61,6 +61,10 @@ const pages: RouteObject[] = [
       },
       { path: 'routing', lazy: async () => ({ Component: (await import('./pages/agent/RoutingPage')).RoutingPage }) },
       { path: 'evals', lazy: async () => ({ Component: (await import('./pages/agent/EvalsPage')).EvalsPage }) },
+      {
+        path: 'releases',
+        lazy: async () => ({ Component: (await import('./pages/agent/ReleasesPage')).ReleasesPage }),
+      },
       { path: 'runs', lazy: async () => ({ Component: (await import('./pages/agent/RunsPage')).RunsPage }) },
     ],
   },

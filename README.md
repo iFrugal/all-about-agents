@@ -106,6 +106,12 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
 - **Database tools** (`agents-tools-read-easy`): define a query in YAML with
   [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
   "Database tools" below.
+- **Publish gate**: `POST /agents/<name>/publish` with `{version, config, baseline}` runs that eval suite against
+  exactly that version and makes it live only if the release gate passes (pass rate, gating scorers, no injection
+  breach, no significant drop against the baseline); otherwise 409 with the reasons. Callers that name no version get
+  the live one (`?version=` picks another). `/rollback` returns to an earlier published version, `/force-publish`
+  (admin, reason required) skips the gate. `GET /agents/<name>/releases` shows the history; everything is audited.
+  `AGENTS_PUBLISH_REQUIRED=true` refuses calls to an agent with nothing published. The web UI has a Releases page.
 - **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
