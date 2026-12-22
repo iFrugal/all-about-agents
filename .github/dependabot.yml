@@ -1,0 +1,78 @@
+# Keeps Maven dependencies, GitHub Actions, the Docker base images and (once it exists) the UI's npm packages current.
+# Major bumps of the framework stack are not auto-PR'd: Spring Boot, Spring AI and Jackson majors need a planned
+# migration (Boot 4 and Jackson 3 already changed packages once).
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 10
+    labels: [dependencies, java]
+    groups:
+      spring-boot-ecosystem:
+        patterns: ["org.springframework.boot:*", "org.springframework:*"]
+      spring-ai:
+        patterns: ["org.springframework.ai:*"]
+      jackson:
+        patterns: ["tools.jackson*:*", "com.fasterxml.jackson*:*"]
+      azure:
+        patterns: ["com.azure:*"]
+      maven-plugins:
+        patterns: ["org.apache.maven.plugins:*", "org.jacoco:*", "org.sonatype.central:*"]
+      test-deps:
+        dependency-type: development
+    ignore:
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.springframework.ai:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tools.jackson*:*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      day: monday
+      time: "06:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 5
+    labels: [dependencies, github-actions]
+    groups:
+      all-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "Asia/Kolkata"
+    labels: [dependencies, docker]
+    ignore:
+      # Stay on Java 25 LTS: refuse jumps to the non-LTS JDKs between LTS releases.
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 10
+    labels: [dependencies, javascript]
+    groups:
+      ui-dev-tooling:
+        dependency-type: development
+      ui-runtime:
+        dependency-type: production
+        update-types: [minor, patch]

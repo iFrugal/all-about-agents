@@ -1,0 +1,222 @@
+name: Release
+
+# Manual only, never on every push: a release tags the repo, publishes the libraries to Maven Central (which cannot be
+# undone), pushes the container image and drafts a GitHub release. The maven-central environment should require a
+# reviewer. Fixes two things in the older all-about-persistence workflow: tests run before releasing, and the git
+# remote is this repository, not iFrugal-parent.
+on:
+  workflow_dispatch:
+    inputs:
+      release-version:
+        description: 'Release version (e.g. 1.0.0). Blank: the current SNAPSHOT without -SNAPSHOT.'
+        required: false
+        type: string
+      development-version:
+        description: 'Next development version (e.g. 1.0.1-SNAPSHOT). Blank: auto.'
+        required: false
+        type: string
+      dry-run:
+        description: 'Run release:prepare with -DdryRun=true and publish nothing.'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release & deploy
+    runs-on: ubuntu-latest
+    environment: maven-central   # required reviewer + the Central and GPG secrets
+    permissions:
+      contents: write            # tag and version-bump commits, GitHub release
+      packages: write            # container image on ghcr.io
+      id-token: write            # build provenance attestation
+      attestations: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse to release from a branch other than main
+        run: |
+          if [[ "${GITHUB_REF_NAME}" != "main" ]]; then
+            echo "::error::Releases must start from main, not ${GITHUB_REF_NAME}."
+            exit 1
+          fi
+
+      - name: Check release notes exist and the tag is free
+        env:
+          INPUT_RELEASE_VERSION: ${{ inputs.release-version }}
+        run: |
+          set -euo pipefail
+          VERSION="$(echo "${INPUT_RELEASE_VERSION}" | tr -d '[:space:]')"
+          if [[ -z "${VERSION}" ]]; then
+            VERSION="$(./mvnw -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)"
+            VERSION="${VERSION%-SNAPSHOT}"
+          fi
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'${VERSION}' is not a release version like 1.2.3."
+            exit 1
+          fi
+          NOTES="docs/RELEASE_NOTES_${VERSION}.md"
+          if [[ ! -f "${NOTES}" ]]; then
+            echo "::error::This run would release ${VERSION}, but ${NOTES} does not exist. Add it first."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
+            echo "::error::Tag ${VERSION} already exists, so ${VERSION} was already released."
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "Releasing ${VERSION}: ${NOTES} exists and the tag is free."
+
+      - name: Set up JDK 25 + Maven Central credentials
+        # GPG is imported by the dedicated step below; setup-java's own import is strict about key formatting.
+        uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_TOKEN
+
+      - name: Set up Node 22 (for the UI module, when present)
+        if: hashFiles('ui/package-lock.json') != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Pre-flight, full build with every test
+        run: ./mvnw -B -ntp -U -Dgpg.skip=true clean verify
+
+      - name: Pre-flight, the platform gating itself
+        run: scripts/ci-self-check.sh target/self-check
+
+      - name: Import GPG key
+        if: ${{ !inputs.dry-run }}
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Configure git identity and remote
+        run: |
+          git config --global user.name  "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Release, prepare & perform
+        id: release
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_TOKEN:    ${{ secrets.CENTRAL_TOKEN }}
+          GPG_PASSPHRASE:   ${{ secrets.GPG_PASSPHRASE }}
+          GITHUB_TOKEN:     ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN:          ${{ inputs.dry-run }}
+          DEV_VERSION:      ${{ inputs.development-version }}
+        run: |
+          set -euo pipefail
+          ARGS=(-DreleaseVersion="${VERSION}" -DscmCommentPrefix="[release] [skip ci] ")
+          if [[ -n "${DEV_VERSION}" ]]; then ARGS+=(-DdevelopmentVersion="${DEV_VERSION}"); fi
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            # Tests already passed in the pre-flight above; release:prepare only rebuilds.
+            ./mvnw -B -ntp -s "$HOME/.m2/settings.xml" -Darguments="-DskipTests=true -Dgpg.skip=true" \
+              -DdryRun=true "${ARGS[@]}" release:clean release:prepare
+            echo "Dry run finished; nothing was tagged or published."
+            exit 0
+          fi
+          ./mvnw -B -ntp -s "$HOME/.m2/settings.xml" -Darguments="-DskipTests=true" "${ARGS[@]}" release:clean release:prepare
+          # release:prepare records the tag in release.properties; release:perform deletes that file.
+          TAG="$(grep '^scm.tag=' release.properties | cut -d= -f2-)"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          ./mvnw -B -ntp -s "$HOME/.m2/settings.xml" -Darguments="-DskipTests=true" release:perform
+
+      - name: Collect the server jar
+        if: ${{ !inputs.dry-run }}
+        run: |
+          mkdir -p dist
+          cp target/checkout/aeval-app/target/aeval.jar "dist/aeval-${VERSION}.jar"
+          (cd dist && sha256sum "aeval-${VERSION}.jar" > "aeval-${VERSION}.jar.sha256")
+
+      - name: Attest build provenance for the jar
+        if: ${{ !inputs.dry-run }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/aeval-*.jar
+
+      - name: Draft the GitHub release
+        if: ${{ !inputs.dry-run }}
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.tag }}
+          body_path: docs/RELEASE_NOTES_${{ env.VERSION }}.md
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/aeval-*.jar
+            dist/aeval-*.jar.sha256
+
+  image:
+    name: Container image
+    needs: release
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ needs.release.outputs.tag }}
+            type=raw,value=latest
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+
+      - name: Attest the image
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
