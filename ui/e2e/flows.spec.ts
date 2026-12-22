@@ -328,3 +328,21 @@ test('groups the failed cases of a run by kind', async ({ page, request }) => {
   await expect(kinds).toBeVisible();
   await expect(kinds.getByRole('row')).not.toHaveCount(1);
 });
+
+test('suggests dataset cases and adds one only when a person approves it', async ({ page }) => {
+  await signIn(page, '/suggested-cases');
+  await page.getByLabel('Dataset').selectOption('datasets/claims.jsonl');
+  await page.getByLabel('How many').fill('2');
+  await page.getByLabel('Generator provider').fill('offline');
+  await page.getByLabel('Generator model').fill('heuristic');
+  await page.getByRole('button', { name: 'Suggest cases' }).click();
+  await expect(page.getByText('2 suggested')).toBeVisible();
+  const first = page.getByRole('region', { name: /Suggested case .*variant-1/ });
+  await first.getByRole('button', { name: 'Approve and add' }).click();
+  const second = page.getByRole('region', { name: /Suggested case .*variant-2/ });
+  await second.getByLabel('Why reject (optional)').fill('Too close to the original.');
+  await second.getByRole('button', { name: 'Reject' }).click();
+  const decided = page.getByRole('table', { name: 'Decided suggestions' });
+  await expect(decided.getByText('Approved')).toBeVisible();
+  await expect(decided.getByText('Too close to the original.')).toBeVisible();
+});

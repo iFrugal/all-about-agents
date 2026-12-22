@@ -917,7 +917,7 @@
     },
     "/api/v1/approvals/{id}/approve" : {
       "post" : {
-        "operationId" : "approve_1",
+        "operationId" : "approve_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1259,6 +1259,187 @@
           }
         },
         "summary" : "List the eval configs in the workspace"
+      }
+    },
+    "/api/v1/dataset-suggestions" : {
+      "get" : {
+        "operationId" : "list_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "dataset",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 100
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/SuggestionView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List suggested dataset cases, newest first"
+      },
+      "post" : {
+        "operationId" : "suggest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuggestRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Suggested"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Ask a model to suggest new cases for a dataset; they wait for a person's approval"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApproveRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Approve a suggested case, optionally edited, and add it to its dataset"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/reject" : {
+      "post" : {
+        "operationId" : "reject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Reject a suggested case"
       }
     },
     "/api/v1/experiments" : {
@@ -1620,7 +1801,7 @@
     },
     "/api/v1/judge-checks" : {
       "get" : {
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "responses" : {
           "200" : {
             "content" : {
@@ -2027,7 +2208,7 @@
     },
     "/api/v1/mcp-servers" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "responses" : {
           "200" : {
             "content" : {
@@ -2832,7 +3013,7 @@
     },
     "/api/v1/secrets" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -3471,6 +3652,14 @@
           }
         },
         "required" : [ "agent", "arguments", "decidedAt", "decidedBy", "expiresAt", "id", "note", "reason", "requestedAt", "requestedBy", "runId", "sideEffect", "status", "tool" ]
+      },
+      "ApproveRequest" : {
+        "properties" : {
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          }
+        },
+        "required" : [ "proposedCase" ]
       },
       "AttributionResult" : {
         "properties" : {
@@ -4809,6 +4998,14 @@
         },
         "required" : [ "agent", "experimentId", "published", "reasons", "release", "version" ]
       },
+      "RejectRequest" : {
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "note" ]
+      },
       "ReleaseChange" : {
         "properties" : {
           "note" : {
@@ -5441,6 +5638,79 @@
           }
         },
         "required" : [ "timeout" ]
+      },
+      "SuggestRequest" : {
+        "properties" : {
+          "count" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "generator" : {
+            "$ref" : "#/components/schemas/JudgeSpec"
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "dataset", "generator" ]
+      },
+      "Suggested" : {
+        "properties" : {
+          "dropped" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "suggestions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SuggestionView"
+            }
+          }
+        },
+        "required" : [ "dropped", "suggestions" ]
+      },
+      "SuggestionView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "decidedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "decidedBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          },
+          "source" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "suggestedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "createdAt", "dataset", "decidedAt", "decidedBy", "guidance", "id", "note", "proposedCase", "source", "status", "suggestedBy" ]
       },
       "Summary" : {
         "properties" : {

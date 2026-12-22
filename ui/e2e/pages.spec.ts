@@ -37,6 +37,7 @@ const PAGES: [string, (find: (path: string) => Promise<Row[]>) => Promise<string
   ['reviews', () => '/reviews'],
   ['review item', async (find) => `/reviews/${(await find('/reviews'))[0]?.id}`],
   ['judges', () => '/judges'],
+  ['suggested cases', () => '/suggested-cases'],
   ['approvals', () => '/approvals'],
   ['refund runs, waiting for approval', () => '/agents/refund-helper/runs'],
   ['traces', () => '/traces'],

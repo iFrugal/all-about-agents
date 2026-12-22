@@ -4,6 +4,7 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Synthetic dataset cases with human approval (`CaseProposalStore`, V18, `/dataset-suggestions`, Suggested cases page).
 - Judge ensembles: `llm_judge` with `judges` and `combine` (majority, mean, all).
 - Failure clustering on a run (`FailureClusters`, offline), shown as Kinds of failure on the run page.
 - Holdout sets: cases tagged `holdout` run only in the release gate, which checks them on their own.

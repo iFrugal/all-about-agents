@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Synthetic cases with human approval (CaseProposalStore, V18 case_proposals, CaseSuggestions, /dataset-suggestions).
 * 2026-12-23 - Judge ensembles (llm_judge judges + combine; calibration key covers every judge).
 * 2026-12-23 - Failure clustering (agents-eval analysis.FailureClusters, GET /experiments/{id}/clusters).
 * 2026-12-23 - Holdout sets: left out of day-to-day runs, checked on their own by the gate.

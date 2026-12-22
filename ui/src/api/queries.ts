@@ -64,6 +64,10 @@ export const q = {
       queryFn: () => ok(api.GET('/api/v1/experiments/{id}', { params: { path: { id } } })),
       staleTime: Infinity,
     }),
+  suggestions: queryOptions({
+    queryKey: ['dataset-suggestions'],
+    queryFn: () => ok(api.GET('/api/v1/dataset-suggestions')),
+  }),
   clusters: (id: string) =>
     queryOptions({
       queryKey: ['experiments', id, 'clusters'],
