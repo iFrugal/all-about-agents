@@ -311,7 +311,8 @@ test('the gate blocks a failing version, then an admin forces it live and the hi
   await expect(page.getByRole('button', { name: 'Force 1 live' })).toBeDisabled();
   await page.getByLabel('Reason').fill('Known claim-2 data issue, fixing in the dataset');
   await page.getByRole('button', { name: 'Force 1 live' }).click();
-  await expect(page.getByText('Version 1', { exact: true })).toBeVisible();
+  // The header of the page shows it too, once it has loaded again.
+  await expect(page.locator('dl').getByText('Version 1', { exact: true })).toBeVisible();
   const history = page.getByRole('table', { name: 'Release history' });
   await expect(history).toContainText('Forced, gate skipped');
   await expect(history).toContainText('Known claim-2 data issue');
