@@ -10,7 +10,7 @@ tags: [interface, persistence]
 | Store | Holds |
 |---|---|
 | `ResultStore` | Experiments, case results, baselines |
-| `TraceStore` | Ingested and production traces (redacted) |
+| `TraceStore` | Ingested and production traces (redacted); a call made by an eval run is marked `inEval`, and traces stored before migration `V23` count as real use |
 | `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus` |
 | `ApprovalStore` | Approval requests: pending, approved, denied, expired, cancelled |
 | `KnowledgeBaseStore` | Knowledge base definitions |

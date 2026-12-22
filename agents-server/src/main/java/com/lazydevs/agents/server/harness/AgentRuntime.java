@@ -117,7 +117,7 @@ public class AgentRuntime {
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
                 .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage(), inEval);
-        traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null);
+        traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null, inEval);
         return res;
     }
 

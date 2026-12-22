@@ -285,11 +285,12 @@ public class ApiController {
         return traces.findAny(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    @Operation(summary = "List stored traces, newest first")
+    @Operation(summary = "List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those")
     @GetMapping("/traces")
     public List<TraceStore.Row> listTraces(HttpServletRequest req, @RequestParam(required = false) String source,
+                                           @RequestParam(required = false) Boolean inEval,
                                            @RequestParam(defaultValue = "50") int limit) {
-        return traces.list(Principal.of(req).require(Role.VIEWER).tenant(), source, Math.min(limit, 500));
+        return traces.list(Principal.of(req).require(Role.VIEWER).tenant(), source, inEval, Math.min(limit, 500));
     }
 
     public record PromoteRequest(String dataset, String caseId, List<String> expect) {}

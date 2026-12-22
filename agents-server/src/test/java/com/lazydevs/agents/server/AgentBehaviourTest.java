@@ -303,4 +303,29 @@ class AgentBehaviourTest {
             }
         }
     }
+
+    @Test
+    void tracesOfEvalCallsAreToldApartFromRealUse() throws Exception {
+        catalog.register(new ScriptedModel("test:mixed", r -> reply("fine")));
+        var api = TestApi.tenant(port, "mixed");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"mixed","version":"1","route":{"fallback":["test:mixed"]}}}""");
+        String real = api.ok("POST", "/agents/mixed/invoke", "{\"prompt\":\"hello\"}").path("requestId").asString();
+        Files.writeString(ws.resolve("datasets/mixed.jsonl"), "{\"id\":\"m1\",\"input\":\"hi\",\"expectations\":{\"says\":[\"fine\"]}}\n");
+        Files.writeString(ws.resolve("mixed.yaml"), """
+                name: mixed
+                dataset: datasets/mixed.jsonl
+                target: {type: agent, options: {agent: mixed}}
+                scorers: [{name: says, type: contains}]
+                """);
+        api.eval("mixed.yaml");
+        assertThat(api.get("/traces").size()).isEqualTo(2);
+        JsonNode use = api.get("/traces?inEval=false");
+        assertThat(use.size()).isEqualTo(1);
+        assertThat(use.get(0).path("externalId").asString()).isEqualTo(real);
+        assertThat(use.get(0).path("inEval").asBoolean(true)).isFalse();
+        JsonNode evals = api.get("/traces?inEval=true&source=agent-mixed");
+        assertThat(evals.size()).isEqualTo(1);
+        assertThat(evals.get(0).path("inEval").asBoolean()).isTrue();
+    }
 }

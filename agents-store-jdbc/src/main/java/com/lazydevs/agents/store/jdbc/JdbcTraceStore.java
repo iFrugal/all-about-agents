@@ -26,11 +26,16 @@ public class JdbcTraceStore implements TraceStore {
 
     @Override
     public String save(String tenant, String source, String externalId, Trace t, JsonNode raw) {
+        return save(tenant, source, externalId, t, raw, false);
+    }
+
+    @Override
+    public String save(String tenant, String source, String externalId, Trace t, JsonNode raw, boolean inEval) {
         String id = "tr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         String traceJson = TraceRedaction.trace(t, redactPii);
         String rawJson = TraceRedaction.raw(raw, redactPii);
-        jdbc.sql("insert into traces (id, tenant_id, source, external_id, case_id, trial, trace_json, raw_json) values (?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(id, tenant, source, externalId, t.caseId(), t.trial(), traceJson, rawJson)
+        jdbc.sql("insert into traces (id, tenant_id, source, external_id, case_id, trial, trace_json, raw_json, in_eval) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(id, tenant, source, externalId, t.caseId(), t.trial(), traceJson, rawJson, inEval)
                 .update();
         return id;
     }
@@ -66,8 +71,16 @@ public class JdbcTraceStore implements TraceStore {
 
     @Override
     public List<Row> list(String tenant, String source, int limit) {
-        return jdbc.sql("select id, source, external_id, case_id, received_at from traces where tenant_id = ? and (cast(? as varchar) is null or source = ?) order by received_at desc, id desc limit ?")
-                .params(tenant, source, source, limit).query(Row.class).list();
+        return list(tenant, source, null, limit);
+    }
+
+    @Override
+    public List<Row> list(String tenant, String source, Boolean inEval, int limit) {
+        return jdbc.sql("""
+                        select id, source, external_id, case_id, received_at, in_eval from traces where tenant_id = ?
+                          and (cast(? as varchar) is null or source = ?) and (cast(? as boolean) is null or in_eval = ?)
+                        order by received_at desc, id desc limit ?""")
+                .params(tenant, source, source, inEval, inEval, limit).query(Row.class).list();
     }
 
     @Override

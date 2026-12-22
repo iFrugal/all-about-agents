@@ -5,7 +5,7 @@ description: "One structured call: caller data in, schema-validated output out, 
 tags: [flow, harness]
 ---
 
-`POST /agents/{name}/invoke` with prompt, data and instructions. `ApiAgent` spotlights caller data and retrieved passages as untrusted, calls the [router](../interfaces/model-router.md), validates against the output schema, repairs once, and returns 422 if still invalid. `/invoke/stream` sends `text` events (redacted preview), `restart` on a fallback or repair, then one `result` event identical to `/invoke`. Every call is stored as a trace under source `agent-<name>`.
+`POST /agents/{name}/invoke` with prompt, data and instructions. `ApiAgent` spotlights caller data and retrieved passages as untrusted, calls the [router](../interfaces/model-router.md), validates against the output schema, repairs once, and returns 422 if still invalid. `/invoke/stream` sends `text` events (redacted preview), `restart` on a fallback or repair, then one `result` event identical to `/invoke`. Every call is stored as a trace under source `agent-<name>`. A call that an eval run made is marked `inEval`, so `GET /traces?inEval=false` and the Traces page show real use alone.
 
 An agent without an output schema (absent or `null`) accepts any reply and returns it as a JSON string.
 
