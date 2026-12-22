@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Live scoring (online evals): a per-agent monitor scores a sample of production calls in the background with
+  scorers that need no expected answer, never the command scorer; summary and recent scores per agent, and a
+  Live scoring tab. New `MonitorStore` (migration V14).
 - Secrets vault: write-only secrets encrypted with AES-256-GCM (`AGENTS_SECRETS_KEY`), bound to tenant and name,
   referenced as `secret://name` in HTTP tool and MCP server headers, redacted once used, and a Secrets page.
   New `SecretStore` (migration V13).

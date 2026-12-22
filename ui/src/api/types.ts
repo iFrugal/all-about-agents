@@ -39,3 +39,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'ca
 export type Releases = S['Releases'];
 export type ReleaseView = S['ReleaseView'];
 export type PublishResult = S['PublishResult'];
+export type MonitorReport = S['MonitorReport'];
+export type MonitorView = S['MonitorView'];
+export type OnlineScoreView = S['OnlineScoreView'];
+export type ScorerSpec = S['ScorerSpec'];

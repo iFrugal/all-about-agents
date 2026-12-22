@@ -8,6 +8,7 @@ import {
   ChartNoAxesColumn,
   ClipboardCheck,
   FlaskConical,
+  Gauge,
   GitCompareArrows,
   KeyRound,
   LockKeyhole,
@@ -90,6 +91,7 @@ const AGENT: Item[] = [
   { to: 'evals', label: 'Evals', icon: FlaskConical },
   { to: 'releases', label: 'Releases', icon: Rocket },
   { to: 'runs', label: 'Runs', icon: Activity },
+  { to: 'monitor', label: 'Live scoring', icon: Gauge },
 ];
 
 function Links({ items, base = '' }: { items: Item[]; base?: string }) {

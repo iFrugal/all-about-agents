@@ -20,6 +20,7 @@ const PAGES: [string, (find: (path: string) => Promise<Row[]>) => Promise<string
   ['agent evals', () => '/agents/claims-intake/evals'],
   ['releases', () => '/agents/claims-intake/releases'],
   ['API-mode runs', () => '/agents/claims-intake/runs'],
+  ['live scoring', () => '/agents/claims-intake/monitor'],
   ['agentic runs', () => '/agents/returns-helper/runs'],
   ['knowledge', () => '/knowledge'],
   ['providers', () => '/providers'],

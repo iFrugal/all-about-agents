@@ -276,3 +276,21 @@ test('a secret is saved, listed by its reference and never shown again', async (
   await page.getByRole('button', { name: 'Delete crm-token for good' }).click();
   await expect(page.getByText('No secrets yet')).toBeVisible();
 });
+
+test('live scoring scores real calls after they are answered', async ({ page, request }) => {
+  await signIn(page, '/agents/claims-intake/monitor');
+  await page.getByLabel('Share of calls to score (%)').fill('100');
+  await page.getByRole('button', { name: 'Save live scoring' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  const res = await request.post('/api/v1/agents/claims-intake/invoke', {
+    headers: { Authorization: `Bearer ${KEY}` },
+    data: { prompt: 'Extract the claim.', data: { note: 'C-2001' } },
+  });
+  expect(res.ok()).toBe(true);
+  const table = page.getByRole('table', { name: 'Recent live scores' });
+  await expect(async () => {
+    await page.reload();
+    await expect(table).toContainText('pass', { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(page.getByText('Calls scored')).toBeVisible();
+});

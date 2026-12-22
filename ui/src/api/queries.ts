@@ -49,6 +49,11 @@ export const q = {
       queryKey: ['releases', name],
       queryFn: () => ok(api.GET('/api/v1/agents/{name}/releases', { params: { path: { name } } })),
     }),
+  monitor: (name: string) =>
+    queryOptions({
+      queryKey: ['monitor', name],
+      queryFn: () => ok(api.GET('/api/v1/agents/{name}/monitor', { params: { path: { name } } })),
+    }),
   experiment: (id: string) =>
     queryOptions({
       queryKey: ['experiments', id],

@@ -64,14 +64,16 @@ public class AgentRuntime {
     private final OutputSanitizer sanitizer;
     private final ApiAgentHooks hooks;
     private final com.lazydevs.agents.server.secrets.SecretVault vault;
+    private final com.lazydevs.agents.server.online.OnlineEvals online;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
                         ModelCatalog models, ApiAgentHooks hooks, com.lazydevs.agents.server.secrets.SecretVault vault,
-                        @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
+                        com.lazydevs.agents.server.online.OnlineEvals online, @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.hooks = hooks;
         this.vault = vault;
+        this.online = online;
         this.kbs = kbs;
         this.platformTools = platformTools;
         this.runs = runs;
@@ -100,7 +102,11 @@ public class AgentRuntime {
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
                 .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage());
-        traces.save(tenant, "agent-" + name, res.trace().caseId(), res.trace(), null);
+        String traceId = traces.save(tenant, "agent-" + name, res.trace().caseId(), res.trace(), null);
+        var input = Json.object().put("prompt", req.prompt());
+        if (req.instructions() != null) input.put("instructions", req.instructions());
+        if (req.data() != null) input.set("data", req.data());
+        online.observe(tenant, name, def.version(), traceId, input, res.trace());
         return res;
     }
 
@@ -175,6 +181,7 @@ public class AgentRuntime {
                 answer = run.answer();
                 metering.recordAgentCall(tenant, run.trace().usage());
                 traceId = traces.save(tenant, "agent-" + name, id, run.trace(), null);
+                online.observe(tenant, name, def.version(), traceId, Json.object().put("task", task), run.trace());
             } catch (RuntimeException e) {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
             } finally {

@@ -159,6 +159,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{name}/monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves */
+        get: operations["get_1"];
+        /** Set an agent's live-traffic monitor */
+        put: operations["put_2"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{name}/publish": {
         parameters: {
             query?: never;
@@ -1319,6 +1337,14 @@ export interface components {
             content: string;
             role: string;
         };
+        JudgeSpec: {
+            /** Format: int32 */
+            maxTokens?: number | null;
+            model: string;
+            provider: string;
+            /** Format: double */
+            temperature?: number | null;
+        };
         KbRequest: {
             access?: string[] | null;
             folder: string;
@@ -1423,6 +1449,58 @@ export interface components {
             fingerprint: string | null;
             reported: string | null;
             requested: string | null;
+        };
+        MonitorReport: {
+            monitor: components["schemas"]["MonitorView"] | null;
+            recent: components["schemas"]["OnlineScoreView"][];
+            summary: components["schemas"]["OnlineSummary"];
+        };
+        MonitorRequest: {
+            enabled?: boolean | null;
+            judge?: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold?: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+        };
+        MonitorView: {
+            agent: string;
+            enabled: boolean;
+            judge: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+            updatedAt: string | null;
+            updatedBy: string;
+        };
+        OnlineScoreView: {
+            createdAt: string;
+            gateFailed: string | null;
+            outcome: string;
+            /** Format: double */
+            score: number;
+            /** @description Any JSON value */
+            scores: unknown;
+            /** Format: int64 */
+            seq: number;
+            traceId: string;
+            version: string | null;
+        };
+        OnlineSummary: {
+            meanByScorer: {
+                [key: string]: number;
+            };
+            /** Format: double */
+            meanScore: number | null;
+            /** Format: double */
+            passRate: number | null;
+            /** Format: int32 */
+            scored: number;
+            /** Format: int64 */
+            skippedWhenBusy: number;
         };
         PlatformTool: {
             /** @description Any JSON value */
@@ -1634,6 +1712,15 @@ export interface components {
             type: string;
             /** Format: double */
             weight: number;
+        };
+        ScorerSpec: {
+            /** @description Any JSON value */
+            config?: unknown;
+            gate?: boolean | null;
+            name?: string | null;
+            type: string;
+            /** Format: double */
+            weight?: number | null;
         };
         SecretRow: {
             name: string;
@@ -2193,6 +2280,74 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["SseEmitter"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorView"];
                 };
             };
             /** @description Error */
