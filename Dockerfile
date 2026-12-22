@@ -1,5 +1,5 @@
 # Self-hosted agents server. Multi-stage: build with Maven on JDK 25, run on a JRE as a non-root user.
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /src
 COPY . .
 RUN mvn -q -B -DskipTests package
