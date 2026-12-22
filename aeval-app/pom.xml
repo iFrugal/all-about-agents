@@ -4,17 +4,17 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <parent>
-    <groupId>dev.agentrel</groupId>
+    <groupId>com.github.ifrugal</groupId>
     <artifactId>agent-reliability</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.0.0-SNAPSHOT</version>
   </parent>
   <artifactId>aeval-app</artifactId>
   <name>aeval-app</name>
   <description>Spring Boot application: CLI, API, store, judge gateway</description>
   <dependencies>
-    <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-core</artifactId></dependency>
-    <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-demo</artifactId></dependency>
-    <dependency><groupId>dev.agentrel</groupId><artifactId>aeval-harness</artifactId></dependency>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>aeval-core</artifactId></dependency>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>aeval-demo</artifactId></dependency>
+    <dependency><groupId>com.github.ifrugal</groupId><artifactId>aeval-harness</artifactId></dependency>
     <!-- Keyless sign-in to Azure (managed identity, workload identity, az login) for providers with auth: entra -->
     <dependency><groupId>com.azure</groupId><artifactId>azure-identity</artifactId><version>1.19.1</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>

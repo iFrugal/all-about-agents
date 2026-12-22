@@ -9,7 +9,7 @@ Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
 ## Quick start
 
 ```bash
-mvn -q install                 # builds and runs all tests (JDK 25)
+mvn -q -Dgpg.skip=true install   # builds and runs all tests (JDK 25); ./buildLocally.sh skips tests
 ./scripts/demo.sh /tmp/aeval-demo
 ```
 

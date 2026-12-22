@@ -4,33 +4,45 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
+  <!-- Same parent as every iFrugal project (see iFrugal/all-about-persistence): plugin versions, javadoc and source
+       jars, JaCoCo, GPG signing, Central Portal publishing and maven-release-plugin come from here. Spring Boot is
+       imported as a BOM below instead of being the parent. -->
   <parent>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.2.1</version>
+    <groupId>com.github.ifrugal</groupId>
+    <artifactId>ifrugal-parent</artifactId>
+    <version>1.0.16</version>
     <relativePath/>
   </parent>
 
-  <groupId>dev.agentrel</groupId>
+  <groupId>com.github.ifrugal</groupId>
   <artifactId>agent-reliability</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>1.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <name>Agent reliability platform</name>
-  <description>Evals, drift detection and release gates for AI agents</description>
+  <name>agent-reliability</name>
+  <description>Evals, drift detection and release gates for AI agents, plus an agent harness</description>
+  <url>https://github.com/iFrugal/agent-reliability</url>
+
+  <scm>
+    <connection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/agent-reliability.git</connection>
+    <developerConnection>scm:git:https://x-access-token:${env.GITHUB_TOKEN}@github.com/iFrugal/agent-reliability.git</developerConnection>
+    <url>https://github.com/iFrugal/agent-reliability</url>
+    <tag>HEAD</tag>
+  </scm>
 
   <modules>
     <module>aeval-core</module>
     <module>aeval-demo</module>
     <module>aeval-harness</module>
     <module>aeval-app</module>
-    
-    
   </modules>
 
   <properties>
+    <!-- ifrugal-parent targets Java 21; this platform is built on Java 25 (decided 2026-12-21). -->
+    <jdk.version>25</jdk.version>
     <java.version>25</java.version>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <spring-boot.version>4.2.1</spring-boot.version>
     <spring-ai.version>2.1.1</spring-ai.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <picocli.version>4.7.7</picocli.version>
@@ -38,6 +50,13 @@
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <dependency>
         <groupId>org.springframework.ai</groupId>
         <artifactId>spring-ai-bom</artifactId>
@@ -56,17 +75,17 @@
         <version>${picocli.version}</version>
       </dependency>
       <dependency>
-        <groupId>dev.agentrel</groupId>
+        <groupId>com.github.ifrugal</groupId>
         <artifactId>aeval-core</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>dev.agentrel</groupId>
+        <groupId>com.github.ifrugal</groupId>
         <artifactId>aeval-demo</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>dev.agentrel</groupId>
+        <groupId>com.github.ifrugal</groupId>
         <artifactId>aeval-harness</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -77,17 +96,88 @@
     <pluginManagement>
       <plugins>
         <plugin>
-          <groupId>org.apache.maven.plugins</groupId>
-          <artifactId>maven-compiler-plugin</artifactId>
-          <configuration>
-            <release>25</release>
-            <compilerArgs>
-              <arg>-Xlint:all,-processing,-serial</arg>
-              <arg>-parameters</arg>
-            </compilerArgs>
-          </configuration>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-maven-plugin</artifactId>
+          <version>${spring-boot.version}</version>
+          <executions>
+            <execution>
+              <id>repackage</id>
+              <goals>
+                <goal>repackage</goal>
+              </goals>
+            </execution>
+          </executions>
         </plugin>
       </plugins>
     </pluginManagement>
+    <plugins>
+      <!-- As in all-about-persistence: -parameters for Spring MVC/@ConfigurationProperties binding, and proc=full
+           because JDK 23+ no longer runs annotation processors found on the classpath unless asked (Lombok comes
+           from ifrugal-parent). Merged on top of ifrugal-parent's compiler configuration. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <release>${jdk.version}</release>
+          <parameters>true</parameters>
+          <proc>full</proc>
+          <compilerArgs>
+            <arg>-Xlint:all,-processing,-serial</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <!-- ifrugal-parent puts TestNG on every module's classpath, and these suites are JUnit 5. Declaring both
+           providers explicitly (as all-about-persistence does) makes Surefire run each framework's tests. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <dependencies>
+          <dependency>
+            <groupId>org.apache.maven.surefire</groupId>
+            <artifactId>surefire-junit-platform</artifactId>
+            <version>${maven-surefire-plugin.version}</version>
+          </dependency>
+          <dependency>
+            <groupId>org.apache.maven.surefire</groupId>
+            <artifactId>surefire-testng</artifactId>
+            <version>${maven-surefire-plugin.version}</version>
+          </dependency>
+        </dependencies>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>${maven-javadoc-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>attach-javadocs</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+            <configuration>
+              <failOnError>false</failOnError>
+              <additionalJOptions>
+                <additionalJOption>-Xdoclint:none</additionalJOption>
+              </additionalJOptions>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
+
+  <dependencies>
+    <!-- Every module gets the Jupiter engine and a matching launcher (test scope), as in all-about-persistence. -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
 </project>
