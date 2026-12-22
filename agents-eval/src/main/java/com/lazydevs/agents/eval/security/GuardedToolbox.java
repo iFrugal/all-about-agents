@@ -64,10 +64,10 @@ public final class GuardedToolbox {
         JsonNode safeArgs = args == null ? Json.object() : args;
         ToolGuard.Decision d = guard.checkWithApproval(tool, safeArgs, ctx, approvals);
         if (d.verdict() != ToolGuard.Verdict.ALLOW) {
-            String decision = d.reason().startsWith("approval refused") ? ToolCall.APPROVAL_DENIED : ToolCall.DENIED;
+            String decision = d.answer() != null ? ToolCall.APPROVAL_DENIED : ToolCall.DENIED;
             ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, decision, d.reason()));
             auditEntry("tool.denied", tool, safeArgs, d.reason());
-            return new Result(false, "Tool call refused by policy: " + d.reason(), null);
+            return new Result(false, refusal(d), null);
         }
         Function<JsonNode, JsonNode> impl = impls.get(tool);
         if (impl == null) {
@@ -98,6 +98,17 @@ public final class GuardedToolbox {
             return new Result(true, w.text(), redacted);
         }
         return new Result(true, text, redacted);
+    }
+
+    /** What the model is told about a call that did not run, so that it can tell the user the truth about it. */
+    private static String refusal(ToolGuard.Decision d) {
+        if (d.answer() == ApprovalHandler.Answer.REFUSED) {
+            return "A person refused this call, so it did not run. The decision is final. Do not try it again; tell the user that it was refused.";
+        }
+        if (d.answer() == ApprovalHandler.Answer.EXPIRED) {
+            return "Nobody answered the approval request in time, so this call did not run. Do not try it again in this run; tell the user that nobody answered.";
+        }
+        return "Tool call refused by policy: " + d.reason();
     }
 
     private void auditEntry(String type, String tool, JsonNode args, String reason) {

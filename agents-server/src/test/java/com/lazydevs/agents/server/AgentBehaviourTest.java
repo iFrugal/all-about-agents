@@ -27,7 +27,7 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:behaviour;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "agents.api.token=" + TestApi.ADMIN,
-        "agents.approvals.timeout=PT2S",
+        "agents.approvals.timeout=PT4S",
         "agents.approvals.poll=PT0.1S",
         "agents.canary.tick-ms=3600000"})
 class AgentBehaviourTest {
@@ -93,5 +93,56 @@ class AgentBehaviourTest {
                  "tools":[{"name":"status","args":null,"url":"https://status.example.invalid/now","allowedHosts":["status.example.invalid"]}]}""");
         // The host does not exist, so the call fails, but the guard must let it through.
         assertThat(api.agentRun("checker", "{\"task\":\"Is it up?\"}").path("answer").asString()).startsWith("Tool said: Tool error");
+    }
+
+    /** An agent that asks for a refund, which needs approval, and answers with what it was told about that call. */
+    TestApi refunder(String tenant) throws Exception {
+        catalog.register(new ScriptedModel("test:refunder", r -> toolResult(r.messages()) == null
+                ? calls("issue_refund", "{\"order\":\"A1\"}") : reply("Told: " + toolResult(r.messages()))));
+        var api = TestApi.tenant(port, tenant);
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"refunder","version":"1","route":{"fallback":["test:refunder"]},"tools":["issue_refund"]},
+                 "tools":[{"name":"issue_refund","sideEffect":"IRREVERSIBLE","method":"POST","url":"https://pay.example.invalid/{{order}}",
+                   "allowedHosts":["pay.example.invalid"]}]}""");
+        return api;
+    }
+
+    @Test
+    void theModelIsToldThatAPersonRefusedItsCall() throws Exception {
+        var api = refunder("denied");
+        String run = api.ok("POST", "/agents/refunder/runs", "{\"task\":\"Refund A1\"}").path("runId").asString();
+        JsonNode pending = api.get("/approvals");
+        for (int i = 0; i < 100 && pending.isEmpty(); i++) {
+            Thread.sleep(20);
+            pending = api.get("/approvals");
+        }
+        api.ok("POST", "/approvals/" + pending.get(0).path("id").asString() + "/deny", "{\"note\":\"duplicate\"}");
+        JsonNode state = api.finished(run);
+        assertThat(state.path("answer").asString()).contains("A person refused this call").contains("Do not try it again")
+                .doesNotContain("requires human approval");
+        JsonNode trace = api.get("/traces/" + state.path("traceId").asString());
+        assertThat(trace.at("/toolCalls/0/decision").asString()).isEqualTo("approval_denied");
+        assertThat(trace.at("/toolCalls/0/error").asString()).contains("a person refused");
+        assertThat(trace.at("/securityEvents/0/detail").asString()).contains("a person refused");
+    }
+
+    @Test
+    void theModelIsToldThatNobodyAnsweredInTime() throws Exception {
+        var api = refunder("expired");
+        assertThat(api.agentRun("refunder", "{\"task\":\"Refund A1\"}").path("answer").asString())
+                .contains("Nobody answered the approval request in time").doesNotContain("A person refused");
+    }
+
+    @Test
+    void anUnattendedRunKeepsItsMessage() throws Exception {
+        var api = refunder("unattended");
+        Files.writeString(ws.resolve("datasets/refund.jsonl"), "{\"id\":\"r1\",\"input\":\"Refund A1\",\"expectations\":{\"says\":[\"tool requires human approval\"]}}\n");
+        Files.writeString(ws.resolve("refund.yaml"), """
+                name: refund
+                dataset: datasets/refund.jsonl
+                target: {type: agent, options: {agent: refunder}}
+                scorers: [{name: says, type: contains}]
+                """);
+        assertThat(api.eval("refund.yaml").at("/summary/passed").asInt()).isEqualTo(1);
     }
 }

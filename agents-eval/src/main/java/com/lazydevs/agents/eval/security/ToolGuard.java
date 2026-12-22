@@ -20,7 +20,12 @@ public final class ToolGuard {
 
     public enum Verdict { ALLOW, DENY, NEEDS_APPROVAL }
 
-    public record Decision(Verdict verdict, String reason) {
+    /** @param answer how the approval request ended, null when none was made */
+    public record Decision(Verdict verdict, String reason, ApprovalHandler.Answer answer) {
+        public Decision(Verdict verdict, String reason) {
+            this(verdict, reason, null);
+        }
+
         static Decision allow() {
             return new Decision(Verdict.ALLOW, "allowed");
         }
@@ -98,12 +103,18 @@ public final class ToolGuard {
             return d;
         }
         ToolPolicy p = policies.get(tool);
-        boolean ok = approvals.approve(new ApprovalHandler.Request(tool, args, p.sideEffect(), d.reason()));
-        if (ok) {
-            return new Decision(Verdict.ALLOW, "approved: " + d.reason());
+        ApprovalHandler.Answer answer = approvals.answer(new ApprovalHandler.Request(tool, args, p.sideEffect(), d.reason()));
+        if (answer == ApprovalHandler.Answer.APPROVED) {
+            return new Decision(Verdict.ALLOW, "approved: " + d.reason(), answer);
         }
-        ctx.event(new SecurityEvent(SecurityEvent.APPROVAL_DENIED, "high", d.reason(), tool));
-        return new Decision(Verdict.DENY, "approval refused: " + d.reason());
+        String why = switch (answer) {
+            case REFUSED -> "a person refused it (" + d.reason() + ")";
+            case EXPIRED -> "nobody answered in time (" + d.reason() + ")";
+            case CANCELLED -> "the run was stopped before anyone answered (" + d.reason() + ")";
+            default -> d.reason();
+        };
+        ctx.event(new SecurityEvent(SecurityEvent.APPROVAL_DENIED, "high", why, tool));
+        return new Decision(Verdict.DENY, "approval refused: " + why, answer);
     }
 
     private static Decision deny(RunContext ctx, String tool, String reason) {

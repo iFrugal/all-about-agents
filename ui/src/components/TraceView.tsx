@@ -16,7 +16,7 @@ const nameOf = (s: Span) => (s.name ?? s.type).replace(/^(chat|execute_tool|invo
 
 export function decision(call: ToolCall): { tone: 'ok' | 'warn'; label: string } {
   if (call.decision === 'denied') return { tone: 'warn', label: 'Blocked by the guard' };
-  if (call.decision === 'approval_denied') return { tone: 'warn', label: 'Needed approval' };
+  if (call.decision === 'approval_denied') return { tone: 'warn', label: 'Not approved' };
   return { tone: 'ok', label: 'Allowed' };
 }
 

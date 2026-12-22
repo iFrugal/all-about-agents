@@ -58,7 +58,11 @@ record TestApi(int port, String token) {
 
     /** Starts an agentic run and returns its state once it has finished. */
     JsonNode agentRun(String agent, String body) throws Exception {
-        String id = ok("POST", "/agents/" + agent + "/runs", body).path("runId").asString();
+        return finished(ok("POST", "/agents/" + agent + "/runs", body).path("runId").asString());
+    }
+
+    /** The state of an agentic run once it has finished. */
+    JsonNode finished(String id) throws Exception {
         for (int i = 0; i < 600; i++) {
             JsonNode s = get("/agent-runs/" + id);
             if (s.hasNonNull("finishedAt")) return s;
