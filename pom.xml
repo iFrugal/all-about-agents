@@ -33,6 +33,7 @@
     <module>aeval-core</module>
     <module>aeval-demo</module>
     <module>aeval-harness</module>
+    <module>ui</module>
     <module>aeval-app</module>
   </modules>
 
@@ -45,6 +46,7 @@
     <spring-boot.version>4.2.1</spring-boot.version>
     <spring-ai.version>2.1.1</spring-ai.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
+    <springdoc.version>3.3.0</springdoc.version>
     <picocli.version>4.7.7</picocli.version>
     <archunit.version>1.5.1</archunit.version>
   </properties>
@@ -93,6 +95,11 @@
       <dependency>
         <groupId>com.github.ifrugal</groupId>
         <artifactId>aeval-harness</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.ifrugal</groupId>
+        <artifactId>aeval-ui</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

@@ -40,8 +40,11 @@ public class JdbcAgentRunStore implements AgentRunStore {
     }
 
     @Override
-    public List<RunState> list(String tenant, int limit) {
-        return jdbc.sql("select " + COLS + " from agent_runs where tenant_id = ? order by created_at desc, id desc limit ?")
-                .params(tenant, limit).query(RunState.class).list();
+    public List<RunState> list(String tenant, String agent, int limit) {
+        // Runs record "name@version", so one agent's runs are those that start with its name and an "@".
+        var q = jdbc.sql("select " + COLS + " from agent_runs where tenant_id = ?" + (agent == null ? "" : " and agent like ? escape '!'")
+                + " order by created_at desc, id desc limit ?").param(tenant);
+        if (agent != null) q = q.param(agent.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "@%");
+        return q.param(limit).query(RunState.class).list();
     }
 }

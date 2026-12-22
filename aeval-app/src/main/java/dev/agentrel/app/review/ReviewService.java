@@ -2,7 +2,6 @@ package dev.agentrel.app.review;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -140,20 +139,20 @@ public class ReviewService {
     }
 
     /** One item with what a reviewer needs: the judge's reasoning and the trace. */
-    public Optional<Map<String, Object>> detail(String tenant, String id) {
+    public record Label(String actor, boolean humanPass, String comment, java.sql.Timestamp createdAt) {}
+
+    /** What a reviewer needs to judge the judge: its verdict, what the agent did, and earlier labels. */
+    public record Detail(Item item, ScoreResult judge, tools.jackson.databind.JsonNode output, List<dev.agentrel.core.model.ToolCall> toolCalls,
+                         tools.jackson.databind.JsonNode endState, List<Label> labels) {}
+
+    public Optional<Detail> detail(String tenant, String id) {
         return queue(tenant, null, 100_000).stream().filter(i -> i.id().equals(id)).findFirst().map(i -> {
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("item", i);
-            results.find(tenant, i.experimentId()).flatMap(r -> r.results().stream()
-                    .filter(c -> c.caseId().equals(i.caseId()) && c.trial() == i.trial()).findFirst()).ifPresent(c -> {
-                        out.put("judge", c.scores().get(i.scorer()));
-                        out.put("output", c.trace().output());
-                        out.put("toolCalls", c.trace().toolCalls());
-                        out.put("endState", c.trace().endState());
-                    });
-            out.put("labels", jdbc.sql("select actor, human_pass, comment, created_at from labels where tenant_id = ? and item_id = ? order by created_at")
-                    .params(tenant, id).query().listOfRows());
-            return out;
+            CaseResult c = results.find(tenant, i.experimentId()).flatMap(r -> r.results().stream()
+                    .filter(x -> x.caseId().equals(i.caseId()) && x.trial() == i.trial()).findFirst()).orElse(null);
+            var labels = jdbc.sql("select actor, human_pass, comment, created_at from labels where tenant_id = ? and item_id = ? order by created_at")
+                    .params(tenant, id).query(Label.class).list();
+            return c == null ? new Detail(i, null, null, List.of(), null, labels)
+                    : new Detail(i, c.scores().get(i.scorer()), c.trace().output(), c.trace().toolCalls(), c.trace().endState(), labels);
         });
     }
 

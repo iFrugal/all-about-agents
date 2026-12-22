@@ -1,7 +1,7 @@
 package dev.agentrel.app.harness.store;
 
+import java.sql.Timestamp;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import dev.agentrel.app.harness.AgentDefinition;
@@ -18,6 +18,8 @@ public interface AgentStore {
     /** The named version, or the newest one when {@code version} is null. */
     Optional<AgentDefinition> find(String tenant, String name, String version);
 
-    /** Every version, by name then newest first: name, version, kind, created_by, created_at. */
-    List<Map<String, Object>> list(String tenant);
+    record AgentRow(String name, String version, String kind, String createdBy, Timestamp createdAt) {}
+
+    /** Every version, by name then newest first. */
+    List<AgentRow> list(String tenant);
 }

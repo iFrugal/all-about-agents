@@ -1,11 +1,16 @@
 package dev.agentrel.app.api;
 
-import java.util.LinkedHashMap;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Hidden;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -22,8 +27,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import dev.agentrel.app.canary.AlertSink;
 import dev.agentrel.app.canary.CanaryService;
+import dev.agentrel.app.platform.Metering;
+import dev.agentrel.app.platform.Retention;
 import dev.agentrel.app.review.ReviewService;
+import dev.agentrel.app.service.ConfigCatalog;
 import dev.agentrel.app.service.EvalService;
 import dev.agentrel.app.service.Promoter;
 import dev.agentrel.app.service.Workspace;
@@ -33,12 +42,17 @@ import dev.agentrel.app.tenancy.ApiKeyService;
 import dev.agentrel.app.tenancy.PlatformAudit;
 import dev.agentrel.app.tenancy.Principal;
 import dev.agentrel.app.tenancy.Role;
+import dev.agentrel.core.drift.Attribution;
+import dev.agentrel.core.drift.DependencyDrift;
 import dev.agentrel.core.drift.DriftDetector;
 import dev.agentrel.core.drift.RunComparison;
 import dev.agentrel.core.gate.ReleaseGate;
 import dev.agentrel.core.json.Json;
 import dev.agentrel.core.model.CaseResult;
 import dev.agentrel.core.model.ExperimentResult;
+import dev.agentrel.core.model.Summary;
+import dev.agentrel.core.model.Trace;
+import dev.agentrel.core.model.VersionStamp;
 import dev.agentrel.core.otel.OtelTraceMapper;
 import dev.agentrel.core.report.ReliabilityReport;
 import dev.agentrel.core.run.Runner;
@@ -58,15 +72,17 @@ public class ApiController {
     private final Workspace workspace;
     private final ApiKeyService keys;
     private final PlatformAudit audit;
-    private final Map<String, Map<String, Object>> jobs = new ConcurrentHashMap<>();
+    private final Map<String, RunJob> jobs = new ConcurrentHashMap<>();
     private final ReviewService reviews;
     private final Promoter promoter;
-    private final dev.agentrel.app.platform.Metering metering;
-    private final dev.agentrel.app.platform.Retention retention;
+    private final ConfigCatalog configs;
+    private final Metering metering;
+    private final Retention retention;
 
     public ApiController(EvalService eval, ResultStore store, TraceStore traces, CanaryService canaries, Workspace workspace,
-                         ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter,
-                         dev.agentrel.app.platform.Metering metering, dev.agentrel.app.platform.Retention retention) {
+                         ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter, ConfigCatalog configs,
+                         Metering metering, Retention retention) {
+        this.configs = configs;
         this.metering = metering;
         this.retention = retention;
         this.reviews = reviews;
@@ -80,38 +96,39 @@ public class ApiController {
         this.audit = audit;
     }
 
+    public record ExperimentDetail(String id, String name, Instant startedAt, Instant finishedAt, int trials, double passThreshold,
+                                   double experimentThreshold, boolean passed, Summary summary, VersionStamp stamp) {}
+
     // ---- experiments -------------------------------------------------------------------------------
 
+    @Operation(summary = "List eval runs, newest first")
     @GetMapping("/experiments")
-    public List<ResultStore.ExperimentRow> experiments(HttpServletRequest req, @RequestParam(required = false) String name,
+    public List<ResultStore.ExperimentRow> listExperiments(HttpServletRequest req, @RequestParam(required = false) String name,
                                                        @RequestParam(defaultValue = "50") int limit) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         return store.list(p.tenant(), name, Math.min(limit, 500));
     }
 
+    @Operation(summary = "Get one eval run with its summary and version stamp")
     @GetMapping("/experiments/{id}")
-    public Map<String, Object> experiment(HttpServletRequest req, @PathVariable String id) {
+    public ExperimentDetail getExperiment(HttpServletRequest req, @PathVariable String id) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         ExperimentResult r = find(p, id);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", r.id());
-        out.put("name", r.name());
-        out.put("startedAt", r.startedAt());
-        out.put("passed", r.passed());
-        out.put("summary", r.summary());
-        out.put("stamp", r.stamp());
-        return out;
+        return new ExperimentDetail(r.id(), r.name(), r.startedAt(), r.finishedAt(), r.trials(), r.passThreshold(), r.experimentThreshold(),
+                r.passed(), r.summary(), r.stamp());
     }
 
+    @Operation(summary = "Get the case results of an eval run, with scores and traces")
     @GetMapping("/experiments/{id}/results")
-    public List<CaseResult> results(HttpServletRequest req, @PathVariable String id,
+    public List<CaseResult> listResults(HttpServletRequest req, @PathVariable String id,
                                     @RequestParam(defaultValue = "false") boolean failed, @RequestParam(required = false) String tag) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         return find(p, id).results().stream().filter(c -> (!failed || !c.passed()) && (tag == null || c.tags().contains(tag))).toList();
     }
 
+    @Operation(summary = "Download a self-contained HTML reliability report")
     @GetMapping(value = "/experiments/{id}/report", produces = MediaType.TEXT_HTML_VALUE)
-    public ResponseEntity<String> report(HttpServletRequest req, @PathVariable String id, @RequestParam(required = false) String baseline) {
+    public ResponseEntity<String> getReport(HttpServletRequest req, @PathVariable String id, @RequestParam(required = false) String baseline) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         ExperimentResult r = find(p, id);
         DriftDetector.Report drift = baseline == null ? null : new DriftDetector(DriftDetector.Settings.DEFAULT).compare(find(p, baseline), r);
@@ -121,86 +138,119 @@ public class ApiController {
                 .body(ReliabilityReport.html(r, drift, null));
     }
 
+    @Operation(summary = "Compare two eval runs and say whose change caused the difference")
     @GetMapping("/compare")
-    public Map<String, Object> compare(HttpServletRequest req, @RequestParam String baseline, @RequestParam String current) {
+    public Comparison compare(HttpServletRequest req, @RequestParam String baseline, @RequestParam String current) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(find(p, baseline), find(p, current));
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("headline", rep.headline());
-        out.put("alert", rep.alert());
-        out.put("attribution", rep.attribution());
-        out.put("regressed", rep.comparison().regressions());
-        out.put("improved", rep.comparison().improvements());
-        out.put("scorerDeltas", rep.scorerDeltas());
-        out.put("dependencyDrift", dev.agentrel.core.drift.DependencyDrift.compare(find(p, baseline), find(p, current)));
-        return out;
+        return new Comparison(rep.headline(), rep.alert(), rep.attribution(), rep.comparison().regressions(), rep.comparison().improvements(),
+                rep.scorerDeltas(), DependencyDrift.compare(find(p, baseline), find(p, current)));
     }
+
+    public record Comparison(String headline, boolean alert, Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
+                             List<RunComparison.CaseDelta> improved, Map<String, Double> scorerDeltas,
+                             List<DependencyDrift.ToolChange> dependencyDrift) {}
 
     // ---- runs and the gate --------------------------------------------------------------------------
 
-    public record RunRequest(String config, String baseline) {}
+    /** {@code config} is a path inside the workspace. */
+    public record EvalRunRequest(String config, String baseline) {}
 
+    /** {@code status} is running, done or failed. */
+    public record RunJob(String id, String status, String tenant, String experimentId, Double passRate, String error) {}
+
+    public record GateVerdict(boolean pass, String experimentId, List<String> reasons) {}
+
+    @Operation(summary = "Start an eval run from a config in the workspace")
+    @ApiResponse(responseCode = "202", description = "Started. Poll the run for its result")
     @PostMapping("/runs")
-    public ResponseEntity<Map<String, Object>> startRun(HttpServletRequest req, @RequestBody RunRequest body) throws Exception {
+    public ResponseEntity<RunJob> startEvalRun(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var prepared = eval.prepare(workspace.resolve(body.config()));
         String jobId = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        Map<String, Object> job = new ConcurrentHashMap<>(Map.of("id", jobId, "status", "running", "tenant", p.tenant()));
+        RunJob job = new RunJob(jobId, "running", p.tenant(), null, null, null);
         jobs.put(jobId, job);
         audit.record(p.tenant(), p.actor(), "run.start", body.config(), null);
         Thread.ofVirtual().start(() -> {
             try {
                 ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
-                job.put("experimentId", r.id());
-                job.put("passRate", r.summary().passRate());
-                job.put("status", "done");
+                jobs.put(jobId, new RunJob(jobId, "done", p.tenant(), r.id(), r.summary().passRate(), null));
             } catch (RuntimeException e) {
-                job.put("status", "failed");
-                job.put("error", SecretRedactor.global().redact(String.valueOf(e.getMessage())));
+                jobs.put(jobId, new RunJob(jobId, "failed", p.tenant(), null, null, SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
             }
         });
         return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + jobId).body(job);
     }
 
+    @Operation(summary = "Get the progress of an eval run started through the API")
     @GetMapping("/runs/{jobId}")
-    public Map<String, Object> run(HttpServletRequest req, @PathVariable String jobId) {
+    public RunJob getEvalRun(HttpServletRequest req, @PathVariable String jobId) {
         Principal p = Principal.of(req).require(Role.VIEWER);
-        Map<String, Object> job = jobs.get(jobId);
-        if (job == null || !p.tenant().equals(job.get("tenant"))) {
+        RunJob job = jobs.get(jobId);
+        if (job == null || !p.tenant().equals(job.tenant())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         return job;
     }
 
+    @Operation(summary = "Run the release gate and wait for the verdict")
+    @ApiResponse(responseCode = "200", description = "Ship: every check passed")
+    @ApiResponse(responseCode = "409", description = "Blocked: see reasons", content = @Content(schema = @Schema(implementation = GateVerdict.class)))
     @PostMapping("/gate")
-    public ResponseEntity<Map<String, Object>> gate(HttpServletRequest req, @RequestBody RunRequest body) throws Exception {
+    public ResponseEntity<GateVerdict> runGate(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         ExperimentResult base = body.baseline() == null ? null : find(p, body.baseline());
         var prepared = eval.prepare(workspace.resolve(body.config()));
         ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
         var v = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(prepared));
         audit.record(p.tenant(), p.actor(), "gate.evaluate", body.config(), Json.object().put("pass", v.pass()).put("experiment", r.id()));
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("pass", v.pass());
-        out.put("experimentId", r.id());
-        out.put("reasons", v.reasons());
-        return ResponseEntity.status(v.pass() ? HttpStatus.OK : HttpStatus.CONFLICT).body(out);
+        return ResponseEntity.status(v.pass() ? HttpStatus.OK : HttpStatus.CONFLICT).body(new GateVerdict(v.pass(), r.id(), v.reasons()));
     }
 
     // ---- baselines ----------------------------------------------------------------------------------
 
+    @Operation(summary = "Pin a baseline to an eval run")
     @PutMapping("/baselines/{name}")
-    public Map<String, String> setBaseline(HttpServletRequest req, @PathVariable String name, @RequestBody Map<String, String> body) {
+    public BaselineSet setBaseline(HttpServletRequest req, @PathVariable String name, @RequestBody BaselineRequest body) {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        store.setBaseline(p.tenant(), name, body.get("experimentId"));
-        audit.record(p.tenant(), p.actor(), "baseline.set", name, Json.object().put("experimentId", body.get("experimentId")));
-        return Map.of("baseline", name, "experimentId", body.get("experimentId"));
+        String id = find(p, body.experimentId()).id();
+        store.setBaseline(p.tenant(), name, id);
+        audit.record(p.tenant(), p.actor(), "baseline.set", name, Json.object().put("experimentId", id));
+        return new BaselineSet(name, id);
+    }
+
+    public record BaselineRequest(String experimentId) {}
+
+    public record BaselineSet(String baseline, String experimentId) {}
+
+    @Operation(summary = "List baselines")
+    @GetMapping("/baselines")
+    public List<ResultStore.BaselineRow> listBaselines(HttpServletRequest req) {
+        return store.baselines(Principal.of(req).require(Role.VIEWER).tenant());
+    }
+
+    // ---- eval configs in the workspace --------------------------------------------------------------
+
+    @Operation(summary = "List the eval configs in the workspace")
+    @GetMapping("/configs")
+    public List<ConfigCatalog.ConfigRow> listConfigs(HttpServletRequest req) throws java.io.IOException {
+        Principal.of(req).require(Role.VIEWER);
+        return configs.list();
     }
 
     // ---- traces (OpenTelemetry OTLP/HTTP JSON) ------------------------------------------------------
 
-    @PostMapping(value = {"/traces", "/otlp/v1/traces"}, consumes = MediaType.APPLICATION_JSON_VALUE)
-    public Map<String, Object> ingest(HttpServletRequest req, @RequestBody JsonNode otlp,
+    /** Standard OTLP path, for exporters that only take a base URL. */
+    @Hidden
+    @PostMapping(value = "/otlp/v1/traces", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public IngestResult ingestOtlp(HttpServletRequest req, @RequestBody JsonNode otlp, @RequestParam(defaultValue = "otel") String source,
+                                   @RequestParam(defaultValue = "1.0") double sampleRate) {
+        return ingestTraces(req, otlp, source, sampleRate);
+    }
+
+    @Operation(summary = "Import OpenTelemetry traces (OTLP/HTTP JSON)")
+    @PostMapping(value = "/traces", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public IngestResult ingestTraces(HttpServletRequest req, @RequestBody JsonNode otlp,
                                       @RequestParam(defaultValue = "otel") String source,
                                       @RequestParam(defaultValue = "1.0") double sampleRate) {
         Principal p = Principal.of(req).require(Role.EDITOR);
@@ -210,9 +260,19 @@ public class ApiController {
         var mapped = new OtelTraceMapper().map(otlp);
         List<String> ids = mapped.stream().filter(m -> TraceStore.sampled(m.traceId(), sampleRate))
                 .map(m -> traces.save(p.tenant(), source, m.traceId(), m.trace(), m.raw())).toList();
-        return Map.of("received", mapped.size(), "stored", ids.size(), "ids", ids);
+        return new IngestResult(mapped.size(), ids.size(), ids);
     }
 
+    public record IngestResult(int received, int stored, List<String> ids) {}
+
+    @Operation(summary = "Get one trace, by our id or by the id its sender gave it")
+    @GetMapping("/traces/{id}")
+    public Trace getTrace(HttpServletRequest req, @PathVariable String id) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return traces.findAny(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Operation(summary = "List stored traces, newest first")
     @GetMapping("/traces")
     public List<TraceStore.Row> listTraces(HttpServletRequest req, @RequestParam(required = false) String source,
                                            @RequestParam(defaultValue = "50") int limit) {
@@ -221,8 +281,9 @@ public class ApiController {
 
     public record PromoteRequest(String dataset, String caseId, List<String> expect) {}
 
+    @Operation(summary = "Turn a trace into a dataset case")
     @PostMapping("/traces/{id}/promote")
-    public JsonNode promote(HttpServletRequest req, @PathVariable String id, @RequestBody PromoteRequest body) throws Exception {
+    public JsonNode promoteTrace(HttpServletRequest req, @PathVariable String id, @RequestBody PromoteRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         return promoter.promote(p.tenant(), p.actor(), id, body.dataset(), body.caseId(),
                 body.expect() == null ? List.of("end_state", "tool_calls") : body.expect());
@@ -232,48 +293,58 @@ public class ApiController {
 
     public record EnqueueRequest(String experimentId, String config, Double sampleRate, Double band) {}
 
+    @Operation(summary = "Queue LLM judge verdicts for human review")
     @PostMapping("/reviews")
-    public Map<String, Object> enqueue(HttpServletRequest req, @RequestBody EnqueueRequest body) throws Exception {
+    public Enqueued enqueueReviews(HttpServletRequest req, @RequestBody EnqueueRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var prepared = eval.prepare(workspace.resolve(body.config()));
         String id = find(p, body.experimentId()).id();
         int n = reviews.enqueue(p.tenant(), p.actor(), id, prepared.loaded().config().scorers(), prepared.loaded().config().judgeOrDefault(),
                 body.sampleRate() == null ? 0.2 : body.sampleRate(), body.band() == null ? 0.15 : body.band());
-        return Map.of("queued", n, "experimentId", id);
+        return new Enqueued(n, id);
     }
 
+    public record Enqueued(int queued, String experimentId) {}
+
+    @Operation(summary = "List review items")
     @GetMapping("/reviews")
-    public List<ReviewService.Item> reviewQueue(HttpServletRequest req, @RequestParam(defaultValue = "open") String status,
+    public List<ReviewService.Item> listReviews(HttpServletRequest req, @RequestParam(defaultValue = "open") String status,
                                                 @RequestParam(defaultValue = "50") int limit) {
         Principal p = Principal.of(req).require(Role.REVIEWER);
         return reviews.queue(p.tenant(), "all".equals(status) ? null : status, Math.min(limit, 500));
     }
 
+    @Operation(summary = "Get a review item with the judge verdict and what the agent did")
     @GetMapping("/reviews/{id}")
-    public Map<String, Object> reviewItem(HttpServletRequest req, @PathVariable String id) {
+    public ReviewService.Detail getReview(HttpServletRequest req, @PathVariable String id) {
         Principal p = Principal.of(req).require(Role.REVIEWER);
         return reviews.detail(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public record LabelRequest(Boolean pass, String comment) {}
 
+    @Operation(summary = "Record your verdict on a review item")
     @PutMapping("/reviews/{id}/label")
-    public Map<String, Object> label(HttpServletRequest req, @PathVariable String id, @RequestBody LabelRequest body) {
+    public Labeled labelReview(HttpServletRequest req, @PathVariable String id, @RequestBody LabelRequest body) {
         Principal p = Principal.of(req).require(Role.REVIEWER);
         if (body.pass() == null) {
             throw new IllegalArgumentException("pass (true or false) is required");
         }
         reviews.label(p.tenant(), p.actor(), id, body.pass(), body.comment());
-        return Map.of("item", id, "pass", body.pass());
+        return new Labeled(id, body.pass());
     }
 
+    public record Labeled(String item, boolean pass) {}
+
+    @Operation(summary = "List how well each LLM judge agrees with human labels, newest first")
     @GetMapping("/calibrations")
-    public List<ReviewService.Calibration> calibrations(HttpServletRequest req) {
+    public List<ReviewService.Calibration> listCalibrations(HttpServletRequest req) {
         return reviews.calibrations(Principal.of(req).require(Role.VIEWER).tenant());
     }
 
     public record CalibrateRequest(String config, String scorer, Boolean recheck) {}
 
+    @Operation(summary = "Measure how well an LLM judge agrees with human labels")
     @PostMapping("/calibrations")
     public ReviewService.Calibration calibrate(HttpServletRequest req, @RequestBody CalibrateRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
@@ -288,38 +359,43 @@ public class ApiController {
 
     // ---- canaries and alerts ------------------------------------------------------------------------
 
+    @Operation(summary = "List scheduled canaries")
     @GetMapping("/schedules")
-    public List<CanaryService.Schedule> schedules(HttpServletRequest req) {
+    public List<CanaryService.Schedule> listSchedules(HttpServletRequest req) {
         return canaries.list(Principal.of(req).require(Role.VIEWER).tenant());
     }
 
+    @Operation(summary = "Create or replace a scheduled canary")
     @PutMapping("/schedules/{name}")
-    public Map<String, Object> putSchedule(HttpServletRequest req, @PathVariable String name, @RequestBody CanaryService.Schedule s) throws Exception {
+    public ScheduleSaved putSchedule(HttpServletRequest req, @PathVariable String name, @RequestBody ScheduleRequest s) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        var schedule = new CanaryService.Schedule(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(), null);
+        var schedule = new CanaryService.Schedule(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled() == null || s.enabled(), null);
         canaries.upsert(p.tenant(), schedule);
         audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.tree(schedule));
-        return Map.of("schedule", name);
+        return new ScheduleSaved(name);
     }
 
+    /** {@code cron} is a six-field Spring cron expression in UTC; {@code enabled} defaults to true. */
+    public record ScheduleRequest(String configPath, String baseline, String cron, String webhookUrl, Boolean enabled) {}
+
+    public record ScheduleSaved(String schedule) {}
+
+    public record CanaryOutcome(String experimentId, boolean alert, String headline, String attribution, String alertId, List<String> flipped) {}
+
+    @Operation(summary = "Run a canary now and wait for the result")
     @PostMapping("/schedules/{name}/run")
-    public Map<String, Object> runSchedule(HttpServletRequest req, @PathVariable String name) throws Exception {
+    public CanaryOutcome runSchedule(HttpServletRequest req, @PathVariable String name) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var s = canaries.list(p.tenant()).stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var o = canaries.runOnce(p.tenant(), s);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("experimentId", o.result().id());
-        out.put("alert", o.report().alert());
-        out.put("headline", o.report().headline());
-        out.put("attribution", o.report().attribution().summary());
-        out.put("alertId", o.alertId());
-        out.put("flipped", o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
-        return out;
+        return new CanaryOutcome(o.result().id(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
+                o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
     }
 
+    @Operation(summary = "List drift alerts, newest first")
     @GetMapping("/alerts")
-    public List<Map<String, Object>> alerts(HttpServletRequest req, @RequestParam(defaultValue = "50") int limit) {
+    public List<AlertSink.AlertRow> listAlerts(HttpServletRequest req, @RequestParam(defaultValue = "50") int limit) {
         return canaries.alerts(Principal.of(req).require(Role.VIEWER).tenant(), Math.min(limit, 500));
     }
 
@@ -327,6 +403,7 @@ public class ApiController {
 
     public record KeyRequest(String tenant, String name, Role role) {}
 
+    @Operation(summary = "Create an API key. The key is returned once and never stored")
     @PostMapping("/keys")
     public ApiKeyService.Created createKey(HttpServletRequest req, @RequestBody KeyRequest body) {
         Principal p = Principal.of(req).require(Role.ADMIN);
@@ -338,23 +415,31 @@ public class ApiController {
         return keys.create(tenant, body.name(), body.role() == null ? Role.VIEWER : body.role(), p.actor());
     }
 
+    @Operation(summary = "List API keys")
     @GetMapping("/keys")
-    public List<Map<String, Object>> listKeys(HttpServletRequest req) {
+    public List<ApiKeyService.KeyRow> listKeys(HttpServletRequest req) {
         return keys.list(Principal.of(req).require(Role.ADMIN).tenant());
     }
 
+    @Operation(summary = "Revoke an API key")
     @DeleteMapping("/keys/{id}")
-    public Map<String, String> revokeKey(HttpServletRequest req, @PathVariable String id) {
+    public Revoked revokeKey(HttpServletRequest req, @PathVariable String id) {
         Principal p = Principal.of(req).require(Role.ADMIN);
         keys.revoke(p.tenant(), id, p.actor());
-        return Map.of("revoked", id);
+        return new Revoked(id);
     }
 
+    public record Revoked(String revoked) {}
+
+    /** {@code brokenAt} is the first entry whose hash does not match, or -1. */
+    public record AuditTrail(boolean intact, long brokenAt, List<PlatformAudit.Entry> entries) {}
+
+    @Operation(summary = "Get the audit trail and check that its hash chain is intact")
     @GetMapping("/audit")
-    public Map<String, Object> audit(HttpServletRequest req, @RequestParam(defaultValue = "100") int limit) {
+    public AuditTrail getAudit(HttpServletRequest req, @RequestParam(defaultValue = "100") int limit) {
         Principal p = Principal.of(req).require(Role.ADMIN);
         Long broken = audit.verify(p.tenant());
-        return Map.of("intact", broken == null, "brokenAt", broken == null ? -1 : broken, "entries", audit.recent(p.tenant(), Math.min(limit, 1000)));
+        return new AuditTrail(broken == null, broken == null ? -1 : broken, audit.recent(p.tenant(), Math.min(limit, 1000)));
     }
 
     // ---- helpers ------------------------------------------------------------------------------------
@@ -370,35 +455,45 @@ public class ApiController {
         return ResponseEntity.badRequest().body(Map.of("error", SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
     }
 
-    @ExceptionHandler(dev.agentrel.app.platform.Metering.QuotaExceeded.class)
+    @ExceptionHandler(Metering.QuotaExceeded.class)
     public ResponseEntity<Map<String, String>> quota(RuntimeException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", e.getMessage()));
     }
 
     // ---- usage and retention ------------------------------------------------------------------------
 
+    @Operation(summary = "Get daily usage and limits")
     @GetMapping("/usage")
-    public Map<String, Object> usage(HttpServletRequest req, @RequestParam(defaultValue = "30") int days) {
+    public UsageReport getUsage(HttpServletRequest req, @RequestParam(defaultValue = "30") int days) {
         Principal p = Principal.of(req).require(Role.VIEWER);
-        return Map.of("days", metering.recent(p.tenant(), Math.min(days, 366)), "limits", metering.limits());
+        return new UsageReport(metering.recent(p.tenant(), Math.min(days, 366)), metering.limits());
     }
 
+    public record UsageReport(List<Metering.Day> days, Metering.Limits limits) {}
+
+    public record RetentionReport(Retention.Settings settings, Retention.Plan wouldDelete) {}
+
+    public record Me(String tenant, Role role, String name) {}
+
+    @Operation(summary = "Get the retention settings and what a purge would delete")
     @GetMapping("/retention")
-    public Map<String, Object> retentionPlan(HttpServletRequest req) {
+    public RetentionReport getRetention(HttpServletRequest req) {
         Principal p = Principal.of(req).require(Role.ADMIN);
-        return Map.of("settings", retention.settings(), "wouldDelete", retention.plan(p.tenant(), java.time.Instant.now()));
+        return new RetentionReport(retention.settings(), retention.plan(p.tenant(), java.time.Instant.now()));
     }
 
+    @Operation(summary = "Delete data past its retention period")
     @PostMapping("/retention/purge")
-    public dev.agentrel.app.platform.Retention.Plan purge(HttpServletRequest req) {
+    public Retention.Plan purgeRetention(HttpServletRequest req) {
         Principal p = Principal.of(req).require(Role.ADMIN);
         return retention.purge(p.tenant(), p.actor(), java.time.Instant.now());
     }
 
+    @Operation(summary = "Get the caller: tenant, role and name")
     @GetMapping("/me")
-    public Map<String, Object> me(HttpServletRequest req) {
+    public Me getMe(HttpServletRequest req) {
         Principal p = Principal.of(req);
-        return Map.of("tenant", p.tenant(), "role", p.role(), "name", p.name());
+        return new Me(p.tenant(), p.role(), p.name());
     }
 
     @ExceptionHandler(java.io.IOException.class)

@@ -4,3 +4,8 @@ target/
 .aeval/
 .env
 *.log
+ui/node_modules/
+ui/node/
+ui/dist/
+ui/test-results/
+ui/playwright-report/

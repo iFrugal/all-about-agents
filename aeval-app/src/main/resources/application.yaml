@@ -1,5 +1,8 @@
 spring:
   application.name: aeval
+  autoconfigure:
+    # Has no off switch below, and fails at startup without an OpenAI key.
+    exclude: org.springframework.ai.model.openai.autoconfigure.OpenAiDecisionAutoConfiguration
   main:
     banner-mode: off
     log-startup-info: false
@@ -31,6 +34,11 @@ aeval:
     # Bearer token for the API. If unset, a random token is generated at startup and printed once.
     token: ${AEVAL_API_TOKEN:}
     max-body-bytes: 5242880
+    # Origins (https://ui.example.com, comma separated) whose pages may call the API with an API key. Empty: same origin only.
+    cors-origins: ${AEVAL_CORS_ORIGINS:}
+  ui:
+    # The built-in web UI. Turn it off to run the API on its own, behind a UI you build or host elsewhere.
+    enabled: ${AEVAL_UI_ENABLED:true}
   sso:
     # Single sign-on through an authenticating proxy. Off unless a secret (24+ chars) is set.
     proxy-secret: ${AEVAL_SSO_PROXY_SECRET:}
@@ -51,6 +59,14 @@ aeval:
   alerts:
     # Webhook hosts that drift alerts may be sent to (egress allowlist).
     allowed-hosts: ${AEVAL_ALERT_HOSTS:}
+springdoc:
+  # The API description is behind the same authentication as the API it describes.
+  api-docs:
+    path: /api/v1/openapi.json
+    version: openapi_3_1
+  paths-to-match: /api/v1/**
+  writer-with-order-by-keys: true
+  override-with-generic-response: false
 server:
   # Local only by default. Bind to 0.0.0.0 deliberately, behind TLS, when you deploy.
   address: ${AEVAL_BIND:127.0.0.1}
@@ -62,4 +78,5 @@ logging:
   level:
     root: WARN
     org.flywaydb: ERROR
+    org.springdoc: ERROR
     dev.agentrel: INFO

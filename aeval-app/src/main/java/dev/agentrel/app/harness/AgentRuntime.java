@@ -134,8 +134,8 @@ public class AgentRuntime {
         return runs.find(tenant, id);
     }
 
-    public List<RunState> runs(String tenant, int limit) {
-        return runs.list(tenant, limit);
+    public List<RunState> runs(String tenant, String agent, int limit) {
+        return runs.list(tenant, agent, limit);
     }
 
     public boolean cancel(String tenant, String actor, String id) {

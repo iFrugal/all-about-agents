@@ -1,7 +1,6 @@
 package dev.agentrel.app.harness;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -43,7 +42,7 @@ public class AgentCatalog {
         return def;
     }
 
-    public List<Map<String, Object>> list(String tenant) {
+    public List<AgentStore.AgentRow> list(String tenant) {
         return store.list(tenant);
     }
 }

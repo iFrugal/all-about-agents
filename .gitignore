@@ -6,3 +6,9 @@
 *.iml
 .env
 h2/
+node_modules/
+/ui/dist/
+/ui/node/
+/ui/test-results/
+/ui/playwright-report/
+*.tsbuildinfo

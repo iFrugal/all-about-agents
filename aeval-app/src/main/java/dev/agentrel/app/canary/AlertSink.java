@@ -51,8 +51,12 @@ public class AlertSink {
         return id;
     }
 
-    public List<java.util.Map<String, Object>> recent(String tenant, int limit) {
+    /** One recorded alert. {@code label} says whose change it was: INTERNAL, JUDGE or EXTERNAL. */
+    public record AlertRow(String id, String scheduleName, String experimentId, String baselineId, String label, String headline,
+                           java.sql.Timestamp createdAt) {}
+
+    public List<AlertRow> recent(String tenant, int limit) {
         return jdbc.sql("select id, schedule_name, experiment_id, baseline_id, label, headline, created_at from alerts where tenant_id = ? order by created_at desc limit ?")
-                .params(tenant, limit).query().listOfRows();
+                .params(tenant, limit).query(AlertRow.class).list();
     }
 }

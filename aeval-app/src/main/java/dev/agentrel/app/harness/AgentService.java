@@ -2,13 +2,13 @@ package dev.agentrel.app.harness;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
 import dev.agentrel.app.harness.store.AgentRunStore;
+import dev.agentrel.app.harness.store.AgentStore;
 import dev.agentrel.core.json.Json;
 import dev.agentrel.harness.agentic.AgenticAgent;
 import dev.agentrel.harness.api.ApiAgent;
@@ -49,12 +49,12 @@ public class AgentService {
         return catalog.find(tenant, name, version);
     }
 
-    public List<Map<String, Object>> list(String tenant) {
+    public List<AgentStore.AgentRow> list(String tenant) {
         return catalog.list(tenant);
     }
 
     /** A knowledge base over a workspace folder (source type "folder"). */
-    public Map<String, Object> putKnowledgeBase(String tenant, String actor, String name, String folder, Set<String> access) throws IOException {
+    public KnowledgeBaseService.KbSaved putKnowledgeBase(String tenant, String actor, String name, String folder, Set<String> access) throws IOException {
         return kbs.put(tenant, actor, name, "folder", Json.object().put("folder", folder), access);
     }
 
@@ -72,6 +72,11 @@ public class AgentService {
 
     public Optional<RunState> run(String tenant, String id) {
         return runtime.run(tenant, id).map(RunState::of);
+    }
+
+    /** Recent agentic runs, newest first; {@code agent} limits it to one agent, any version. */
+    public List<RunState> runs(String tenant, String agent, int limit) {
+        return runtime.runs(tenant, agent, limit).stream().map(RunState::of).toList();
     }
 
     public boolean cancel(String tenant, String actor, String id) {

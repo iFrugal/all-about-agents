@@ -5,7 +5,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -67,8 +66,11 @@ public class ApiKeyService {
         audit.record(tenant, actor, "api_key.revoke", id, null);
     }
 
-    public List<Map<String, Object>> list(String tenant) {
+    /** A key as an admin sees it. The key itself is never stored, only its first characters. */
+    public record KeyRow(String id, String name, Role role, String prefix, Timestamp createdAt, Timestamp revokedAt, Timestamp lastUsedAt) {}
+
+    public List<KeyRow> list(String tenant) {
         return jdbc.sql("select id, name, role, prefix, created_at, revoked_at, last_used_at from api_keys where tenant_id = ? order by created_at")
-                .param(tenant).query().listOfRows();
+                .param(tenant).query(KeyRow.class).list();
     }
 }

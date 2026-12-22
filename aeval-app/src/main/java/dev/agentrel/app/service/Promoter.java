@@ -39,7 +39,7 @@ public class Promoter {
 
     public ObjectNode promote(String tenant, String actor, String traceId, String datasetPath, String caseId, List<String> expect)
             throws IOException {
-        Trace t = traces.find(tenant, traceId).orElseThrow(() -> new IllegalArgumentException("no trace " + traceId));
+        Trace t = traces.findAny(tenant, traceId).orElseThrow(() -> new IllegalArgumentException("no trace " + traceId));
         Path file = workspace.resolveForWrite(datasetPath, ".jsonl");
         ObjectNode c = Json.object();
         c.put("id", caseId == null || caseId.isBlank() ? "prod-" + traceId : caseId);

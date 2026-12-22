@@ -3,9 +3,7 @@ package dev.agentrel.app.platform;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -84,11 +82,11 @@ public class Retention {
         return jdbc.sql("select distinct tenant_id from experiments union select distinct tenant_id from traces").query(String.class).list();
     }
 
-    public Map<String, Object> settings() {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("traceDays", traceDays);
-        m.put("experimentDays", experimentDays);
-        return m;
+    /** Days to keep data; 0 means keep forever. */
+    public record Settings(int traceDays, int experimentDays) {}
+
+    public Settings settings() {
+        return new Settings(traceDays, experimentDays);
     }
 
     private static Timestamp ts(Instant now, int days) {

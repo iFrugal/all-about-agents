@@ -1,7 +1,6 @@
 package dev.agentrel.app.harness.store.jdbc;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -43,8 +42,8 @@ public class JdbcAgentStore implements AgentStore {
     }
 
     @Override
-    public List<Map<String, Object>> list(String tenant) {
+    public List<AgentRow> list(String tenant) {
         return jdbc.sql("select name, version, kind, created_by, created_at from agents where tenant_id = ? order by name, created_at desc")
-                .param(tenant).query().listOfRows();
+                .param(tenant).query(AgentRow.class).list();
     }
 }

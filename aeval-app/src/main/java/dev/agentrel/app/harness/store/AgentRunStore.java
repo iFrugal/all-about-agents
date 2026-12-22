@@ -15,6 +15,6 @@ public interface AgentRunStore {
 
     Optional<RunState> find(String tenant, String id);
 
-    /** Newest first. */
-    List<RunState> list(String tenant, int limit);
+    /** Newest first; {@code agent} limits it to one agent, any version, and null means every agent. */
+    List<RunState> list(String tenant, String agent, int limit);
 }

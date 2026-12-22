@@ -36,9 +36,11 @@ public class PlatformAudit {
                 .params(tenant, actor, action, target, d, prev, hash).update();
     }
 
-    public List<Map<String, Object>> recent(String tenant, int limit) {
+    public record Entry(long seq, String actor, String action, String target, String detailJson, java.sql.Timestamp createdAt) {}
+
+    public List<Entry> recent(String tenant, int limit) {
         return jdbc.sql("select seq, actor, action, target, detail_json, created_at from platform_audit where tenant_id = ? order by seq desc limit ?")
-                .params(tenant, limit).query().listOfRows();
+                .params(tenant, limit).query(Entry.class).list();
     }
 
     /** Returns null when the chain is intact, or the sequence number where it breaks. */

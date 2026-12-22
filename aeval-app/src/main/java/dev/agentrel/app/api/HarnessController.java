@@ -1,10 +1,13 @@
 package dev.agentrel.app.api;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,12 +24,16 @@ import org.springframework.web.server.ResponseStatusException;
 
 import dev.agentrel.app.harness.AgentDefinition;
 import dev.agentrel.app.harness.AgentService;
+import dev.agentrel.app.harness.KnowledgeBaseService;
+import dev.agentrel.app.harness.store.AgentStore;
 import dev.agentrel.app.platform.Metering;
 import dev.agentrel.app.tenancy.Principal;
 import dev.agentrel.app.tenancy.Role;
 import dev.agentrel.core.json.Json;
 import dev.agentrel.core.security.SecretRedactor;
+import dev.agentrel.core.model.Usage;
 import dev.agentrel.harness.api.ApiAgent;
+import dev.agentrel.harness.kb.KbIndex;
 import jakarta.servlet.http.HttpServletRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -37,81 +44,129 @@ import tools.jackson.databind.node.ObjectNode;
 public class HarnessController {
 
     private final AgentService agents;
+    private final KnowledgeBaseService kbs;
     private final dev.agentrel.app.providers.ProviderRegistry providers;
 
-    public HarnessController(AgentService agents, dev.agentrel.app.providers.ProviderRegistry providers) {
+    public HarnessController(AgentService agents, KnowledgeBaseService kbs, dev.agentrel.app.providers.ProviderRegistry providers) {
+        this.kbs = kbs;
         this.agents = agents;
         this.providers = providers;
     }
 
     /** Configured LLM providers and whether their credentials are present. Never returns a key. */
+    @Operation(summary = "List LLM providers and whether each is ready. Never returns a key")
     @GetMapping("/providers")
-    public List<dev.agentrel.app.providers.ProviderRegistry.Status> providers(HttpServletRequest req) {
+    public List<dev.agentrel.app.providers.ProviderRegistry.Status> listProviders(HttpServletRequest req) {
         Principal.of(req).require(Role.EDITOR);
         return providers.status();
     }
 
+    @Operation(summary = "Save a new version of an agent. Saved versions never change")
     @PostMapping("/agents")
-    public AgentService.Saved save(HttpServletRequest req, @RequestBody AgentDefinition def) {
+    public AgentService.Saved saveAgent(HttpServletRequest req, @RequestBody AgentDefinition def) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         return agents.save(p.tenant(), p.actor(), def);
     }
 
+    @Operation(summary = "List every saved agent version")
     @GetMapping("/agents")
-    public List<Map<String, Object>> list(HttpServletRequest req) {
+    public List<AgentStore.AgentRow> listAgents(HttpServletRequest req) {
         return agents.list(Principal.of(req).require(Role.VIEWER).tenant());
     }
 
+    @Operation(summary = "Get an agent definition, the newest version unless one is given")
     @GetMapping("/agents/{name}")
-    public AgentDefinition get(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version) {
+    public AgentDefinition getAgent(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         return agents.find(p.tenant(), name, version).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public record KbRequest(String folder, Set<String> access) {}
 
+    @Operation(summary = "Create or re-index a knowledge base from a workspace folder")
     @PutMapping("/knowledge-bases/{name}")
-    public Map<String, Object> putKb(HttpServletRequest req, @PathVariable String name, @RequestBody KbRequest body) throws Exception {
+    public KnowledgeBaseService.KbSaved putKnowledgeBase(HttpServletRequest req, @PathVariable String name, @RequestBody KbRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         return agents.putKnowledgeBase(p.tenant(), p.actor(), name, body.folder(), body.access());
     }
 
+    /** {@code folder} is set for source type "folder"; {@code access} empty means everyone in the tenant. */
+    public record KbRow(String name, String sourceType, String folder, List<String> access) {}
+
+    @Operation(summary = "List knowledge bases")
+    @GetMapping("/knowledge-bases")
+    public List<KbRow> listKnowledgeBases(HttpServletRequest req) {
+        return kbs.list(Principal.of(req).require(Role.VIEWER).tenant()).stream()
+                .map(k -> new KbRow(k.name(), k.sourceType(), k.sourceOptions().path("folder").asString(null), k.access().stream().sorted().toList()))
+                .toList();
+    }
+
+    /** {@code groups} are the access groups to search as, as in an agentic run. */
+    public record KbSearchRequest(String query, Integer topK, KbIndex.Mode mode, Set<String> groups) {}
+
+    @Operation(summary = "Search a knowledge base the way an agent would")
+    @PostMapping("/knowledge-bases/{name}/search")
+    public List<KbIndex.Result> searchKnowledgeBase(HttpServletRequest req, @PathVariable String name, @RequestBody KbSearchRequest body) {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        if (body.query() == null || body.query().isBlank()) throw new IllegalArgumentException("query is required");
+        int k = body.topK() == null ? 4 : Math.clamp(body.topK(), 1, 50);
+        KbIndex kb = kbs.get(p.tenant(), name);
+        if (kb == null) throw new IllegalArgumentException("no knowledge base " + name);
+        return kb.search(body.query(), k, body.mode() == null ? KbIndex.Mode.HYBRID : body.mode(),
+                body.groups() == null ? Set.of() : body.groups());
+    }
+
     /** API mode: {instructions?, data?, prompt} in, {output, valid, errors, model, traceId} out. 422 when the output fails its schema. */
+    @Operation(summary = "Call an API-mode agent and get structured output")
+    @ApiResponse(responseCode = "200", description = "The output matches the agent's schema")
+    @ApiResponse(responseCode = "422", description = "The output failed its schema: see errors", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
     @PostMapping("/agents/{name}/invoke")
-    public ResponseEntity<Map<String, Object>> invoke(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version,
+    public ResponseEntity<InvokeResult> invokeAgent(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version,
                                                       @RequestBody ApiAgent.Request body) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var res = agents.invoke(p.tenant(), p.actor(), name, version, body);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("output", res.output());
-        out.put("valid", res.valid());
-        out.put("errors", res.errors());
-        out.put("model", res.model());
-        out.put("requestId", res.trace().caseId());
-        out.put("usage", res.trace().usage());
-        return ResponseEntity.status(res.valid() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(out);
+        return ResponseEntity.status(res.valid() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(
+                new InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage()));
     }
 
-    public record RunRequest(String task, String version, Set<String> groups) {}
+    /** {@code requestId} also finds the stored trace: GET /traces/{requestId}. */
+    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage) {}
 
+    public record AgentRunRequest(String task, String version, Set<String> groups) {}
+
+    @Operation(summary = "Start an agentic run")
+    @ApiResponse(responseCode = "202", description = "Started. Poll the run for its result")
     @PostMapping("/agents/{name}/runs")
-    public ResponseEntity<Map<String, String>> start(HttpServletRequest req, @PathVariable String name, @RequestBody RunRequest body) {
+    public ResponseEntity<RunStarted> startAgentRun(HttpServletRequest req, @PathVariable String name, @RequestBody AgentRunRequest body) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         if (body.task() == null || body.task().isBlank()) throw new IllegalArgumentException("task is required");
         String id = agents.start(p.tenant(), p.actor(), name, body.version(), body.task(), body.groups() == null ? Set.of() : body.groups());
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("runId", id, "status", "running"));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(new RunStarted(id, "running"));
     }
 
+    public record RunStarted(String runId, String status) {}
+
+    public record CancelResult(String runId, boolean cancelRequested) {}
+
+    @Operation(summary = "List agentic runs, newest first")
+    @GetMapping("/agent-runs")
+    public List<AgentService.RunState> listAgentRuns(HttpServletRequest req, @RequestParam(required = false) String agent,
+                                                     @RequestParam(defaultValue = "50") int limit) {
+        return agents.runs(Principal.of(req).require(Role.VIEWER).tenant(), agent, Math.clamp(limit, 1, 500));
+    }
+
+    @Operation(summary = "Get the state of an agentic run")
     @GetMapping("/agent-runs/{id}")
-    public AgentService.RunState run(HttpServletRequest req, @PathVariable String id) {
+    public AgentService.RunState getAgentRun(HttpServletRequest req, @PathVariable String id) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         return agents.run(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    @Operation(summary = "Ask an agentic run to stop")
     @DeleteMapping("/agent-runs/{id}")
-    public Map<String, Object> cancel(HttpServletRequest req, @PathVariable String id) {
+    public CancelResult cancelAgentRun(HttpServletRequest req, @PathVariable String id) {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        return Map.of("runId", id, "cancelRequested", agents.cancel(p.tenant(), p.actor(), id));
+        return new CancelResult(id, agents.cancel(p.tenant(), p.actor(), id));
     }
 
     // ---- MCP (Streamable HTTP, JSON responses) ------------------------------------------------------
@@ -122,6 +177,7 @@ public class HarnessController {
      * Exposes this tenant's API-mode agents as MCP tools ("agent_<name>"), so any MCP client can call them with
      * the caller's own key and role. Same authentication, quotas, tracing and output validation as /invoke.
      */
+    @Operation(summary = "MCP endpoint (Streamable HTTP): API-mode agents as tools")
     @PostMapping("/mcp")
     public ResponseEntity<JsonNode> mcp(HttpServletRequest req, @RequestBody JsonNode msg) {
         Principal p = Principal.of(req).require(Role.VIEWER);
@@ -146,8 +202,8 @@ public class HarnessController {
                     var tools = res.putObject("result").putArray("tools");
                     java.util.Set<String> seen = new java.util.HashSet<>();
                     for (var row : agents.list(p.tenant())) {
-                        String name = (String) row.get("name");
-                        if (!"api".equals(row.get("kind")) || !seen.add(name)) continue;
+                        String name = row.name();
+                        if (!"api".equals(row.kind()) || !seen.add(name)) continue;
                         var def = agents.find(p.tenant(), name, null).orElseThrow();
                         var t = tools.addObject().put("name", "agent_" + name.replace('-', '_'))
                                 .put("description", "Agent " + name + "@" + def.version() + ". " + firstLine(def.api().instructions()));

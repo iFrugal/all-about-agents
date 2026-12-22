@@ -126,7 +126,9 @@ class ReviewAndCalibrationTest {
         }
         assertThat(reviews.queue("default", ReviewService.OPEN, 100)).isEmpty();
         var detail = reviews.detail("default", reviews.queue("default", ReviewService.LABELED, 1).get(0).id()).orElseThrow();
-        assertThat(detail).containsKeys("judge", "output", "labels");
+        assertThat(detail.judge()).isNotNull();
+        assertThat(detail.output()).isNotNull();
+        assertThat(detail.labels()).isNotEmpty();
 
         // 3. Calibrate: 38 of 40 agree, kappa 0.9, so the judge may gate.
         String key = ReviewService.judgeKey(p.loaded().config().scorers().get(0), p.loaded().config().judgeOrDefault());
@@ -158,7 +160,7 @@ class ReviewAndCalibrationTest {
         assertThatThrownBy(() -> promoter.promote("other", "test", id, "datasets/promoted.jsonl", null, List.of())).isInstanceOf(IllegalArgumentException.class);
 
         // Every label, calibration and promotion is in the audit chain, and the chain is intact.
-        assertThat(audit.recent("default", 200)).extracting(m -> m.get("action")).contains("label.put", "calibration.labels",
+        assertThat(audit.recent("default", 200)).extracting(m -> m.action()).contains("label.put", "calibration.labels",
                 "calibration.recheck", "dataset.promote", "review.enqueue");
         assertThat(audit.verify("default")).isNull();
     }

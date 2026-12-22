@@ -4,7 +4,6 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -96,7 +95,10 @@ public class Metering {
                 .params(tenant, Date.valueOf(today().minusDays(days))).query(Day.class).list();
     }
 
-    public Map<String, Object> limits() {
-        return Map.of("caseRunsPerDay", maxCaseRunsPerDay, "costUsdPerDay", maxCostPerDay);
+    /** Daily limits per tenant; 0 means no limit. */
+    public record Limits(int caseRunsPerDay, double costUsdPerDay) {}
+
+    public Limits limits() {
+        return new Limits(maxCaseRunsPerDay, maxCostPerDay);
     }
 }

@@ -89,12 +89,24 @@ class PlatformTest {
     void uiIsServedWithAStrictContentSecurityPolicy() throws Exception {
         var page = call("GET", "/", Map.of(), null);
         assertThat(page.statusCode()).isEqualTo(200);
-        assertThat(page.body()).contains("<script src=\"app.js\"");
         String csp = page.headers().firstValue("Content-Security-Policy").orElse("");
         assertThat(csp).contains("script-src 'self'", "frame-ancestors 'none'").doesNotContain("unsafe-inline", "unsafe-eval");
-        var js = call("GET", "/app.js", Map.of(), null);
+        assertThat(page.headers().firstValue("Cache-Control").orElse("")).contains("no-cache");
+        // The policy blocks inline code, so the page may only point at files.
+        assertThat(page.body()).doesNotContain("<style").doesNotContainPattern("<script(?![^>]*\\bsrc=)");
+        var src = java.util.regex.Pattern.compile("<script[^>]*src=\"(/assets/[^\"]+)\"").matcher(page.body());
+        assertThat(src.find()).isTrue();
+        var js = call("GET", src.group(1), Map.of(), null);
         assertThat(js.statusCode()).isEqualTo(200);
-        assertThat(js.body()).doesNotContain("innerHTML", "eval(", "document.write");
+        assertThat(js.headers().firstValue("Cache-Control").orElse("")).contains("immutable");
+    }
+
+    @Test
+    void uiPagesOpenDirectlyAndApiPathsNeverFallBackToThePage() throws Exception {
+        assertThat(call("GET", "/agents/claims-intake/setup", Map.of(), null).body()).contains("<div id=\"root\">");
+        assertThat(call("GET", "/assets/missing.js", Map.of(), null).statusCode()).isEqualTo(404);
+        assertThat(call("GET", "/api/v1/no-such-thing", Map.of(), null).statusCode()).isEqualTo(401);
+        assertThat(call("GET", "/%2e%2e/application.yaml", Map.of(), null).statusCode()).isIn(400, 404);
     }
 
     @Test

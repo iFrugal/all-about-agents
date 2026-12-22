@@ -4,7 +4,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,7 +96,7 @@ public class CanaryService {
         }
     }
 
-    public List<Map<String, Object>> alerts(String tenant, int limit) {
+    public List<AlertSink.AlertRow> alerts(String tenant, int limit) {
         return alerts.recent(tenant, limit);
     }
 }

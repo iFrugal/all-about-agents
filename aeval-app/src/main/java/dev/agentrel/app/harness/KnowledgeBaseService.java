@@ -25,6 +25,8 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class KnowledgeBaseService {
 
+    public record KbSaved(String name, int documents, int chunks) {}
+
     private final KnowledgeBaseStore store;
     private final Map<String, KbSourceFactory> sources = new LinkedHashMap<>();
     private final KbIndexFactory indexes;
@@ -38,7 +40,7 @@ public class KnowledgeBaseService {
         this.audit = audit;
     }
 
-    public Map<String, Object> put(String tenant, String actor, String name, String sourceType, JsonNode options, Set<String> access) throws IOException {
+    public KbSaved put(String tenant, String actor, String name, String sourceType, JsonNode options, Set<String> access) throws IOException {
         if (name == null || !name.matches("[a-z][a-z0-9-]{1,60}")) throw new IllegalArgumentException("knowledge base name must be lowercase letters, digits and '-'");
         KbSourceFactory source = source(sourceType);
         Set<String> groups = access == null ? Set.of() : Set.copyOf(access);
@@ -47,7 +49,7 @@ public class KnowledgeBaseService {
         store.put(tenant, new KbRecord(name, source.type(), options, groups));
         loaded.put(tenant + "/" + name, kb);
         audit.record(tenant, actor, "kb.put", name, Json.object().put("source", source.type()).put("documents", docs).put("chunks", kb.size()));
-        return Map.of("name", name, "documents", docs, "chunks", kb.size());
+        return new KbSaved(name, docs, kb.size());
     }
 
     /** The loaded index, built from its source on first use; null when the tenant has no such knowledge base. */
