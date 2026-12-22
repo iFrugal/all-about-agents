@@ -6,7 +6,7 @@ import { q } from '../api/queries';
 import type { ConfigRow, ExperimentRow } from '../api/types';
 import { useSession } from '../app/session';
 import { pct, when } from '../lib/format';
-import { Button, Card, Chip, ErrorNotice, Notice, Table } from './ui';
+import { Button, ButtonLink, Card, Chip, ErrorNotice, Notice, Table } from './ui';
 
 export const PassChip = ({ passed }: { passed: boolean }) => (
   <Chip tone={passed ? 'ok' : 'bad'}>{passed ? 'Passed' : 'Below the bar'}</Chip>
@@ -73,17 +73,23 @@ export function ConfigsCard({ configs, title, hint }: { configs: ConfigRow[]; ti
           {
             head: 'Actions',
             quiet: true,
-            cell: (c) =>
-              can('EDITOR') ? (
-                <Button
-                  small
-                  aria-label={`Run ${c.path}`}
-                  busy={start.isPending && start.variables === c.path}
-                  onClick={() => start.mutate(c.path)}
-                >
-                  Run
-                </Button>
-              ) : null,
+            cell: (c) => (
+              <span className="actions">
+                {can('EDITOR') ? (
+                  <Button
+                    small
+                    aria-label={`Run ${c.path}`}
+                    busy={start.isPending && start.variables === c.path}
+                    onClick={() => start.mutate(c.path)}
+                  >
+                    Run
+                  </Button>
+                ) : null}
+                <ButtonLink small to={`/suites/edit?path=${encodeURIComponent(c.path)}`} aria-label={`Open ${c.path}`}>
+                  {can('ADMIN') ? 'Edit' : 'View'}
+                </ButtonLink>
+              </span>
+            ),
           },
         ]}
       />

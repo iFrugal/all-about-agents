@@ -71,7 +71,8 @@ public class OpenApiConfig {
             Map.entry("JudgeSpec", List.of("provider", "model")),
             Map.entry("NoteRequest", List.of("caseId")),
             Map.entry("JudgeCheckRequest", List.of("config", "scorer", "cron")),
-            Map.entry("SuggestRequest", List.of("dataset", "generator")));
+            Map.entry("SuggestRequest", List.of("dataset", "generator")),
+            Map.entry("SuiteSave", List.of("path", "yaml")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -111,7 +112,8 @@ public class OpenApiConfig {
             Map.entry("Metering", "Usage"), Map.entry("Retention", "Retention"), Map.entry("Attribution", "Attribution"),
             Map.entry("ApiKeyService", "ApiKey"), Map.entry("ProviderRegistry", "Provider"), Map.entry("PlatformAudit", "Audit"),
             Map.entry("ApiAgent", "Invoke"), Map.entry("RouteSpec", "Route"), Map.entry("McpServers", "Mcp"), Map.entry("OnlineEvals", "Online"),
-            Map.entry("FailureClusters", "Failure"));
+            Map.entry("FailureClusters", "Failure"),
+            Map.entry("SuiteFiles", "Suite"));
 
     private static final String ANY = "Any JSON value";
 

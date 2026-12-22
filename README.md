@@ -143,6 +143,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Edit suites in the UI**: `GET /suites/source?path=` and `PUT /suites` (admin; the workspace is shared by every
+  tenant). A save names the version it replaces (`baseHash`), so concurrent edits get 409 instead of overwriting.
+  Suites saved this way are checked like any config and may not use the `command` scorer, the `http` target or
+  `${env:...}`; suites that do stay file-only.
 - **Synthetic cases with human approval**: `POST /dataset-suggestions` asks a generator model for new cases
   modelled on a JSONL dataset's own (never its holdout cases). They wait as suggestions; a person approves (and can
   edit) or rejects each one on the Suggested cases page, and only approved cases are appended, tagged `synthetic`.

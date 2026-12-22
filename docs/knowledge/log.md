@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Suite editing (SuiteFiles, /suites; admin only; command scorer, http target and env refs stay file-only).
 * 2026-12-23 - Subagents (runtime agentic.Subagent, AgenticAgent.CALLER, cycle and depth checks in AgentRuntime).
 * 2026-12-23 - Synthetic cases with human approval (CaseProposalStore, V18 case_proposals, CaseSuggestions, /dataset-suggestions).
 * 2026-12-23 - Judge ensembles (llm_judge judges + combine; calibration key covers every judge).

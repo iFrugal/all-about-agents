@@ -80,6 +80,8 @@ const pages: RouteObject[] = [
     path: 'reviews/:id',
     lazy: async () => ({ Component: (await import('./pages/evals/ReviewPages')).ReviewItemPage }),
   },
+  { path: 'suites/edit', lazy: async () => ({ Component: (await import('./pages/evals/SuitePage')).SuitePage }) },
+  { path: 'suites/new', lazy: async () => ({ Component: (await import('./pages/evals/SuitePage')).SuitePage }) },
   {
     path: 'suggested-cases',
     lazy: async () => ({ Component: (await import('./pages/evals/SuggestedCasesPage')).SuggestedCasesPage }),

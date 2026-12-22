@@ -363,3 +363,26 @@ test('lets an agentic agent call another agent', async ({ page, request }) => {
     .poll(async () => (await get<{ agent: { tools: string[] } }>(request, '/agents/team-lead')).agent.tools)
     .toEqual(['subagent_returns-helper']);
 });
+
+test('creates and edits an eval suite in the browser', async ({ page }) => {
+  await signIn(page, '/evals');
+  await page.getByRole('link', { name: 'New suite' }).click();
+  await page.getByLabel('File').fill('greeting-suite.yaml');
+  await page
+    .getByLabel('Suite')
+    .fill(
+      'name: greeting-suite\ndataset: datasets/claims.jsonl\ntarget: {type: agent, options: {agent: claims-intake}}\nscorers:\n  - {name: has-text, type: contains}\n',
+    );
+  await page.getByRole('button', { name: 'Create the suite' }).click();
+  await expect(page).toHaveURL(/suites\/edit\?path=greeting-suite.yaml/);
+  await expectAccessible(page);
+  const editor = page.getByLabel('Suite');
+  await editor.fill((await editor.inputValue()).replace('name: greeting-suite', 'name: greeting-suite-v2'));
+  await page.getByRole('button', { name: 'Save the suite' }).click();
+  await expect(page.getByText('Runs started from now on use this version.')).toBeVisible();
+  await editor.fill((await editor.inputValue()).replace('type: contains', 'type: command'));
+  await page.getByRole('button', { name: 'Save the suite' }).click();
+  await expect(page.getByText(/cannot use the command scorer/)).toBeVisible();
+  await page.goto('/evals');
+  await expect(page.getByRole('link', { name: 'Open greeting-suite.yaml' })).toBeVisible();
+});

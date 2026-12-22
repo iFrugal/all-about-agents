@@ -4,6 +4,7 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Edit eval suites in the UI (`SuiteFiles`, `/suites`), with version checks and no shell, HTTP-target or env access.
 - Subagents: an agentic agent can call another as `subagent_<name>`, inside its caller's budget, scopes and cancellation.
 - Synthetic dataset cases with human approval (`CaseProposalStore`, V18, `/dataset-suggestions`, Suggested cases page).
 - Judge ensembles: `llm_judge` with `judges` and `combine` (majority, mean, all).

@@ -3105,6 +3105,80 @@
         "summary" : "Set a secret. The value is encrypted and can never be read back"
       }
     },
+    "/api/v1/suites" : {
+      "put" : {
+        "operationId" : "save",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuiteSave"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Create or change an eval suite; refused if the file changed since it was read"
+      }
+    },
+    "/api/v1/suites/source" : {
+      "get" : {
+        "operationId" : "read",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Read an eval suite's YAML, with the hash to send back when saving"
+      }
+    },
     "/api/v1/traces" : {
       "get" : {
         "operationId" : "listTraces",
@@ -5711,6 +5785,34 @@
           }
         },
         "required" : [ "createdAt", "dataset", "decidedAt", "decidedBy", "guidance", "id", "note", "proposedCase", "source", "status", "suggestedBy" ]
+      },
+      "SuiteSave" : {
+        "properties" : {
+          "baseHash" : {
+            "type" : [ "string", "null" ]
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "path", "yaml" ]
+      },
+      "SuiteSource" : {
+        "properties" : {
+          "hash" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "hash", "path", "yaml" ]
       },
       "Summary" : {
         "properties" : {
