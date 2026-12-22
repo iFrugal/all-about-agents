@@ -215,7 +215,7 @@ class AgentBehaviourTest {
 
         // An eval names the groups in its config, for both kinds of agent and for a conversation.
         Files.writeString(ws.resolve("datasets/hr.jsonl"), "{\"id\":\"b7\",\"input\":\"What does band seven earn?\",\"expectations\":{\"says\":[\"found\"]}}\n");
-        Files.writeString(ws.resolve("datasets/hr-chat.jsonl"), "{\"id\":\"b7\",\"input\":{\"scenario\":{\"turns\":[\"What does band seven earn?\"]}},\"expectations\":{\"says\":[\"found\"]}}\n");
+        Files.writeString(ws.resolve("datasets/hr-chat.jsonl"), "{\"id\":\"b7\",\"input\":{\"scenario\":{\"turns\":[{\"say\":\"What does band seven earn?\"}]}},\"expectations\":{\"says\":[\"found\"]}}\n");
         String config = """
                 name: %s
                 dataset: datasets/%s.jsonl
@@ -227,5 +227,57 @@ class AgentBehaviourTest {
         Files.writeString(ws.resolve("hr-chat.yaml"), config.formatted("hr-chat", "hr-chat",
                 "{type: conversation, options: {agent: {type: agent, options: {agent: hr-loop, groups: [hr]}}}}"));
         for (String c : List.of("hr", "hr-loop", "hr-chat")) assertThat(api.eval(c + ".yaml").at("/summary/passed").asInt()).as(c).isEqualTo(1);
+    }
+
+    @Test
+    void aConversationReachesAnApiModeAgent() throws Exception {
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        catalog.register(new ScriptedModel("test:chat", r -> {
+            String user = r.messages().get(1).content();
+            seen.add(user);
+            return reply(user.startsWith("My order number is") ? "Order found" : "Which order?");
+        }));
+        var api = TestApi.tenant(port, "chat");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"chat","version":"1","route":{"fallback":["test:chat"]}}}""");
+        Files.writeString(ws.resolve("datasets/chat.jsonl"),
+                "{\"id\":\"c1\",\"input\":{\"scenario\":{\"turns\":[{\"say\":\"Where is my parcel?\"},{\"say\":\"My order number is A1\"}]}},\"expectations\":{\"says\":[\"Order found\"]}}\n");
+        Files.writeString(ws.resolve("chat.yaml"), """
+                name: chat
+                dataset: datasets/chat.jsonl
+                target: {type: conversation, options: {agent: {type: agent, options: {agent: chat}}}}
+                scorers: [{name: says, type: contains}]
+                """);
+        assertThat(api.eval("chat.yaml").at("/summary/passed").asInt()).isEqualTo(1);
+        // The newest message is the prompt; what was said before it comes along as data.
+        assertThat(seen.get(0)).isEqualTo("Where is my parcel?");
+        assertThat(seen.get(1)).startsWith("My order number is A1").contains("conversation").contains("Where is my parcel?").contains("Which order?");
+    }
+
+    @Test
+    void aFailedAgentCallStillCountsItsTokensInTheRun() throws Exception {
+        // The model calls a tool on every step, so the run ends at its step limit: an error, after two paid calls.
+        catalog.register(new ScriptedModel("test:looper", r -> calls("kb_search", "{\"query\":\"again\"}")));
+        kb("loop", "# Nothing\n\nNothing here.");
+        var api = TestApi.tenant(port, "looper");
+        api.ok("PUT", "/knowledge-bases/loop", "{\"folder\":\"kb/loop\"}");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"looper","version":"1","route":{"fallback":["test:looper"]},"tools":["kb_search"],"maxSteps":2},
+                 "knowledgeBase":{"knowledgeBase":"loop"}}""");
+        Files.writeString(ws.resolve("datasets/loop.jsonl"), "{\"id\":\"l1\",\"input\":\"Go\",\"expectations\":{\"says\":[\"x\"]}}\n");
+        Files.writeString(ws.resolve("loop.yaml"), """
+                name: loop
+                dataset: datasets/loop.jsonl
+                target: {type: agent, retries: 1, options: {agent: looper}}
+                scorers: [{name: says, type: contains}]
+                """);
+        JsonNode run = api.eval("loop.yaml");
+        assertThat(run.at("/summary/errors").asInt()).isEqualTo(1);
+        // Two attempts of two calls each, 10 tokens in and 2 out per call.
+        JsonNode usage = api.get("/experiments/" + run.path("id").asString() + "/results").get(0).at("/trace/usage");
+        assertThat(usage.path("inputTokens").asInt()).isEqualTo(40);
+        assertThat(usage.path("outputTokens").asInt()).isEqualTo(8);
+        JsonNode day = api.get("/usage").at("/days/0");
+        assertThat(day.path("inputTokens").asInt()).as("counted once in the tenant's usage").isEqualTo(40);
     }
 }

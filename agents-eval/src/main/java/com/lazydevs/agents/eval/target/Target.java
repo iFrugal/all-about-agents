@@ -19,5 +19,9 @@ public interface Target {
         return false;
     }
 
+    /**
+     * Calls the agent once. Any exception makes this attempt fail; throw a {@link TargetFailure} when the tokens that the
+     * failed call used are known.
+     */
     TargetResponse invoke(EvalCase evalCase, int trial) throws Exception;
 }

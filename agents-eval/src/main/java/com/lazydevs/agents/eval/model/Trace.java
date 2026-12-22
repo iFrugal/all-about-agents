@@ -38,7 +38,13 @@ public record Trace(String schemaVersion, String caseId, int trial, String targe
 
     public static Trace failure(String caseId, int trial, String targetVersion, String status, String error,
                                 Instant start) {
+        return failure(caseId, trial, targetVersion, status, error, start, Usage.ZERO);
+    }
+
+    /** @param usage what the failed calls used, as far as it is known */
+    public static Trace failure(String caseId, int trial, String targetVersion, String status, String error,
+                                Instant start, Usage usage) {
         return new Trace(SCHEMA_VERSION, caseId, trial, targetVersion, status, error, null, List.of(), null,
-                ModelInfo.UNKNOWN, Usage.ZERO, start, Instant.now(), List.of(), List.of());
+                ModelInfo.UNKNOWN, usage, start, Instant.now(), List.of(), List.of());
     }
 }

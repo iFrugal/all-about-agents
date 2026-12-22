@@ -29,12 +29,14 @@ import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.Trace;
+import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.model.VersionStamp;
 import com.lazydevs.agents.eval.scoring.CaseScorer;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
 import com.lazydevs.agents.eval.scoring.ScorerRegistry;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.eval.target.Target;
+import com.lazydevs.agents.eval.target.TargetFailure;
 import com.lazydevs.agents.eval.target.TargetResponse;
 
 /**
@@ -119,6 +121,8 @@ public final class Runner {
         String lastError = null;
         String status = Trace.ERROR;
         Instant start = Instant.now();
+        // Attempts that failed were paid for as well.
+        Usage used = Usage.ZERO;
         for (int attempt = 0; attempt <= retries; attempt++) {
             start = Instant.now();
             Future<TargetResponse> f = pool.submit(LlmCallContext.propagate(() -> target.invoke(c, trial)));
@@ -129,7 +133,7 @@ public final class Runner {
                         r.toolCalls().stream().map(tc -> new com.lazydevs.agents.eval.model.ToolCall(tc.name(),
                                 redactor.redact(tc.arguments()), redactor.redact(tc.result()), tc.decision(),
                                 tc.error() == null ? null : redactor.redact(tc.error()))).toList(),
-                        redactor.redact(r.endState()), r.model(), r.usage(), start, Instant.now(),
+                        redactor.redact(r.endState()), r.model(), used.plus(r.usage()), start, Instant.now(),
                         r.spans().stream().map(this::redact).toList(),
                         r.securityEvents());
             } catch (TimeoutException e) {
@@ -138,11 +142,13 @@ public final class Runner {
                 lastError = "no response within " + timeoutSeconds + " s";
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return Trace.failure(c.id(), trial, target.version(), Trace.ERROR, "interrupted", start);
+                return Trace.failure(c.id(), trial, target.version(), Trace.ERROR, "interrupted", start, used);
             } catch (ExecutionException e) {
                 status = Trace.ERROR;
                 Throwable cause = e.getCause() == null ? e : e.getCause();
-                lastError = redactor.redact(cause.getClass().getSimpleName() + ": " + cause.getMessage());
+                used = used.plus(TargetFailure.usageOf(cause));
+                lastError = redactor.redact(cause instanceof TargetFailure ? cause.getMessage()
+                        : cause.getClass().getSimpleName() + ": " + cause.getMessage());
             }
             if (attempt < retries) {
                 try {
@@ -153,7 +159,7 @@ public final class Runner {
                 }
             }
         }
-        return Trace.failure(c.id(), trial, target.version(), status, lastError, start);
+        return Trace.failure(c.id(), trial, target.version(), status, lastError, start, used);
     }
 
     private Span redact(Span s) {

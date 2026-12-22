@@ -16,4 +16,15 @@ target: {type: agent, options: {agent: triage, version: '2', groups: [support]}}
 `groups` are the knowledge access groups the agent is called with, as in `/invoke` and `/runs`; without them, limited passages stay hidden.
 The agent spec inside a conversation target takes the same options.
 
+# Conversations
+Each turn, the agent is called with `{messages: [{role, content}]}`, the conversation so far.
+An API-mode agent keeps nothing between calls, so its prompt is the newest message, and the earlier ones are in `data.conversation` as untrusted data.
+An agentic agent gets the whole input as its task.
+Any other target type gets the input as it is.
+
+# Failed calls
+A target that knows what a failed call used throws `TargetFailure` with that usage.
+The run adds it to the case, together with the attempts before a successful retry.
+A call that timed out reports nothing, so its tokens are missing from the run; for a platform agent they are still in the tenant's usage.
+
 Used by the [eval experiment flow](../flows/eval-experiment.md).

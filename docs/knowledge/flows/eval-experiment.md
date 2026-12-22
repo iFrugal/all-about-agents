@@ -10,7 +10,8 @@ tags: [flow, eval]
 # Usage
 Every count is made once.
 An eval run adds one run and its case runs; a call to an agent from outside an eval adds one agent call.
-`AgentRuntime` meters the tokens and cost of every call to a platform agent, including failed and repeated calls that no result shows.
+`AgentRuntime` meters the tokens and cost of every call to a platform agent, including failed and repeated calls.
+The run's own totals include those too, except for calls that timed out (see [Target](../interfaces/target.md)).
 For such targets (`Target.usageCounted()`, also conversations with them and stored traces of them) the eval run therefore adds no tokens; for every other target it adds what the responses report.
 `agents.limits.case-runs-per-day` limits case runs and agent calls together: an eval checks all of its cases before it starts, and a call from outside checks one.
 Days recorded before migration `V21` keep their old counts, in which agent calls were part of the runs and case runs.

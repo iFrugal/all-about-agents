@@ -1,5 +1,7 @@
 # Log
 
+* 2026-12-23 - agents-eval: the tokens of failed and repeated agent calls count in the run's own totals (`TargetFailure`).
+* 2026-12-23 - agents-server: a conversation with an API-mode agent sends the newest message as the prompt and the earlier ones as `data.conversation`.
 * 2026-12-23 - agents-runtime: API-mode retrieval searches with the prompt and the caller's data, not the prompt alone.
 * 2026-12-23 - agents-server: an agent target takes `options.groups`; the trace, `notices` of an invoke and `_meta` of an MCP call say when passages were left out for lack of an access group.
 * 2026-12-23 - agents-eval: `ApprovalHandler.answer` says why a call was denied, so the model is told that a person refused it or that nobody answered.
