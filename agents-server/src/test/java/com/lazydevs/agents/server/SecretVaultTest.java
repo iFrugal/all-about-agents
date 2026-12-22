@@ -9,6 +9,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -24,7 +26,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.lazydevs.agents.api.store.SecretStore;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.Usage;
+import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.providers.ModelCatalog;
+import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
 import com.lazydevs.agents.runtime.model.RequestedCall;
 import com.lazydevs.agents.runtime.model.ScriptedModel;
@@ -48,10 +52,15 @@ class SecretVaultTest {
 
     static final String VALUE = "crm-live-7f3a9c2e1b4d";
     static HttpServer mcp;
+    static Path ws;
     static final List<String> keys = new CopyOnWriteArrayList<>();
 
     @BeforeAll
     static void startMcp() throws Exception {
+        ws = Files.createTempDirectory("agents-vault");
+        Files.createDirectories(ws.resolve("datasets"));
+        Files.createDirectories(ws.resolve("kb"));
+        Files.writeString(ws.resolve("kb/crm.md"), "# CRM\n\nHow to reach the CRM.");
         mcp = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mcp.createContext("/mcp", ex -> {
             JsonNode msg = Json.parse(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -88,6 +97,8 @@ class SecretVaultTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         TestDb.use(r, "secrets");
+        r.add("agents.workspace", () -> ws.toString());
+        r.add("agents.home", () -> ws.resolve(".all-about-agents").toString());
     }
 
     @LocalServerPort int port;
@@ -149,6 +160,66 @@ class SecretVaultTest {
         assertThat(call("DELETE", "/api/v1/secrets/crm-key", editor, null).statusCode()).isEqualTo(403);
         assertThat(call("DELETE", "/api/v1/secrets/crm-key", ADMIN, null).statusCode()).isEqualTo(204);
         assertThat(store.find("default", "crm-key")).isEmpty();
+    }
+
+    @Test
+    void aSecretIsRedactedEverywhereFromTheMomentItIsSet() throws Exception {
+        // It has a quote, which JSON escapes, and an address, which counts as personal data: neither may hide it.
+        String value = "vault\"9x7q 10.20.30.40 k2m8p4";
+        String[] parts = {"9x7q", "k2m8p4"};
+        var api = TestApi.tenant(port, "vaulted");
+        api.call("PUT", "/secrets/unused", Json.write(Json.object().put("value", value)));
+        catalog.register(new ScriptedModel("sec:echo", r -> {
+            if (r.messages().getLast().content().contains("fail")) throw new ModelException(ModelException.Kind.UNAVAILABLE, "refused key " + value);
+            return ModelReply.text("ok");
+        }));
+        api.ok("PUT", "/knowledge-bases/crm", "{\"folder\":\"kb\"}");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"echo","version":"1","route":{"fallback":["sec:echo"]},"retrieval":{"knowledgeBase":"crm"}}}""");
+
+        // The prompt, the data, an earlier turn and the search made of them. The search text is cut in the middle of the secret.
+        var body = Json.object().put("prompt", "Reach the CRM with " + value);
+        body.putObject("data").put("note", "x".repeat(1975) + value);
+        body.putArray("messages").addObject().put("role", "user").put("content", "The key is " + value);
+        String id = api.ok("POST", "/agents/echo/invoke", Json.write(body)).path("requestId").asString();
+        String trace = api.call("GET", "/traces/" + id, null).body();
+        assertThat(trace).contains("[REDACTED]").contains("retrieve crm").doesNotContain(parts);
+
+        // The reason of a failed call, to the caller and on the trace.
+        var failed = api.call("POST", "/agents/echo/invoke", Json.write(Json.object().put("prompt", "fail " + value)));
+        assertThat(failed.statusCode()).isEqualTo(503);
+        assertThat(failed.body()).contains("[REDACTED]").doesNotContain(parts);
+        assertThat(api.call("GET", "/traces/" + Json.parse(failed.body()).path("requestId").asString(), null).body()).contains("[REDACTED]").doesNotContain(parts);
+
+        // The reason of a failed scheduled check, and what an eval stores.
+        Files.writeString(ws.resolve("datasets/one.jsonl"), Json.write(Json.object().put("id", "c1").put("input", "fail " + value)) + "\n");
+        Files.writeString(ws.resolve("one.yaml"), "name: one\ndataset: datasets/one.jsonl\ntarget: {type: agent, retries: 0, options: {agent: echo}}\nscorers: [{name: says, type: contains}]\n");
+        String run = api.eval("one.yaml").path("id").asString();
+        assertThat(api.call("GET", "/experiments/" + run + "/results", null).body()).contains("[REDACTED]").doesNotContain(parts);
+        api.ok("PUT", "/baselines/main", "{\"experimentId\":\"" + run + "\"}");
+        api.ok("PUT", "/schedules/daily", "{\"configPath\":\"one.yaml\",\"baseline\":\"main\",\"cron\":\"0 0 6 * * *\"}");
+        Files.writeString(ws.resolve("one.yaml"), "name: one\ndataset: datasets/one.jsonl\ntarget: {type: '" + value + "'}\nscorers: [{name: says, type: contains}]\n");
+        assertThat(api.call("POST", "/schedules/daily/run", null).body()).doesNotContain(parts);
+        assertThat(api.get("/schedules").get(0).path("lastError").asString()).contains("[REDACTED]").doesNotContain(parts);
+    }
+
+    @Test
+    void aSecretSetOnAnotherServerOrBeforeARestartIsRedactedTooWithoutBeingUsed() throws Exception {
+        String value = "set-elsewhere-5t6y7u";
+        // As another server would have stored it, so that nothing in this process has seen the value.
+        byte[] iv = new byte[12];
+        var c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(new byte[32], "AES"), new javax.crypto.spec.GCMParameterSpec(128, iv));
+        c.updateAAD("t9\u0000crm".getBytes(StandardCharsets.UTF_8));
+        byte[] ct = c.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        String stored = "v1:" + java.util.Base64.getEncoder().encodeToString(java.nio.ByteBuffer.allocate(12 + ct.length).put(iv).put(ct).array());
+        var vault = new SecretVault(store, audit, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", n -> null);
+        vault.put("t9", "admin", "keyid", "some-other-value");
+        store.put("t9", new SecretStore.Secret("crm", stored, store.find("t9", "keyid").orElseThrow().keyId(), "x", null));
+        store.put("t9", new SecretStore.Secret("a-broken", "v1:AAAA", store.find("t9", "keyid").orElseThrow().keyId(), "x", null));
+        assertThat(SecretRedactor.global().redact(value)).isEqualTo(value);
+        vault.learn();
+        assertThat(SecretRedactor.global().redact("key " + value)).isEqualTo("key [REDACTED]");
     }
 
     @Test

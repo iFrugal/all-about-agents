@@ -110,11 +110,12 @@ public final class ApiAgent {
     /**
      * What to search for: the prompt, the caller's data and the end of the conversation before it, because a fixed prompt
      * says nothing about this request, and a follow-up such as "and the other one?" nothing without what it follows.
+     * Secrets are removed before the text is cut, because half a secret would not be recognized afterwards.
      */
     static String query(Request req) {
-        String data = Json.asText(req.data());
+        String data = SecretRedactor.global().redact(Json.asText(req.data()));
         if (data.length() > MAX_QUERY_DATA) data = data.substring(0, MAX_QUERY_DATA);
-        String earlier = String.join("\n", req.messages().stream().map(Turn::content).toList());
+        String earlier = SecretRedactor.global().redact(String.join("\n", req.messages().stream().map(Turn::content).toList()));
         if (earlier.length() > MAX_QUERY_DATA) earlier = earlier.substring(earlier.length() - MAX_QUERY_DATA);
         return ((req.prompt() == null ? "" : req.prompt()) + "\n" + data + "\n" + earlier).strip();
     }

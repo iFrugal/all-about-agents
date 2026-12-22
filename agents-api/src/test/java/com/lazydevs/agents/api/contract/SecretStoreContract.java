@@ -37,4 +37,13 @@ public abstract class SecretStoreContract {
         assertThat(s.list("t2")).isEmpty();
         assertThat(s.delete("t2", "crm-token")).isFalse();
     }
+
+    @Test
+    void theServerCanReadEveryTenantsSecretsWithTheirTenant() {
+        SecretStore s = newStore();
+        s.put("all-1", new Secret("crm-token", "v1:AAAA", "k1", "alice", null));
+        s.put("all-2", new Secret("crm-token", "v1:BBBB", "k1", "alice", null));
+        assertThat(s.all()).filteredOn(o -> o.tenant().startsWith("all-")).extracting(o -> o.tenant() + " " + o.secret().ciphertext())
+                .containsExactlyInAnyOrder("all-1 v1:AAAA", "all-2 v1:BBBB");
+    }
 }

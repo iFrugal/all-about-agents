@@ -1,10 +1,11 @@
 package com.lazydevs.agents.eval.security;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,17 +35,26 @@ public final class SecretRedactor {
 
     public static final String MASK = "[REDACTED]";
 
-    private final Set<String> values = ConcurrentHashMap.newKeySet();
+    /** Longest first, so that a secret that contains another one is removed as a whole. */
+    private volatile List<String> values = List.of();
 
     public static SecretRedactor global() {
         return GLOBAL;
     }
 
-    /** Registers an exact secret value. Short values are refused because they would mask ordinary text. */
-    public void register(String secret) {
-        if (secret != null && secret.length() >= 8) {
-            values.add(secret);
+    /**
+     * Registers an exact secret value, also in the form it has inside JSON text. Short values are refused because they
+     * would mask ordinary text.
+     */
+    public synchronized void register(String secret) {
+        if (secret == null || secret.length() < 8 || values.contains(secret)) {
+            return;
         }
+        String json = Json.write(Json.text(secret));
+        Set<String> all = new HashSet<>(values);
+        all.add(secret);
+        all.add(json.substring(1, json.length() - 1));
+        values = all.stream().sorted(Comparator.comparing(String::length).reversed()).toList();
     }
 
     public boolean containsSecret(String text) {

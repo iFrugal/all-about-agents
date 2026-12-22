@@ -6,15 +6,22 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import jakarta.annotation.PostConstruct;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.api.store.SecretStore;
@@ -25,14 +32,15 @@ import com.lazydevs.agents.server.tenancy.PlatformAudit;
 /**
  * Secrets for tool and MCP headers, kept encrypted (AES-256-GCM) with a key from {@code AGENTS_SECRETS_KEY}, never
  * from the database. A value is bound to its tenant and name, so ciphertext copied to another slot does not decrypt.
- * Values can be set and used, never read back; a used value is added to the redactor so it never shows in traces,
- * logs or answers. References look like {@code secret://name}; anything else names an environment variable.
+ * Values can be set and used, never read back. The redactor knows every value (of 8 characters or more), so none shows in
+ * traces, logs or answers. References look like {@code secret://name}; anything else names an environment variable.
  */
 @Service
 public class SecretVault {
 
     public static final String PREFIX = "secret://";
     private static final String VERSION = "v1:";
+    private static final Logger log = LoggerFactory.getLogger(SecretVault.class);
     private static final int IV_BYTES = 12;
 
     private final SecretStore store;
@@ -41,6 +49,8 @@ public class SecretVault {
     private final String keyId;
     private final Function<String, String> env;
     private final SecureRandom random = new SecureRandom();
+    /** The ciphertexts whose values the redactor knows already. */
+    private volatile Set<String> learned = Set.of();
 
     @org.springframework.beans.factory.annotation.Autowired
     public SecretVault(SecretStore store, PlatformAudit audit, @Value("${agents.secrets.key:}") String keyBase64) {
@@ -78,8 +88,36 @@ public class SecretVault {
         }
         if (value == null || value.isEmpty()) throw new IllegalArgumentException("value is required");
         if (value.length() > 8000) throw new IllegalArgumentException("value is longer than 8000 characters");
+        SecretRedactor.global().register(value);
         store.put(tenant, new SecretStore.Secret(name, encrypt(tenant, name, value), keyId, actor, null));
         audit.record(tenant, actor, "secret.put", name, Json.object().put("keyId", keyId));
+    }
+
+    /**
+     * Makes the redactor know every stored value this server can read, whoever set it and whether or not a tool has used it
+     * yet: a caller may paste one into a prompt. Runs at start and then again and again, for secrets set on other servers.
+     */
+    @PostConstruct
+    @Scheduled(fixedDelayString = "${agents.secrets.refresh-ms:30000}", initialDelayString = "${agents.secrets.refresh-ms:30000}")
+    public void learn() {
+        if (key == null) return;
+        Set<String> now = new HashSet<>();
+        try {
+            for (SecretStore.Owned o : store.all()) {
+                SecretStore.Secret s = o.secret();
+                if (!readable(s)) continue;
+                now.add(s.ciphertext());
+                if (learned.contains(s.ciphertext())) continue;
+                try {
+                    SecretRedactor.global().register(decrypt(o.tenant(), s.name(), s.ciphertext()));
+                } catch (IllegalStateException e) {
+                    log.warn("Cannot redact a secret of tenant {}: {}", o.tenant(), e.getMessage());
+                }
+            }
+            learned = now;
+        } catch (RuntimeException e) {
+            log.warn("Could not read the stored secrets to redact them: {}", e.getMessage());
+        }
     }
 
     public boolean delete(String tenant, String actor, String name) {

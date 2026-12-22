@@ -41,6 +41,12 @@ public class JdbcSecretStore implements SecretStore {
     }
 
     @Override
+    public List<Owned> all() {
+        return jdbc.sql("select tenant_id, " + COLS + " from secrets order by tenant_id, name")
+                .query().listOfRows().stream().map(r -> new Owned((String) r.get("tenant_id"), toSecret(r))).toList();
+    }
+
+    @Override
     public boolean delete(String tenant, String name) {
         return jdbc.sql("delete from secrets where tenant_id = ? and name = ?").params(tenant, name).update() > 0;
     }
