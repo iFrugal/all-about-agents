@@ -81,8 +81,8 @@ public class AgentService {
         return runtime.invokeNow(tenant, name, version, req);
     }
 
-    public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
-        return runtime.runNow(tenant, name, version, task);
+    public AgenticAgent.Run runNow(String tenant, String name, String version, String task, Set<String> groups) {
+        return runtime.runNow(tenant, name, version, task, groups);
     }
 
     public String start(String tenant, String actor, String name, String version, String task, Set<String> groups) {

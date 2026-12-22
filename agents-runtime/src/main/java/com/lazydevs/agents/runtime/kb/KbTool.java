@@ -4,6 +4,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.model.SecurityEvent;
+import com.lazydevs.agents.eval.security.RunContext;
 import com.lazydevs.agents.eval.security.SideEffect;
 import com.lazydevs.agents.eval.security.Tool;
 import com.lazydevs.agents.eval.security.ToolPolicy;
@@ -25,7 +27,20 @@ public final class KbTool {
 
     /** The kb_search tool over one index, limited to what {@code groups} may see. */
     public static Tool tool(KbIndex kb, int topK, KbIndex.Mode mode, Set<String> groups, int maxCalls) {
-        return Tool.of(policy(maxCalls), impl(kb, topK, mode, groups));
+        ToolPolicy policy = policy(maxCalls);
+        var search = impl(kb, topK, mode, groups);
+        return new Tool() {
+            @Override public ToolPolicy policy() { return policy; }
+            @Override public JsonNode call(JsonNode args) { return search.apply(args); }
+
+            @Override
+            public JsonNode call(JsonNode args, RunContext run) {
+                // Once per run is enough, however often the agent searches.
+                boolean told = run.events().stream().anyMatch(e -> SecurityEvent.KB_ACCESS_LIMITED.equals(e.type()));
+                if (!told && kb.limitedFor(groups)) run.event(kb.limitedNotice());
+                return call(args);
+            }
+        };
     }
 
     public static Function<JsonNode, JsonNode> impl(KbIndex kb, int topK, KbIndex.Mode mode, Set<String> groups) {

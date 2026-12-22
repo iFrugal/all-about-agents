@@ -1,5 +1,8 @@
 package com.lazydevs.agents.server.harness;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 import com.lazydevs.agents.api.agent.AgentDefinition;
 import com.lazydevs.agents.api.store.TraceRedaction;
 
@@ -10,10 +13,12 @@ import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.target.Target;
 import com.lazydevs.agents.eval.target.TargetResponse;
 import com.lazydevs.agents.runtime.api.ApiAgent;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Evals built in: target type "agent" runs a platform agent by name (options.agent, optional options.version).
  * API mode: case input is a prompt string or {prompt, data, instructions}. Agentic: a task string or {task}.
+ * options.groups lists the knowledge access groups the agent is called with; without it, limited passages stay hidden.
  */
 public final class AgentTarget implements Target {
 
@@ -21,6 +26,7 @@ public final class AgentTarget implements Target {
     private final String tenant;
     private final String name;
     private final String version;
+    private final Set<String> groups;
 
     public AgentTarget(TargetSpec spec, AgentService agents, String tenant) {
         this.agents = agents;
@@ -28,6 +34,19 @@ public final class AgentTarget implements Target {
         this.name = spec.options() == null ? null : spec.options().path("agent").asString(null);
         this.version = spec.options() == null ? null : spec.options().path("version").asString(null);
         if (name == null) throw new IllegalArgumentException("target type agent needs options.agent");
+        this.groups = groups(Json.orNull(spec.options().get("groups")));
+    }
+
+    private static Set<String> groups(JsonNode list) {
+        if (list == null) return Set.of();
+        Set<String> out = new LinkedHashSet<>();
+        boolean names = list.isArray();
+        for (JsonNode g : list) {
+            names &= g.isString();
+            out.add(g.asString(""));
+        }
+        if (!names) throw new IllegalArgumentException("options.groups must be a list of access group names");
+        return out;
     }
 
     @Override
@@ -47,11 +66,11 @@ public final class AgentTarget implements Target {
         var in = c.input();
         Trace t;
         if (AgentDefinition.API.equals(def.kind())) {
-            var req = in.isString() ? new ApiAgent.Request(null, null, in.asString(), null)
-                    : new ApiAgent.Request(in.path("instructions").asString(null), in.get("data"), in.path("prompt").asString(""), null);
+            var req = in.isString() ? new ApiAgent.Request(null, null, in.asString(), groups)
+                    : new ApiAgent.Request(in.path("instructions").asString(null), in.get("data"), in.path("prompt").asString(""), groups);
             t = agents.invokeNow(tenant, name, def.version(), req).trace();
         } else {
-            t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in))).trace();
+            t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in)), groups).trace();
         }
         if (!Trace.OK.equals(t.status())) {
             throw new IllegalStateException(t.error() == null ? "agent run failed" : t.error());

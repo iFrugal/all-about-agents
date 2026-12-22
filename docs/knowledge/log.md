@@ -1,5 +1,7 @@
 # Log
 
+* 2026-12-23 - agents-runtime: API-mode retrieval searches with the prompt and the caller's data, not the prompt alone.
+* 2026-12-23 - agents-server: an agent target takes `options.groups`; the trace, `notices` of an invoke and `_meta` of an MCP call say when passages were left out for lack of an access group.
 * 2026-12-23 - agents-eval: `ApprovalHandler.answer` says why a call was denied, so the model is told that a person refused it or that nobody answered.
 * 2026-12-23 - agents-runtime: an agent or tool saved with a JSON null for its schema has no schema, so an API-mode agent without one accepts plain text.
 * 2026-12-23 - agents-providers: prices per model are configurable; without one the cost of a call is unknown instead of 0.

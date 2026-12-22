@@ -14,6 +14,11 @@ public interface Tool {
     /** Does the work. Arguments have already passed the policy's schema and the guard. */
     JsonNode call(JsonNode args);
 
+    /** Like {@link #call(JsonNode)}, for a tool that also has something to record on the run, such as a security event. */
+    default JsonNode call(JsonNode args, RunContext run) {
+        return call(args);
+    }
+
     default String name() {
         return policy().name();
     }

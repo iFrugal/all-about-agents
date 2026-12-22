@@ -145,4 +145,87 @@ class AgentBehaviourTest {
                 """);
         assertThat(api.eval("refund.yaml").at("/summary/passed").asInt()).isEqualTo(1);
     }
+
+    static void kb(String folder, String... docs) throws Exception {
+        var dir = Files.createDirectories(ws.resolve("kb/" + folder));
+        for (int i = 0; i < docs.length; i++) Files.writeString(dir.resolve("doc" + i + ".md"), docs[i]);
+    }
+
+    static JsonNode span(JsonNode trace, String type) {
+        for (JsonNode s : trace.path("spans")) if (type.equals(s.path("type").asString())) return s;
+        throw new AssertionError("no " + type + " span in " + trace);
+    }
+
+    @Test
+    void retrievalSearchesWithTheCallersDataToo() throws Exception {
+        kb("handbook", "# Parcels\n\nA parcel held at customs needs the import form.", "# Triage\n\nHow this ticket team works and who is on call.");
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        catalog.register(new ScriptedModel("test:triage", r -> {
+            seen.add(r.messages().get(1).content());
+            return reply("ok");
+        }));
+        var api = TestApi.tenant(port, "retrieval");
+        api.ok("PUT", "/knowledge-bases/handbook", "{\"folder\":\"kb/handbook\"}");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"triage","version":"1","route":{"fallback":["test:triage"]},
+                  "retrieval":{"knowledgeBase":"handbook","topK":1,"mode":"BM25"}}}""");
+        String id = api.ok("POST", "/agents/triage/invoke",
+                "{\"prompt\":\"Triage this ticket\",\"data\":{\"message\":\"My parcel is held at customs, which import form is it?\"}}").path("requestId").asString();
+        assertThat(seen.get(0)).contains("needs the import form");
+        assertThat(span(api.get("/traces/" + id), "retrieval").path("input").asString()).startsWith("Triage this ticket").contains("held at customs");
+
+        // A long document is cut, so the search and the trace stay small.
+        id = api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"Triage this ticket\",\"data\":\"" + "customs ".repeat(2000) + "\"}").path("requestId").asString();
+        assertThat(span(api.get("/traces/" + id), "retrieval").path("input").asString().length()).isBetween(1900, 2100);
+    }
+
+    @Test
+    void groupsReachTheKnowledgeBaseAndTheirAbsenceIsExplained() throws Exception {
+        kb("salaries", "# Salary bands\n\nBand seven earns 90000.");
+        catalog.register(new ScriptedModel("test:hr", r -> reply(r.messages().get(1).content().contains("90000") ? "found" : "unknown")));
+        catalog.register(new ScriptedModel("test:hr-loop", r -> toolResult(r.messages()) == null
+                ? calls("kb_search", "{\"query\":\"band seven\"}") : reply(toolResult(r.messages()).contains("90000") ? "found" : "unknown")));
+        var api = TestApi.tenant(port, "groups");
+        api.ok("PUT", "/knowledge-bases/salaries", "{\"folder\":\"kb/salaries\",\"access\":[\"hr\"]}");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"hr","version":"1","route":{"fallback":["test:hr"]},"retrieval":{"knowledgeBase":"salaries"}}}""");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"hr-loop","version":"1","route":{"fallback":["test:hr-loop"]},"tools":["kb_search"]},
+                 "knowledgeBase":{"knowledgeBase":"salaries"}}""");
+
+        // Without the group: nothing is found, and the answer and the trace say why, without what was withheld.
+        JsonNode none = api.ok("POST", "/agents/hr/invoke", "{\"prompt\":\"What does band seven earn?\"}");
+        assertThat(none.path("output").asString()).isEqualTo("unknown");
+        assertThat(none.path("notices").get(0).asString()).contains("salaries").contains("access groups").doesNotContain("90000").doesNotContain("Salary bands");
+        String trace = api.call("GET", "/traces/" + none.path("requestId").asString(), null).body();
+        assertThat(trace).contains("kb_access_limited").doesNotContain("90000").doesNotContain("Salary bands");
+        JsonNode mcp = api.ok("POST", "/mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"agent_hr\","
+                + "\"arguments\":{\"prompt\":\"What does band seven earn?\",\"groups\":[\"hr\"]}}}");
+        assertThat(mcp.at("/result/content/0/text").asString()).as("groups cannot be claimed over MCP").contains("unknown");
+        assertThat(mcp.at("/result/_meta").toString()).contains("access groups");
+        JsonNode loop = api.agentRun("hr-loop", "{\"task\":\"What does band seven earn?\"}");
+        assertThat(loop.path("answer").asString()).isEqualTo("unknown");
+        assertThat(api.call("GET", "/traces/" + loop.path("traceId").asString(), null).body()).contains("kb_access_limited").doesNotContain("90000");
+
+        // With it: as before, and without a notice.
+        JsonNode found = api.ok("POST", "/agents/hr/invoke", "{\"prompt\":\"What does band seven earn?\",\"groups\":[\"hr\"]}");
+        assertThat(found.path("output").asString()).isEqualTo("found");
+        assertThat(found.path("notices").isEmpty()).isTrue();
+        assertThat(api.agentRun("hr-loop", "{\"task\":\"What does band seven earn?\",\"groups\":[\"hr\"]}").path("answer").asString()).isEqualTo("found");
+
+        // An eval names the groups in its config, for both kinds of agent and for a conversation.
+        Files.writeString(ws.resolve("datasets/hr.jsonl"), "{\"id\":\"b7\",\"input\":\"What does band seven earn?\",\"expectations\":{\"says\":[\"found\"]}}\n");
+        Files.writeString(ws.resolve("datasets/hr-chat.jsonl"), "{\"id\":\"b7\",\"input\":{\"scenario\":{\"turns\":[\"What does band seven earn?\"]}},\"expectations\":{\"says\":[\"found\"]}}\n");
+        String config = """
+                name: %s
+                dataset: datasets/%s.jsonl
+                target: %s
+                scorers: [{name: says, type: contains}]
+                """;
+        Files.writeString(ws.resolve("hr.yaml"), config.formatted("hr", "hr", "{type: agent, options: {agent: hr, groups: [hr]}}"));
+        Files.writeString(ws.resolve("hr-loop.yaml"), config.formatted("hr-loop", "hr", "{type: agent, options: {agent: hr-loop, groups: [hr]}}"));
+        Files.writeString(ws.resolve("hr-chat.yaml"), config.formatted("hr-chat", "hr-chat",
+                "{type: conversation, options: {agent: {type: agent, options: {agent: hr-loop, groups: [hr]}}}}"));
+        for (String c : List.of("hr", "hr-loop", "hr-chat")) assertThat(api.eval(c + ".yaml").at("/summary/passed").asInt()).as(c).isEqualTo(1);
+    }
 }

@@ -3,6 +3,7 @@ package com.lazydevs.agents.eval.security;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import com.lazydevs.agents.eval.json.Json;
@@ -21,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 public final class GuardedToolbox {
 
     private final ToolGuard guard;
-    private final Map<String, Function<JsonNode, JsonNode>> impls = new LinkedHashMap<>();
+    private final Map<String, BiFunction<JsonNode, RunContext, JsonNode>> impls = new LinkedHashMap<>();
     private final UntrustedContent spotlight;
     private final ApprovalHandler approvals;
     private final SecretRedactor redactor;
@@ -37,6 +38,10 @@ public final class GuardedToolbox {
     }
 
     public GuardedToolbox register(String name, Function<JsonNode, JsonNode> impl) {
+        return add(name, (args, run) -> impl.apply(args));
+    }
+
+    private GuardedToolbox add(String name, BiFunction<JsonNode, RunContext, JsonNode> impl) {
         if (guard.policy(name) == null) {
             throw new IllegalArgumentException("tool '" + name + "' has no policy; add one before registering it");
         }
@@ -46,7 +51,7 @@ public final class GuardedToolbox {
 
     /** Registers a tool whose policy the guard already holds. */
     public GuardedToolbox register(Tool tool) {
-        return register(tool.name(), tool::call);
+        return add(tool.name(), tool::call);
     }
 
     public List<ToolPolicy> policies() {
@@ -69,14 +74,14 @@ public final class GuardedToolbox {
             auditEntry("tool.denied", tool, safeArgs, d.reason());
             return new Result(false, refusal(d), null);
         }
-        Function<JsonNode, JsonNode> impl = impls.get(tool);
+        BiFunction<JsonNode, RunContext, JsonNode> impl = impls.get(tool);
         if (impl == null) {
             ctx.recordCall(new ToolCall(tool, safeArgs, null, ToolCall.DENIED, "no implementation"));
             return new Result(false, "Tool '" + tool + "' is not available.", null);
         }
         JsonNode result;
         try {
-            result = impl.apply(safeArgs);
+            result = impl.apply(safeArgs, ctx);
         } catch (RuntimeException e) {
             String msg = redactor.redact(String.valueOf(e.getMessage()));
             ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, ToolCall.ALLOWED, msg));

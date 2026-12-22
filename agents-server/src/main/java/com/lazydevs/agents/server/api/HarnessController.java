@@ -139,11 +139,18 @@ public class HarnessController {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var res = agents.invoke(p.tenant(), p.actor(), name, version, body);
         return ResponseEntity.status(res.valid() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(
-                new InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage()));
+                InvokeResult.of(res));
     }
 
-    /** {@code requestId} also finds the stored trace: GET /traces/{requestId}. */
-    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage) {}
+    /**
+     * {@code requestId} also finds the stored trace: GET /traces/{requestId}. {@code notices} says what else the caller should
+     * know, such as that passages were left out because the call named none of their access groups.
+     */
+    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage, List<String> notices) {
+        static InvokeResult of(ApiAgent.Result r) {
+            return new InvokeResult(r.output(), r.valid(), r.errors(), r.model(), r.trace().caseId(), r.trace().usage(), r.notices());
+        }
+    }
 
     public record AgentRunRequest(String task, String version, Set<String> groups) {}
 
@@ -238,6 +245,7 @@ public class HarnessController {
                             .put("text", out.valid() ? Json.write(out.output()) : "Output failed validation: " + String.join("; ", out.errors()));
                     if (out.valid() && out.output() != null && out.output().isObject()) r.set("structuredContent", out.output());
                     r.put("isError", !out.valid());
+                    if (!out.notices().isEmpty()) r.putObject("_meta").set("com.lazydevs.agents/notices", Json.tree(out.notices()));
                 }
                 default -> res.putObject("error").put("code", -32601).put("message", "method not found: " + method);
             }

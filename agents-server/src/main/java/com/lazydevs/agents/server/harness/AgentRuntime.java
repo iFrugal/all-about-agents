@@ -158,10 +158,10 @@ public class AgentRuntime {
     }
 
     /** An agentic run for evals: synchronous, and metered like {@link #invokeNow}. */
-    public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
+    public AgenticAgent.Run runNow(String tenant, String name, String version, String task, Set<String> groups) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.AGENTIC);
         metering.check(tenant, 0);
-        var agent = agentic(tenant, def, Set.of());
+        var agent = agentic(tenant, def, groups);
         var run = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> agent.run(task, new Cancellation()));
         metering.recordAgentCall(tenant, run.trace().usage(), true);
         warnIfUnlimited(def, run.trace());

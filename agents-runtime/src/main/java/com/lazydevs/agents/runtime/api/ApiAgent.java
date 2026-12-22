@@ -47,7 +47,22 @@ public final class ApiAgent {
         }
     }
 
-    public record Result(JsonNode output, boolean valid, List<String> errors, String model, Trace trace) {}
+    public record Result(JsonNode output, boolean valid, List<String> errors, String model, Trace trace) {
+        /** What the caller should know about this call besides its output, such as passages it may not see. */
+        public List<String> notices() {
+            return trace.securityEvents().stream().filter(e -> SecurityEvent.KB_ACCESS_LIMITED.equals(e.type())).map(SecurityEvent::detail).toList();
+        }
+    }
+
+    /** How much of the caller's data goes into the knowledge base search, in characters. */
+    static final int MAX_QUERY_DATA = 2000;
+
+    /** What to search for: the prompt and the caller's data, because a fixed prompt says nothing about this request. */
+    static String query(Request req) {
+        String data = Json.asText(req.data());
+        if (data.length() > MAX_QUERY_DATA) data = data.substring(0, MAX_QUERY_DATA);
+        return ((req.prompt() == null ? "" : req.prompt()) + "\n" + data).strip();
+    }
 
     private final ApiAgentSpec spec;
     private final ModelRouter router;
@@ -102,7 +117,9 @@ public final class ApiAgent {
                 throw new IllegalStateException("knowledge base " + spec.retrieval().knowledgeBase() + " is not loaded");
             }
             Instant s = Instant.now();
-            var hits = kb.search(req.prompt() == null ? "" : req.prompt(), spec.retrieval().topKOrDefault(), spec.retrieval().modeOrDefault(), req.groups());
+            String query = query(req);
+            if (kb.limitedFor(req.groups())) events.add(kb.limitedNotice());
+            var hits = kb.search(query, spec.retrieval().topKOrDefault(), spec.retrieval().modeOrDefault(), req.groups());
             var found = Json.array();
             if (!hits.isEmpty()) {
                 user.append("\n\n## Reference passages\n");
@@ -113,7 +130,7 @@ public final class ApiAgent {
                     found.addObject().put("chunk", h.chunk().id()).put("score", h.score());
                 }
             }
-            rec.span(Span.RETRIEVAL, "retrieve " + kb.name(), Json.text(req.prompt()), found, s, null, null, null);
+            rec.span(Span.RETRIEVAL, "retrieve " + kb.name(), Json.text(query), found, s, null, null, null);
         }
 
         List<ChatMessage> messages = new ArrayList<>(List.of(ChatMessage.system(system.toString()), ChatMessage.user(user.toString())));

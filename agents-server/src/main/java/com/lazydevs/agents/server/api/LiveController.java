@@ -169,7 +169,7 @@ public class LiveController {
         Thread.ofVirtual().name("invoke-stream").start(() -> {
             try {
                 var res = agents.invoke(p.tenant(), p.actor(), name, version, body, sink);
-                var out = new HarnessController.InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage());
+                var out = HarnessController.InvokeResult.of(res);
                 send(emitter, "result", Json.write(out));
                 emitter.complete();
             } catch (Metering.QuotaExceeded e) {
