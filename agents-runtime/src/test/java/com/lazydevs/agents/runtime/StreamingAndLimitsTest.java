@@ -234,11 +234,11 @@ class StreamingAndLimitsTest {
 
     @Test
     void aCallWaitsForRoomWithinMaxWait() throws Exception {
-        var l = new InMemoryLlmRateLimiter(List.of(new LimitRule("p", null, 600, null, null)), null, Duration.ofSeconds(2));
-        for (int i = 0; i < 600; i++) l.acquire("p:m", null, 1).close();
+        var l = new InMemoryLlmRateLimiter(List.of(new LimitRule("p", null, 60, null, null)), null, Duration.ofSeconds(3));
+        for (int i = 0; i < 60; i++) l.acquire("p:m", null, 1).close();
         long start = System.nanoTime();
-        l.acquire("p:m", null, 1).close(); // 600/min refills one every 100 ms
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(50), Duration.ofSeconds(2));
+        l.acquire("p:m", null, 1).close(); // 60/min refills one a second, so this waits most of a second
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(300), Duration.ofSeconds(3));
         var tight = new InMemoryLlmRateLimiter(List.of(new LimitRule("p", null, 1, null, null)), null, Duration.ofMillis(100));
         tight.acquire("p:m", null, 1).close();
         assertThatThrownBy(() -> tight.acquire("p:m", null, 1)).isInstanceOf(ModelException.class).hasMessageContaining("try again later");

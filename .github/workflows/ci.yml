@@ -297,6 +297,8 @@ jobs:
     name: Dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # The dependency graph API needs a public repository (or Advanced Security); advisory only while private.
+    continue-on-error: ${{ github.event.repository.private }}
     permissions:
       contents: read
       pull-requests: write
