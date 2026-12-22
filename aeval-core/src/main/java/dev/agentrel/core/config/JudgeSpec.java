@@ -1,6 +1,6 @@
 package dev.agentrel.core.config;
 
-/** Default judge model for LLM-judge scorers. Provider is "anthropic", "openai" or "offline". */
+/** Default judge model for LLM-judge scorers. Provider is "offline" or any configured provider (anthropic, openai, azure, ...). */
 public record JudgeSpec(String provider, String model, Double temperature, Integer maxTokens) {
     public static final JudgeSpec OFFLINE = new JudgeSpec("offline", "offline-heuristic", 0.0, 512);
 

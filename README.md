@@ -63,6 +63,20 @@ Authentication: the bootstrap token (`AEVAL_API_TOKEN`), per-tenant API keys wit
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
 
+## LLM providers
+
+Any provider works for agents, routes, fallbacks and the LLM judge. Model ids are `provider:model`.
+
+- Built in: `anthropic` (ANTHROPIC_API_KEY), `openai` (OPENAI_API_KEY), and `azure` once AZURE_OPENAI_ENDPOINT is set.
+- Azure OpenAI: set `AZURE_OPENAI_ENDPOINT=https://<resource>.openai.azure.com` and either `AZURE_OPENAI_API_KEY`
+  or `AZURE_OPENAI_AUTH=entra` (managed identity or `az login`; needs the "Cognitive Services OpenAI User" role).
+  Optional: `AZURE_OPENAI_DEPLOYMENTS=gpt-5-mini,gpt-5` (allowlist) and `AZURE_OPENAI_API_VERSION`. The model part
+  of an id is the deployment name, for example `azure:gpt-5-mini`.
+- More providers, including any OpenAI-compatible server (vLLM, Ollama, LiteLLM, a gateway): copy
+  `providers.example.yaml` to `~/.aeval/providers.yaml`. Config names the env var that holds a key, never the key.
+- Check: `aeval providers` (readiness), `aeval providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
+- Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
+
 ## Modules
 
 - `aeval-core`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.

@@ -3,53 +3,62 @@ package dev.agentrel.app.harness;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.springframework.ai.anthropic.AnthropicChatModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import dev.agentrel.app.providers.ProviderRegistry;
 import dev.agentrel.harness.model.ModelClient;
+import dev.agentrel.harness.model.ModelException;
+import dev.agentrel.harness.model.ModelReply;
+import dev.agentrel.harness.model.ModelRequest;
 
 /**
- * Resolves model ids such as "anthropic:claude-sonnet-5-6" or "openai:gpt-5.2" to clients. Keys come from the
- * environment only. Extra clients (a self-hosted model, or scripted models in tests) can be registered.
+ * Resolves model ids ("{provider}:{model}") to harness clients through the provider registry. Clients can also
+ * be registered directly (scripted models in tests, a custom in-house client).
  */
 @Component
 public class ModelCatalog {
 
-    private final ObjectProvider<AnthropicChatModel> anthropic;
-    private final ObjectProvider<OpenAiChatModel> openai;
+    private final ProviderRegistry providers;
     private final Map<String, ModelClient> registered = new ConcurrentHashMap<>();
     private final Map<String, ModelClient> cache = new ConcurrentHashMap<>();
 
-    public ModelCatalog(ObjectProvider<AnthropicChatModel> anthropic, ObjectProvider<OpenAiChatModel> openai) {
-        this.anthropic = anthropic;
-        this.openai = openai;
+    public ModelCatalog(ProviderRegistry providers) {
+        this.providers = providers;
     }
 
     public void register(ModelClient client) {
         registered.put(client.id(), client);
     }
 
-    /** The client for an id, or null if the provider is unknown or has no key configured. */
+    /**
+     * The client for an id. An unknown provider gives null; a known provider that cannot serve (no key, model
+     * not allowed) gives a client that fails with the reason, so the router records it and moves on.
+     */
     public ModelClient get(String id) {
         ModelClient r = registered.get(id);
         if (r != null) {
             return r;
         }
-        int i = id.indexOf(':');
-        if (i <= 0) {
+        int i = id == null ? -1 : id.indexOf(':');
+        if (i <= 0 || !providers.has(id.substring(0, i))) {
             return null;
         }
-        String provider = id.substring(0, i), model = id.substring(i + 1);
-        return cache.computeIfAbsent(id, x -> switch (provider) {
-            case "anthropic" -> keyed("ANTHROPIC_API_KEY") ? new SpringAiModelClient(id, model, anthropic.getIfAvailable()) : null;
-            case "openai" -> keyed("OPENAI_API_KEY") ? new SpringAiModelClient(id, model, openai.getIfAvailable()) : null;
-            default -> null;
-        });
-    }
-
-    private static boolean keyed(String env) {
-        return !"not-set".equals(System.getenv().getOrDefault(env, "not-set"));
+        ModelClient cached = cache.get(id);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            ModelClient c = new SpringAiModelClient(id, id.substring(i + 1), providers.chatModel(id));
+            cache.put(id, c);
+            return c;
+        } catch (RuntimeException e) {
+            String reason = e.getMessage();
+            return new ModelClient() {
+                public String id() { return id; }
+                public ModelReply complete(ModelRequest request) throws ModelException {
+                    throw new ModelException(ModelException.Kind.UNAVAILABLE, "not configured: " + reason);
+                }
+            };
+        }
     }
 }

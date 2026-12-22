@@ -1,0 +1,25 @@
+# Copy to ~/.aeval/providers.yaml (or $AEVAL_HOME/providers.yaml). No secrets go in this file: each provider
+# names the environment variable that holds its key. Use models as "<name>:<model>", for example in an agent
+# route ["azure:gpt-5-mini", "azure-eu:gpt-5-mini"] or as a judge {provider: azure, model: gpt-5-mini}.
+#
+# Built in without this file: anthropic (ANTHROPIC_API_KEY), openai (OPENAI_API_KEY), and azure when
+# AZURE_OPENAI_ENDPOINT is set (AZURE_OPENAI_API_KEY, or AZURE_OPENAI_AUTH=entra for keyless sign-in).
+aeval:
+  providers:
+    # Azure OpenAI / Microsoft Foundry. The model part of an id is your DEPLOYMENT name.
+    - name: azure-eu
+      type: azure-openai
+      endpoint: https://my-resource-eu.openai.azure.com
+      apiKeyEnv: AZURE_OPENAI_EU_API_KEY
+      models: [gpt-5-mini, gpt-5]          # optional allowlist of deployments
+      # apiVersion: 2024-10-21             # optional; the SDK default otherwise
+    # Keyless: managed identity in Azure, or `az login` on a laptop. Needs the "Cognitive Services OpenAI User" role.
+    - name: azure-mi
+      type: azure-openai
+      endpoint: https://my-resource.openai.azure.com
+      auth: entra
+    # Anything that speaks the OpenAI chat completions API: vLLM, Ollama, LiteLLM, a company gateway, Groq, Together.
+    - name: local
+      type: openai-compatible
+      endpoint: http://localhost:11434/v1
+      apiKeyEnv: LOCAL_LLM_KEY

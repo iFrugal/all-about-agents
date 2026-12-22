@@ -1,6 +1,7 @@
 # Local self-hosted stack: aeval with Postgres. Put a TLS proxy (and your SSO proxy) in front before exposing it.
 # Secrets come from a .env file next to this one (never committed): AEVAL_API_TOKEN, POSTGRES_PASSWORD,
-# and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, AEVAL_SSO_PROXY_SECRET.
+# and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_* (see providers.example.yaml), AEVAL_SSO_PROXY_SECRET.
+# Put keys in a gitignored .env next to this file; never in this file.
 services:
   db:
     image: postgres:17
@@ -20,6 +21,11 @@ services:
       AEVAL_API_TOKEN: ${AEVAL_API_TOKEN:?set AEVAL_API_TOKEN in .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-not-set}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-not-set}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENTS: ${AZURE_OPENAI_DEPLOYMENTS:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
+      AZURE_OPENAI_AUTH: ${AZURE_OPENAI_AUTH:-}
       AEVAL_SSO_PROXY_SECRET: ${AEVAL_SSO_PROXY_SECRET:-}
     volumes: ["./workspace:/workspace:ro"]
     ports: ["127.0.0.1:8787:8787"]

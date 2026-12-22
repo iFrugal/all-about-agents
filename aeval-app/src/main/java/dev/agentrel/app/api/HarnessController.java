@@ -37,9 +37,18 @@ import tools.jackson.databind.node.ObjectNode;
 public class HarnessController {
 
     private final AgentService agents;
+    private final dev.agentrel.app.providers.ProviderRegistry providers;
 
-    public HarnessController(AgentService agents) {
+    public HarnessController(AgentService agents, dev.agentrel.app.providers.ProviderRegistry providers) {
         this.agents = agents;
+        this.providers = providers;
+    }
+
+    /** Configured LLM providers and whether their credentials are present. Never returns a key. */
+    @GetMapping("/providers")
+    public List<dev.agentrel.app.providers.ProviderRegistry.Status> providers(HttpServletRequest req) {
+        Principal.of(req).require(Role.EDITOR);
+        return providers.status();
     }
 
     @PostMapping("/agents")

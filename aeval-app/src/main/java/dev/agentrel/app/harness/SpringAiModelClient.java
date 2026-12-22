@@ -13,7 +13,6 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
@@ -72,12 +71,10 @@ public final class SpringAiModelClient implements ModelClient {
             }
         }
         List<ToolCallback> tools = req.tools().stream().map(SpringAiModelClient::declared).toList();
-        var opts = ToolCallingChatOptions.builder().model(model).toolCallbacks(tools);
-        if (req.temperature() != null) opts.temperature(req.temperature());
-        if (req.maxTokens() != null) opts.maxTokens(req.maxTokens());
         ChatResponse resp;
         try {
-            resp = chat.call(new Prompt(msgs, opts.build()));
+            var opts = dev.agentrel.app.providers.ProviderRegistry.options(chat, req.temperature(), req.maxTokens(), tools);
+            resp = chat.call(new Prompt(msgs, opts));
         } catch (RuntimeException e) {
             throw classify(e);
         }

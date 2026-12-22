@@ -11,13 +11,13 @@ spring:
     password: ${AEVAL_DB_PASSWORD:}
   flyway:
     enabled: true
+  config:
+    # LLM providers (no secrets in it): see providers.example.yaml.
+    import: optional:file:${AEVAL_HOME:${user.home}/.aeval}/providers.yaml
   ai:
-    # Keys come from the environment only; they are never written to config files, traces or reports.
-    anthropic:
-      api-key: ${ANTHROPIC_API_KEY:not-set}
-    openai:
-      api-key: ${OPENAI_API_KEY:not-set}
+    # Chat models are built by aeval's provider registry, not by Spring AI auto-configuration.
     model:
+      chat: none
       embedding: none
       image: none
       moderation: none

@@ -11,7 +11,7 @@ import picocli.CommandLine.Command;
                 BaselineCommand.class, CanaryCommand.class, GateCommand.class, ReportCommand.class,
                 AuditCommand.class, DemoCommand.class, IngestCommand.class, PairwiseCommand.class,
                 DatasetDiffCommand.class, ScheduleCommand.class, ReviewCommand.class, CalibrateCommand.class,
-                PromoteCommand.class, UsageCommand.class, RetentionCommand.class})
+                PromoteCommand.class, UsageCommand.class, RetentionCommand.class, ProvidersCommand.class})
 public class RootCommand implements Runnable {
     @Override
     public void run() {
