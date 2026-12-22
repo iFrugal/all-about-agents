@@ -130,7 +130,7 @@ public class ReviewService {
     public List<Item> queue(String tenant, String status, int limit) {
         return jdbc.sql("""
                 select id, experiment_id, case_id, trial, scorer, judge_key, judge_pass, judge_value, reason, status
-                from review_items where tenant_id = ? and (? is null or status = ?) order by created_at, id limit ?""")
+                from review_items where tenant_id = ? and (cast(? as varchar) is null or status = ?) order by created_at, id limit ?""")
                 .params(tenant, status, status, limit)
                 .query((rs, i) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5),
                         rs.getString(6), rs.getBoolean(7), rs.getObject(8) == null ? null : rs.getDouble(8), rs.getString(9),

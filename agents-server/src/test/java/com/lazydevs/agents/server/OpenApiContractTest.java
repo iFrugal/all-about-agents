@@ -53,6 +53,7 @@ class OpenApiContractTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        TestDb.use(r, "openapi");
         r.add("agents.workspace", () -> ws.toString());
         r.add("agents.home", () -> ws.resolve(".all-about-agents").toString());
     }

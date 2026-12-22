@@ -58,7 +58,16 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   then `POST /api/v1/agents/<name>/invoke` with `{prompt, data, instructions}`. Output is validated against the
   schema (one repair round), 422 if it still fails. Caller data and retrieved passages are spotlighted as untrusted.
 - **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
-  then `POST /agents/<name>/runs`, poll `GET /agent-runs/<id>`, cancel with `DELETE`.
+  then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
+  streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,
+  cancel with `DELETE`. Runs execute on virtual threads.
+- **Approval inbox**: a tool that needs approval (irreversible ones always do) pauses its run, which shows status
+  `waiting_approval`. `GET /approvals` lists what waits; `POST /approvals/<id>/approve` or `/deny` (editor role,
+  optional note) decides it, once; the arguments are shown with secrets removed. A request not decided within
+  `AGENTS_APPROVAL_TIMEOUT` (default 30 minutes) expires and counts as denied; cancelling the run withdraws it.
+  `AGENTS_ALLOW_SELF_APPROVAL=false` stops the person who started a run from approving its calls. Every step is audited.
+- **Streaming**: `POST /agents/<name>/invoke/stream` sends the model's text as it is written (secrets removed, a preview),
+  then one `result` event with the validated output, exactly as `/invoke` returns it.
 - **Router**: rules by tag and input size, ordered fallback on rate limits, timeouts and outages, circuit breakers;
   content-filter and auth errors are never retried elsewhere.
 - **Knowledge base**: `PUT /knowledge-bases/<name>` from a workspace folder; BM25, vector or hybrid (RRF) with
@@ -80,6 +89,34 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
   `providers.example.yaml` to `~/.all-about-agents/providers.yaml`. Config names the env var that holds a key, never the key.
 - Check: `agents providers` (readiness), `agents providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
 - Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
+- **Rate limits** on every LLM call (agents, fallbacks, judges, simulated users), set under `agents.llm.limits`:
+  requests and tokens per minute per provider (an Azure resource) or per model (a deployment), a per-tenant limit,
+  and calls in flight. A call over a limit waits up to `max-wait`, then the router falls back to the next model or the
+  caller gets "rate limited, try again later". A provider's 429 holds that model for its `Retry-After`. The default
+  limiter counts in memory per server; replace the `LlmRateLimiter` bean to share counts across servers.
+
+  ```yaml
+  agents:
+    llm:
+      limits:
+        max-wait: PT10S
+        max-concurrent-per-provider: 64
+        rules:
+          - {provider: azure, requests-per-minute: 600, tokens-per-minute: 90000, max-concurrent: 32}
+          - {provider: azure, model: gpt-5-mini, tokens-per-minute: 30000}
+        per-tenant: {requests-per-minute: 120, tokens-per-minute: 200000}
+  ```
+
+## Database and threads
+
+- Local runs use an embedded H2 file in Postgres mode; servers use Postgres (`AGENTS_DB_URL`, `AGENTS_DB_USER`,
+  `AGENTS_DB_PASSWORD`). Flyway migrates either at startup.
+- Tests use in-memory H2 by default. Set `AGENTS_TEST_PG_URL` (and `AGENTS_TEST_PG_USER`, `AGENTS_TEST_PG_PASSWORD`)
+  to run the store contract tests and the whole server suite on real Postgres, one fresh schema per test class.
+  CI does this on Postgres 16 and 17.
+- Web requests, agent runs and evals all run on virtual threads. What bounds them is explicit: the database pool
+  (`AGENTS_DB_POOL_SIZE`, default 10) and the LLM limits above (`AGENTS_LLM_MAX_CONCURRENT`, default 64 calls in
+  flight per provider).
 
 ## CI/CD
 
@@ -123,8 +160,8 @@ and run the matching contract suite from `agents-api`'s test-jar against it.
 | ASI02 tool misuse | `ToolGuard`: deny-by-default allowlist, JSON Schema on arguments, call budgets |
 | ASI03 privilege abuse | Per-tool scopes checked against the run's granted scopes |
 | ASI06 context poisoning | Taint tracking: untrusted tool output taints the run; values that appear only in untrusted text cannot drive external or irreversible actions |
-| ASI08 cascading failures | Per-run call budgets, timeouts, retries with backoff, failure isolation per case |
-| ASI09 human-agent trust | Human approval for irreversible tools and for external actions after taint; unattended runs deny by default |
+| ASI08 cascading failures | Per-run call budgets, timeouts, retries with backoff, failure isolation per case, circuit breakers, LLM rate limits per provider, model and tenant |
+| ASI09 human-agent trust | Human approval for irreversible tools and for external actions after taint, through the approval inbox (secrets removed from what the approver sees, expiry counts as denial, optional separation of duties, audited); evals and unattended runs deny by default |
 | ASI10 rogue agents | Hash-chained, append-only audit log with `audit-verify` |
 | LLM02 sensitive information | `SecretRedactor` on every trace, error, report and log; secrets only from `${env:...}` |
 | LLM05 improper output handling | `OutputSanitizer` strips exfiltration links and images; reports are escaped and served under a strict CSP |

@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.lazydevs.agents.api.store.AgentRunStore;
+import com.lazydevs.agents.api.store.ApprovalStore;
 import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.api.store.KnowledgeBaseStore;
 import com.lazydevs.agents.api.store.ResultStore;
@@ -56,5 +57,11 @@ public class JdbcStoresAutoConfiguration {
     @ConditionalOnMissingBean
     KnowledgeBaseStore knowledgeBaseStore(JdbcClient jdbc) {
         return new JdbcKnowledgeBaseStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ApprovalStore approvalStore(JdbcClient jdbc) {
+        return new JdbcApprovalStore(jdbc);
     }
 }

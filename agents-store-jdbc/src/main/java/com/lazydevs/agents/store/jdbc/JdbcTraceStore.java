@@ -66,7 +66,7 @@ public class JdbcTraceStore implements TraceStore {
 
     @Override
     public List<Row> list(String tenant, String source, int limit) {
-        return jdbc.sql("select id, source, external_id, case_id, received_at from traces where tenant_id = ? and (? is null or source = ?) order by received_at desc, id desc limit ?")
+        return jdbc.sql("select id, source, external_id, case_id, received_at from traces where tenant_id = ? and (cast(? as varchar) is null or source = ?) order by received_at desc, id desc limit ?")
                 .params(tenant, source, source, limit).query(Row.class).list();
     }
 

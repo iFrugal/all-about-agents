@@ -17,7 +17,10 @@ import com.lazydevs.agents.eval.security.UntrustedContent;
 import com.lazydevs.agents.runtime.kb.InMemoryKbIndex;
 import com.lazydevs.agents.runtime.kb.KbIndex;
 import com.lazydevs.agents.runtime.model.ChatMessage;
+import com.lazydevs.agents.eval.security.SecretRedactor;
+import com.lazydevs.agents.runtime.model.DeltaSink;
 import com.lazydevs.agents.runtime.model.ModelRequest;
+import com.lazydevs.agents.runtime.model.RedactingDeltaSink;
 import com.lazydevs.agents.runtime.router.ModelRouter;
 import com.lazydevs.agents.runtime.telemetry.TraceRecorder;
 import tools.jackson.databind.JsonNode;
@@ -50,6 +53,14 @@ public final class ApiAgent {
     }
 
     public Result invoke(Request req) {
+        return invoke(req, null);
+    }
+
+    /**
+     * Invokes and streams the model's text to {@code sink} (secrets removed) as it is generated. The structured result
+     * still comes back only once, validated; streamed text is a preview. A schema repair attempt restarts the stream.
+     */
+    public Result invoke(Request req, DeltaSink sink) {
         String requestId = "req_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         TraceRecorder rec = new TraceRecorder(spec.id(), requestId);
         UntrustedContent spot = new UntrustedContent();
@@ -105,7 +116,10 @@ public final class ApiAgent {
             Instant s = Instant.now();
             ModelRouter.Routed routed;
             try {
-                routed = router.route(spec.route(), request, spec.tags(), null);
+                if (sink != null && attempt > 0) sink.restart(model, "output did not match the schema");
+                var stream = sink == null ? null : new RedactingDeltaSink(sink, SecretRedactor.global());
+                routed = router.route(spec.route(), request, spec.tags(), null, stream);
+                if (stream != null) stream.flush();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
                 rec.events(events);

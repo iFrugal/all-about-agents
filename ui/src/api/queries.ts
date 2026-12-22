@@ -87,12 +87,21 @@ export const q = {
     queryOptions({
       queryKey: ['agentRuns', agent],
       queryFn: () => ok(api.GET('/api/v1/agent-runs', { params: { query: { agent, limit: 100 } } })),
-      refetchInterval: (query) => (query.state.data?.some((r) => r.status === 'running') ? 2000 : false),
+      refetchInterval: (query) =>
+        query.state.data?.some((r) => r.status === 'running' || r.status === 'waiting_approval') ? 2000 : false,
     }),
   agentRun: (id: string) =>
     queryOptions({
       queryKey: ['agentRuns', 'item', id],
       queryFn: () => ok(api.GET('/api/v1/agent-runs/{id}', { params: { path: { id } } })),
-      refetchInterval: (query) => (query.state.data?.status === 'running' && !query.state.error ? 1000 : false),
+      refetchInterval: (query) =>
+        ['running', 'waiting_approval'].includes(query.state.data?.status ?? '') && !query.state.error ? 2000 : false,
+    }),
+  /** Pending requests are polled so the inbox and its count stay current. */
+  approvals: (status: string) =>
+    queryOptions({
+      queryKey: ['approvals', status],
+      queryFn: () => ok(api.GET('/api/v1/approvals', { params: { query: { status, limit: 200 } } })),
+      refetchInterval: status === 'pending' ? 5000 : false,
     }),
 };

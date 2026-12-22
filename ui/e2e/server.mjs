@@ -32,6 +32,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function answer({ messages, tools }) {
   const all = JSON.stringify(messages);
   const asked = messages.some((m) => m.role === 'tool');
+  const refund = tools?.find((t) => t.function.name === 'issue_refund');
+  if (refund && !asked)
+    return {
+      content: null,
+      tool_calls: [
+        { id: 'call_r', type: 'function', function: { name: 'issue_refund', arguments: '{"order_id":"A-1001"}' } },
+      ],
+    };
+  if (refund)
+    return { content: 'I asked for the refund on order A-1001. It goes back to the original payment method.' };
   const search = tools?.find((t) => t.function.name === 'kb_search');
   if (search && !asked)
     return {
@@ -55,6 +65,26 @@ const stub = createServer(async (req, res) => {
     return;
   }
   const message = { role: 'assistant', ...answer(call) };
+  if (call.stream) {
+    // Streamed like the real API: the text a few words at a time, a tool call whole, then usage and [DONE].
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunk = (delta, extra = {}) =>
+      res.write(
+        `data: ${JSON.stringify({ id: 'stub-1', object: 'chat.completion.chunk', created: 1, model: call.model, choices: [{ index: 0, delta, ...extra }] })}\n\n`,
+      );
+    if (message.tool_calls)
+      chunk({ role: 'assistant', tool_calls: message.tool_calls.map((t, index) => ({ index, ...t })) });
+    for (const word of (message.content ?? '').match(/\S+\s*/g) ?? []) {
+      chunk({ content: word });
+      await sleep(40);
+    }
+    chunk({}, { finish_reason: message.tool_calls ? 'tool_calls' : 'stop' });
+    res.write(
+      `data: ${JSON.stringify({ id: 'stub-1', object: 'chat.completion.chunk', created: 1, model: call.model, choices: [], usage: { prompt_tokens: 210, completion_tokens: 24, total_tokens: 234 } })}\n\n`,
+    );
+    res.end('data: [DONE]\n\n');
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(
     JSON.stringify({
       id: 'stub-1',
@@ -228,8 +258,32 @@ await call('POST', '/agents', {
   ],
   knowledgeBase: { knowledgeBase: 'store-policy', topK: 3, mode: 'HYBRID' },
 });
+await call('POST', '/agents', {
+  kind: 'agentic',
+  agent: {
+    name: 'refund-helper',
+    version: '1',
+    instructions: 'Refund orders when the customer asks. Refunds need a person to approve them.',
+    tools: ['issue_refund'],
+    maxSteps: 4,
+    route: { fallback: ['stub:small'] },
+  },
+  tools: [
+    {
+      name: 'issue_refund',
+      description: 'Refunds an order to the original payment method.',
+      method: 'POST',
+      url: 'https://payments.example.com/refunds/{{order_id}}',
+      allowedHosts: ['payments.example.com'],
+      args: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] },
+      sideEffect: 'IRREVERSIBLE',
+    },
+  ],
+});
 await call('POST', '/agents/claims-intake/invoke', { prompt: 'Extract the claim.', data: { note: 'C-1042' } });
 await call('POST', '/agents/returns-helper/runs', { task: 'How long do refunds take?' });
+// Left waiting in the approval inbox.
+await call('POST', '/agents/refund-helper/runs', { task: 'Refund order A-1001, the customer called.' });
 await run('claims.yaml');
 
 console.log(`Ready: ${BASE}\nAdmin key: ${KEY}`);

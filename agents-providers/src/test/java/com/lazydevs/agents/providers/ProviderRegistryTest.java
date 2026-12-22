@@ -34,6 +34,8 @@ class ProviderRegistryTest {
     HttpServer server;
     final List<Seen> seen = new CopyOnWriteArrayList<>();
     volatile String reply;
+    volatile int status = 200;
+    volatile String streamReply;
 
     @BeforeEach
     void start() throws Exception {
@@ -42,9 +44,11 @@ class ProviderRegistryTest {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             seen.add(new Seen(ex.getRequestMethod(), ex.getRequestURI().getPath(), ex.getRequestURI().getQuery(),
                     ex.getRequestHeaders().getFirst("api-key"), ex.getRequestHeaders().getFirst("Authorization"), body));
-            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
-            ex.getResponseHeaders().add("Content-Type", "application/json");
-            ex.sendResponseHeaders(200, out.length);
+            boolean streaming = body.contains("\"stream\":true") && streamReply != null;
+            byte[] out = (streaming ? streamReply : reply).getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", streaming ? "text/event-stream" : "application/json");
+            if (status == 429) ex.getResponseHeaders().add("Retry-After", "1");
+            ex.sendResponseHeaders(status, out.length);
             ex.getResponseBody().write(out);
             ex.close();
         });
@@ -102,6 +106,74 @@ class ProviderRegistryTest {
 
         // Deployments outside the allowlist are refused before any call.
         assertThatThrownBy(() -> registry.chatModel("azure:other-deployment")).hasMessageContaining("allowed list");
+    }
+
+    static String chunk(String content, String usage) {
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1766300000,\"model\":\"gpt-5-mini-2026-08-07\","
+                + "\"choices\":[" + (content == null ? "" : "{\"index\":0,\"delta\":{\"content\":" + Json.write(Json.text(content)) + "}}") + "]"
+                + (usage == null ? "" : ",\"usage\":" + usage) + "}\n\n";
+    }
+
+    @Test
+    void openAiCompatibleModelsStreamTokensAndReportUsage() throws Exception {
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+        streamReply = chunk("Refunds ", null) + chunk("take 5 ", null) + chunk("days.", null)
+                + chunk(null, "{\"prompt_tokens\":30,\"completion_tokens\":6,\"total_tokens\":36}") + "data: [DONE]\n\n";
+        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"));
+        List<String> deltas = new CopyOnWriteArrayList<>();
+        var out = client.stream(new ModelRequest(List.of(ChatMessage.user("refunds?")), List.of(), null, 0.0, 100), deltas::add);
+        assertThat(deltas).containsExactly("Refunds ", "take 5 ", "days.");
+        assertThat(out.text()).isEqualTo("Refunds take 5 days.");
+        assertThat(out.usage().outputTokens()).isEqualTo(6);
+        assertThat(seen.get(0).body()).contains("\"stream\":true");
+    }
+
+    static String toolChunk(String id, String name, String argsPart) {
+        String fn = (name == null ? "" : "\"name\":\"" + name + "\",") + "\"arguments\":" + Json.write(Json.text(argsPart));
+        return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1766300000,\"model\":\"m\","
+                + "\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," + (id == null ? "" : "\"id\":\"" + id + "\",\"type\":\"function\",")
+                + "\"function\":{" + fn + "}}]}}]}\n\n";
+    }
+
+    @Test
+    void streamedToolCallsArriveWholeEvenWhenTheProviderSendsThemInPieces() throws Exception {
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+        // How OpenAI streams a tool call: the id and name first, then the arguments in fragments.
+        streamReply = toolChunk("call_9", "kb_search", "") + toolChunk(null, null, "{\"que") + toolChunk(null, null, "ry\":\"refu")
+                + toolChunk(null, null, "nds\"}")
+                + "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1766300000,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"));
+        var out = client.stream(new ModelRequest(List.of(ChatMessage.user("refunds?")),
+                List.of(new ToolSpec("kb_search", "Search", Json.parse("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"))), null, 0.0, 100),
+                t -> {});
+        assertThat(out.toolCalls()).singleElement().satisfies(c -> {
+            assertThat(c.id()).isEqualTo("call_9");
+            assertThat(c.name()).isEqualTo("kb_search");
+            assertThat(c.arguments().path("query").asString()).isEqualTo("refunds");
+        });
+    }
+
+    @Test
+    void aProvider429IsClassifiedWithItsRetryAfterAndHoldsFurtherCalls() throws Exception {
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+        status = 429;
+        reply = "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit_exceeded\"}}";
+        var limiter = new com.lazydevs.agents.runtime.limit.InMemoryLlmRateLimiter(List.of(), null, java.time.Duration.ZERO);
+        var catalog = new ModelCatalog(registry, limiter);
+        var client = catalog.get("local:llama-4");
+        var req = new ModelRequest(List.of(ChatMessage.user("hi")), List.of(), null, 0.0, 10);
+        var first = org.assertj.core.api.Assertions.catchThrowableOfType(com.lazydevs.agents.runtime.model.ModelException.class, () -> client.complete(req));
+        assertThat(first.kind()).isEqualTo(com.lazydevs.agents.runtime.model.ModelException.Kind.RATE_LIMITED);
+        assertThat(first.retryAfter()).isEqualTo(java.time.Duration.ofSeconds(1));
+        int calls = seen.size();
+        // Held for the provider's Retry-After: refused without another request.
+        var second = org.assertj.core.api.Assertions.catchThrowableOfType(com.lazydevs.agents.runtime.model.ModelException.class, () -> client.complete(req));
+        assertThat(second.getMessage()).startsWith(com.lazydevs.agents.runtime.limit.InMemoryLlmRateLimiter.REFUSED);
+        assertThat(seen).hasSize(calls);
     }
 
     @Test

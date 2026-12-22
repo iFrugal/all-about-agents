@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.lazydevs.agents.runtime.model.DeltaSink;
 import com.lazydevs.agents.runtime.model.ModelClient;
 import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
@@ -67,6 +68,14 @@ public final class ModelRouter {
     }
 
     public Routed route(RouteSpec spec, ModelRequest request, Set<String> tags, Validator validator) throws AllFailed {
+        return route(spec, request, tags, validator, null);
+    }
+
+    /**
+     * Routes and streams: each model's text goes to {@code sink} as it arrives. When a model fails after sending
+     * text, the sink is told to restart before the next model in the route tries.
+     */
+    public Routed route(RouteSpec spec, ModelRequest request, Set<String> tags, Validator validator, DeltaSink sink) throws AllFailed {
         String ruleName = "fallback";
         List<String> candidates = spec.fallback();
         for (RouteSpec.Rule r : spec.rules()) {
@@ -95,8 +104,12 @@ public final class ModelRouter {
                 }
             }
             long start = System.nanoTime();
+            boolean[] sent = {false};
             try {
-                ModelReply reply = client.complete(request);
+                ModelReply reply = sink == null ? client.complete(request) : client.stream(request, t -> {
+                    sent[0] = true;
+                    sink.delta(t);
+                });
                 String problem = validator == null ? null : validator.problem(reply);
                 if (problem != null) {
                     throw new ModelException(ModelException.Kind.INVALID_OUTPUT, problem);
@@ -108,6 +121,7 @@ public final class ModelRouter {
                 return new Routed(reply, model, ruleName, attempts);
             } catch (ModelException e) {
                 attempts.add(new Attempt(model, e.kind().name().toLowerCase(), ms(start), e.getMessage()));
+                if (sent[0]) sink.restart(model, e.kind().name().toLowerCase());
                 if (e.kind() != ModelException.Kind.INVALID_OUTPUT) {
                     synchronized (b) {
                         if (++b.failures >= spec.breakerFailuresOrDefault()) {
@@ -121,6 +135,7 @@ public final class ModelRouter {
                 }
             } catch (RuntimeException e) {
                 attempts.add(new Attempt(model, "error", ms(start), String.valueOf(e.getMessage())));
+                if (sent[0]) sink.restart(model, "error");
             }
         }
         throw new AllFailed("every model in the route failed", attempts);

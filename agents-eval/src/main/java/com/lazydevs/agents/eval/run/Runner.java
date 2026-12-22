@@ -1,5 +1,6 @@
 package com.lazydevs.agents.eval.run;
 
+import com.lazydevs.agents.eval.limit.LlmCallContext;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -80,7 +81,8 @@ public final class Runner {
             for (EvalCase c : dataset.cases()) {
                 for (int trial = 1; trial <= trials; trial++) {
                     final int tr = trial;
-                    futures.add(pool.submit(() -> {
+                    // Model calls inside count against the caller's tenant LLM limits.
+                    futures.add(pool.submit(LlmCallContext.propagate(() -> {
                         permits.acquire();
                         try {
                             limiter.acquire();
@@ -89,7 +91,7 @@ public final class Runner {
                         } finally {
                             permits.release();
                         }
-                    }));
+                    })));
                 }
             }
             int done = 0;
@@ -118,7 +120,7 @@ public final class Runner {
         Instant start = Instant.now();
         for (int attempt = 0; attempt <= retries; attempt++) {
             start = Instant.now();
-            Future<TargetResponse> f = pool.submit(() -> target.invoke(c, trial));
+            Future<TargetResponse> f = pool.submit(LlmCallContext.propagate(() -> target.invoke(c, trial)));
             try {
                 TargetResponse r = f.get(timeoutSeconds, TimeUnit.SECONDS);
                 return new Trace(Trace.SCHEMA_VERSION, c.id(), trial, target.version(), Trace.OK, null,

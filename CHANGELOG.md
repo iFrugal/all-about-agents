@@ -4,6 +4,17 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Approval inbox: tool calls that need approval pause their run until a person approves or denies them (API and web
+  UI), expire to a denial, are withdrawn when the run is cancelled, and are audited. Optional separation of duties.
+- Streaming: providers stream tokens; agentic runs publish live events (`/agent-runs/{id}/events`, SSE) and API-mode
+  calls can stream (`/agents/{name}/invoke/stream`). Secrets are removed from streamed text. The web UI shows runs
+  live and streams answers.
+- LLM rate limits from configuration: requests and tokens per minute per provider, model and tenant, calls in flight,
+  and the provider's 429 Retry-After, for every model call including judges and simulated users.
+- Web requests run on virtual threads, with an explicit database pool size.
+- Tests run on real Postgres when `AGENTS_TEST_PG_URL` is set, and CI runs them on Postgres 16 and 17.
+- Fixed: two queries failed on Postgres (untyped null parameters) while passing on H2: listing traces by source and
+  listing review items by status.
 - Web UI rewritten in React and TypeScript as the `ui` module: agent setup, evals, drift, review and administration.
   Packed into the server by default, can be turned off (`AGENTS_UI_ENABLED`) or hosted elsewhere (`AGENTS_CORS_ORIGINS`).
 - OpenAPI description of the REST API in `docs/openapi/v1.json`, checked against the running server.

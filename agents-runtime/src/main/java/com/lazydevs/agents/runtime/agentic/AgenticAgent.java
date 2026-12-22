@@ -16,6 +16,8 @@ import com.lazydevs.agents.eval.security.RunContext;
 import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.runtime.model.ChatMessage;
 import com.lazydevs.agents.runtime.model.ModelRequest;
+import com.lazydevs.agents.runtime.model.RedactingDeltaSink;
+import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.runtime.model.RequestedCall;
 import com.lazydevs.agents.runtime.model.ToolSpec;
 import com.lazydevs.agents.runtime.router.ModelRouter;
@@ -57,6 +59,11 @@ public final class AgenticAgent {
 
     /** @param narrowTo if not empty, the run holds only these of the agent's scopes (a caller can narrow, never widen) */
     public Run run(String task, Cancellation cancel, Set<String> narrowTo) {
+        return run(task, cancel, narrowTo, RunListener.NONE);
+    }
+
+    /** Runs with a live listener: steps, streamed model text, tool calls and the result are reported as they happen. */
+    public Run run(String task, Cancellation cancel, Set<String> narrowTo, RunListener listener) {
         String runId = "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         TraceRecorder rec = new TraceRecorder(spec.id(), runId);
         GuardedToolbox box = toolboxes.get();
@@ -89,10 +96,14 @@ public final class AgenticAgent {
                 error = "budget reached: " + (u.inputTokens() + u.outputTokens()) + " tokens, $" + String.format("%.4f", u.costUsd());
                 break;
             }
+            listener.step(step);
             Instant s = Instant.now();
             ModelRouter.Routed r;
+            var stream = new RedactingDeltaSink(listener, SecretRedactor.global());
             try {
-                r = router.route(spec.route(), new ModelRequest(messages, tools, null, spec.temperature(), null), spec.tags(), null);
+                r = router.route(spec.route(), new ModelRequest(messages, tools, null, spec.temperature(), null), spec.tags(), null,
+                        listener == RunListener.NONE ? null : stream);
+                stream.flush();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
                 status = FAILED;
@@ -100,6 +111,7 @@ public final class AgenticAgent {
                 break;
             }
             rec.model(r, s, null);
+            listener.modelDone(r.model(), r.reply().toolCalls().size());
             if (r.reply().toolCalls().isEmpty()) {
                 var clean = sanitizer.sanitize(r.reply().text());
                 rec.events(clean.events());
@@ -115,12 +127,16 @@ public final class AgenticAgent {
                 }
                 Instant ts = Instant.now();
                 JsonNode args = call.arguments() == null ? Json.object() : call.arguments();
+                listener.toolCall(call.name(), args);
                 var res = box.call(call.name(), args, ctx);
+                var last = ctx.toolCalls().isEmpty() ? null : ctx.toolCalls().get(ctx.toolCalls().size() - 1);
+                listener.toolResult(call.name(), res.ok(), last == null ? (res.ok() ? "allowed" : "error") : last.decision());
                 rec.span(Span.TOOL, "execute_tool " + call.name(), args, res.raw(), ts, null, null, res.ok() ? null : res.text());
                 messages.add(ChatMessage.tool(call.id(), res.text()));
             }
         }
         rec.events(ctx.events());
+        listener.finished(status, answer);
         String traceStatus = OK.equals(status) ? Trace.OK : Trace.ERROR;
         Trace t = rec.build(traceStatus, OK.equals(status) ? null : (error == null ? status : error),
                 answer == null ? null : Json.text(answer), ctx.toolCalls(), null);

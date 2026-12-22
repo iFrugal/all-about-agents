@@ -58,7 +58,8 @@ public class OpenApiConfig {
             Map.entry("RouteSpec", List.of()),
             Map.entry("RouteRule", List.of("use")),
             Map.entry("Retrieval", List.of("knowledgeBase")),
-            Map.entry("HttpToolDef", List.of("name", "url", "allowedHosts")));
+            Map.entry("HttpToolDef", List.of("name", "url", "allowedHosts")),
+            Map.entry("ApprovalDecision", List.of()));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -79,7 +80,9 @@ public class OpenApiConfig {
             "AlertRow.scheduleName", "AlertRow.experimentId", "AlertRow.baselineId", "AlertRow.label", "AlertRow.headline",
             "ApiKeyRow.revokedAt", "ApiKeyRow.lastUsedAt", "AuditEntry.target", "AuditEntry.detailJson",
             "AgentRow.createdBy", "KbRow.folder", "RunState.answer", "RunState.traceId", "RunState.finishedAt",
-            "InvokeResult.output", "InvokeResult.model", "ProviderStatus.endpoint", "ProviderStatus.problem", "ConfigRow.agent");
+            "InvokeResult.output", "InvokeResult.model", "ProviderStatus.endpoint", "ProviderStatus.problem", "ConfigRow.agent",
+            "ApprovalView.runId", "ApprovalView.agent", "ApprovalView.arguments", "ApprovalView.reason", "ApprovalView.requestedBy",
+            "ApprovalView.decidedBy", "ApprovalView.decidedAt", "ApprovalView.note");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(

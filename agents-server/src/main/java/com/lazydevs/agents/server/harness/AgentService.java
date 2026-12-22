@@ -64,6 +64,11 @@ public class AgentService {
         return runtime.invoke(tenant, actor, name, version, req);
     }
 
+    public ApiAgent.Result invoke(String tenant, String actor, String name, String version, ApiAgent.Request req,
+                                  com.lazydevs.agents.runtime.model.DeltaSink sink) {
+        return runtime.invoke(tenant, actor, name, version, req, sink);
+    }
+
     public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
         return runtime.runNow(tenant, name, version, task);
     }

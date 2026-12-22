@@ -11,6 +11,9 @@ public interface AgentRunStore {
 
     void started(String id, String tenant, String agent, String actor);
 
+    /** Changes the status of a run that has not finished, such as to "waiting_approval" and back to "running". */
+    void status(String id, String status);
+
     void finished(String id, String status, String answer, String traceId);
 
     Optional<RunState> find(String tenant, String id);

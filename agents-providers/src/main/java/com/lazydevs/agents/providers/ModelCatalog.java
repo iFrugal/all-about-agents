@@ -1,5 +1,8 @@
 package com.lazydevs.agents.providers;
 
+import com.lazydevs.agents.runtime.limit.LlmRateLimiter;
+import com.lazydevs.agents.runtime.limit.RateLimitedModelClient;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,8 +22,15 @@ public class ModelCatalog {
     private final Map<String, ModelClient> registered = new ConcurrentHashMap<>();
     private final Map<String, ModelClient> cache = new ConcurrentHashMap<>();
 
+    private final LlmRateLimiter limiter;
+
     public ModelCatalog(ProviderRegistry providers) {
+        this(providers, LlmRateLimiter.NONE);
+    }
+
+    public ModelCatalog(ProviderRegistry providers, LlmRateLimiter limiter) {
         this.providers = providers;
+        this.limiter = limiter;
     }
 
     public void register(ModelClient client) {
@@ -34,7 +44,7 @@ public class ModelCatalog {
     public ModelClient get(String id) {
         ModelClient r = registered.get(id);
         if (r != null) {
-            return r;
+            return RateLimitedModelClient.wrap(r, limiter);
         }
         int i = id == null ? -1 : id.indexOf(':');
         if (i <= 0 || !providers.has(id.substring(0, i))) {
@@ -45,7 +55,7 @@ public class ModelCatalog {
             return cached;
         }
         try {
-            ModelClient c = new SpringAiModelClient(id, id.substring(i + 1), providers.chatModel(id));
+            ModelClient c = RateLimitedModelClient.wrap(new SpringAiModelClient(id, id.substring(i + 1), providers.chatModel(id)), limiter);
             cache.put(id, c);
             return c;
         } catch (RuntimeException e) {

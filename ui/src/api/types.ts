@@ -31,3 +31,5 @@ export type Role = Me['role'];
 export type Schedule = S['Schedule'];
 export type UsageDay = S['UsageDay'];
 export type SideEffect = NonNullable<HttpToolDef['sideEffect']>;
+export type Approval = S['ApprovalView'];
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled';

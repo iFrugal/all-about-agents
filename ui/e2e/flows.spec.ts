@@ -93,7 +93,7 @@ test('adds tools by hand and from an OpenAPI description', async ({ page }) => {
   await page.getByLabel('DELETE /orders/{id}').check();
   await page.getByRole('button', { name: 'Add 1 tool' }).click();
   await expect(page.getByRole('row', { name: /cancel_order/ })).toContainText('Needs approval');
-  await expect(page.getByText('Runs have no approver connected yet')).toBeVisible();
+  await expect(page.getByText('Each call waits under Approvals until a person decides')).toBeVisible();
 });
 
 test('starts an agentic run and stops it', async ({ page }) => {
@@ -102,6 +102,41 @@ test('starts an agentic run and stops it', async ({ page }) => {
   await page.getByRole('button', { name: 'Start run' }).click();
   await page.getByRole('button', { name: 'Stop this run' }).click();
   await expect(page.getByText('Cancelled').first()).toBeVisible({ timeout: 15_000 });
+});
+
+test('watches a run live, approves its refund in place, and sees it finish', async ({ page }) => {
+  await signIn(page, '/agents/refund-helper/runs');
+  await page.getByLabel('Task').fill('Refund order A-1001 please.');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  const live = page.locator('section', { has: page.getByRole('heading', { name: 'Live', exact: true }) });
+  await expect(live.getByText('Waiting for approval to run issue_refund')).toBeVisible({ timeout: 15_000 });
+  await expect(live.getByRole('region', { name: 'Arguments' })).toContainText('A-1001');
+  await expect(page.getByRole('link', { name: /Approvals/ })).toContainText(/\d/);
+  await live.getByLabel('Note (optional)').fill('Customer confirmed by phone.');
+  await live.getByRole('button', { name: 'Approve' }).click();
+  // The run goes on: the tool runs (the payment host is not reachable from here), the model answers, the trace shows.
+  await expect(page.getByText('Done').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('issue_refund').first()).toBeVisible();
+});
+
+test('denies a waiting tool call from the approvals inbox and keeps the history', async ({ page }) => {
+  await signIn(page, '/approvals');
+  const card = page.locator('section', { hasText: 'refund-helper@1' }).first();
+  await expect(card).toContainText('Cannot be undone');
+  await expect(card).toContainText('A-1001');
+  await card.getByRole('button', { name: 'Deny' }).click();
+  await page.getByRole('button', { name: 'History' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Denied' }).first()).toBeVisible();
+});
+
+test('streams an API-mode answer as the model writes it', async ({ page }) => {
+  await signIn(page, '/agents/claims-intake/runs');
+  await page.getByLabel('Prompt').fill('Extract the claim.');
+  const streamed = page.waitForResponse((r) => r.url().includes('/invoke/stream'));
+  await page.getByRole('button', { name: 'Send' }).click();
+  expect((await streamed).headers()['content-type']).toContain('text/event-stream');
+  await expect(page.getByRole('region', { name: 'Answer' })).toContainText('C-1042');
+  await expect(page.getByText('Valid', { exact: true })).toBeVisible();
 });
 
 test('searches a knowledge base', async ({ page }) => {

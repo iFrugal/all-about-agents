@@ -20,6 +20,11 @@ import com.lazydevs.agents.demo.DemoKit;
         "agents.home=${java.io.tmpdir}/agents-test"})
 class EvalServiceTest {
 
+    @org.springframework.test.context.DynamicPropertySource
+    static void db(org.springframework.test.context.DynamicPropertyRegistry r) {
+        TestDb.use(r, "evalsvc");
+    }
+
     @Autowired EvalService eval;
     @Autowired ResultStore store;
 

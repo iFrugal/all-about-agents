@@ -26,6 +26,11 @@ public class JdbcAgentRunStore implements AgentRunStore {
     }
 
     @Override
+    public void status(String id, String status) {
+        jdbc.sql("update agent_runs set status = ? where id = ? and finished_at is null").params(status, id).update();
+    }
+
+    @Override
     public void finished(String id, String status, String answer, String traceId) {
         jdbc.sql("update agent_runs set status = ?, answer = ?, trace_id = ?, finished_at = ? where id = ?")
                 .params(status, answer, traceId, Timestamp.from(Instant.now()), id).update();

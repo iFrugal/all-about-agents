@@ -3,6 +3,11 @@ spring:
   autoconfigure:
     # Has no off switch below, and fails at startup without an OpenAI key.
     exclude: org.springframework.ai.model.openai.autoconfigure.OpenAiDecisionAutoConfiguration
+  threads:
+    # Each web request runs on a virtual thread, as agent runs and evals already do. Real limits come from the
+    # database pool below and the LLM limits under agents.llm.limits, not from a thread pool.
+    virtual:
+      enabled: true
   main:
     banner-mode: off
     log-startup-info: false
@@ -12,6 +17,10 @@ spring:
     url: ${AGENTS_DB_URL:jdbc:h2:file:${agents.home}/db/agents;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
     username: ${AGENTS_DB_USER:sa}
     password: ${AGENTS_DB_PASSWORD:}
+    hikari:
+      # With virtual threads, many requests can wait for a connection at once: this pool is the database's limit.
+      maximum-pool-size: ${AGENTS_DB_POOL_SIZE:10}
+      connection-timeout: ${AGENTS_DB_CONNECTION_TIMEOUT_MS:10000}
   flyway:
     enabled: true
   config:
@@ -27,6 +36,17 @@ spring:
       audio.speech: none
       audio.transcription: none
 agents:
+  llm:
+    limits:
+      # Rate limits on every LLM call (agents, fallbacks, judges, simulated users). Add per-provider and per-model
+      # rules (requests and tokens per minute, calls in flight) and a per-tenant limit: see LlmLimitProperties.
+      max-wait: ${AGENTS_LLM_MAX_WAIT:PT10S}
+      max-concurrent-per-provider: ${AGENTS_LLM_MAX_CONCURRENT:64}
+  approvals:
+    # Risky tool calls wait in the approval inbox this long, then count as denied.
+    timeout: ${AGENTS_APPROVAL_TIMEOUT:PT30M}
+    # Off: the person who started a run cannot approve its tool calls (separation of duties).
+    allow-self-approval: ${AGENTS_ALLOW_SELF_APPROVAL:true}
   home: ${AGENTS_HOME:${user.home}/.all-about-agents}
   # Configs and datasets the API may read. Requests cannot reach files outside this folder.
   workspace: ${AGENTS_WORKSPACE:.}

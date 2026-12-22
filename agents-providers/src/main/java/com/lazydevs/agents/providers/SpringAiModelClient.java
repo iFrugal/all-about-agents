@@ -2,6 +2,7 @@ package com.lazydevs.agents.providers;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -11,6 +12,7 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.StreamingChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
@@ -19,6 +21,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.runtime.model.ChatMessage;
+import com.lazydevs.agents.runtime.model.DeltaSink;
 import com.lazydevs.agents.runtime.model.ModelClient;
 import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
@@ -50,6 +53,64 @@ public final class SpringAiModelClient implements ModelClient {
 
     @Override
     public ModelReply complete(ModelRequest req) throws ModelException {
+        Prompt prompt = prompt(req);
+        ChatResponse resp;
+        try {
+            resp = chat.call(prompt);
+        } catch (RuntimeException e) {
+            throw classify(e);
+        }
+        if (resp == null || resp.getResult() == null) {
+            throw new ModelException(ModelException.Kind.UNAVAILABLE, "empty response");
+        }
+        AssistantMessage out = resp.getResult().getOutput();
+        List<RequestedCall> calls = new ArrayList<>();
+        for (AssistantMessage.ToolCall c : out.getToolCalls()) {
+            calls.add(new RequestedCall(c.id(), c.name(), Json.parseLenient(c.arguments())));
+        }
+        return new ModelReply(out.getText(), calls, usage(resp), reported(resp), null);
+    }
+
+    /**
+     * Streams through the provider when its chat model can stream, gathering text, tool calls and usage from the
+     * chunks. Blocks the calling (virtual) thread until the reply is complete.
+     */
+    @Override
+    public ModelReply stream(ModelRequest req, DeltaSink sink) throws ModelException {
+        if (!(chat instanceof StreamingChatModel streaming)) {
+            return ModelClient.super.stream(req, sink);
+        }
+        StringBuilder text = new StringBuilder();
+        Map<String, RequestedCall> calls = new LinkedHashMap<>();
+        Usage usage = Usage.ZERO;
+        String reported = null;
+        Prompt prompt = prompt(req);
+        try {
+            for (ChatResponse chunk : streaming.stream(prompt).toIterable()) {
+                if (chunk == null) continue;
+                Usage u = usage(chunk);
+                if (u.inputTokens() + u.outputTokens() > 0) usage = u;
+                if (reported(chunk) != null) reported = reported(chunk);
+                if (chunk.getResult() == null || chunk.getResult().getOutput() == null) continue;
+                AssistantMessage out = chunk.getResult().getOutput();
+                String t = out.getText();
+                if (t != null && !t.isEmpty()) {
+                    text.append(t);
+                    sink.delta(t);
+                }
+                for (AssistantMessage.ToolCall c : out.getToolCalls()) {
+                    if (c.name() == null || c.name().isBlank()) continue;
+                    String key = c.id() == null || c.id().isBlank() ? c.name() + "#" + calls.size() : c.id();
+                    calls.put(key, new RequestedCall(c.id(), c.name(), Json.parseLenient(c.arguments())));
+                }
+            }
+        } catch (RuntimeException e) {
+            throw classify(e);
+        }
+        return new ModelReply(text.toString(), new ArrayList<>(calls.values()), usage, reported, null);
+    }
+
+    private Prompt prompt(ModelRequest req) throws ModelException {
         List<Message> msgs = new ArrayList<>();
         Map<String, String> callNames = new HashMap<>();
         for (ChatMessage m : req.messages()) {
@@ -71,25 +132,50 @@ public final class SpringAiModelClient implements ModelClient {
             }
         }
         List<ToolCallback> tools = req.tools().stream().map(SpringAiModelClient::declared).toList();
-        ChatResponse resp;
         try {
             var opts = com.lazydevs.agents.providers.ProviderRegistry.options(chat, req.temperature(), req.maxTokens(), tools);
-            resp = chat.call(new Prompt(msgs, opts));
+            return new Prompt(msgs, opts);
         } catch (RuntimeException e) {
             throw classify(e);
         }
-        if (resp == null || resp.getResult() == null) {
-            throw new ModelException(ModelException.Kind.UNAVAILABLE, "empty response");
-        }
-        AssistantMessage out = resp.getResult().getOutput();
-        List<RequestedCall> calls = new ArrayList<>();
-        for (AssistantMessage.ToolCall c : out.getToolCalls()) {
-            calls.add(new RequestedCall(c.id(), c.name(), Json.parseLenient(c.arguments())));
-        }
+    }
+
+    private static Usage usage(ChatResponse resp) {
         var u = resp.getMetadata() == null ? null : resp.getMetadata().getUsage();
-        Usage usage = u == null ? Usage.ZERO : new Usage(nz(u.getPromptTokens()), nz(u.getCompletionTokens()), 0);
-        String reported = resp.getMetadata() == null ? null : resp.getMetadata().getModel();
-        return new ModelReply(out.getText(), calls, usage, reported, null);
+        return u == null ? Usage.ZERO : new Usage(nz(u.getPromptTokens()), nz(u.getCompletionTokens()), 0);
+    }
+
+    private static String reported(ChatResponse resp) {
+        String m = resp.getMetadata() == null ? null : resp.getMetadata().getModel();
+        return m == null || m.isBlank() ? null : m;
+    }
+
+    /** The Retry-After the provider sent with a 429 (seconds), from the OpenAI or Anthropic SDK's error. */
+    static java.time.Duration retryAfter(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            java.util.List<String> v = switch (t) {
+                case com.openai.errors.OpenAIServiceException o -> o.headers().values("retry-after");
+                case com.anthropic.errors.AnthropicServiceException a -> a.headers().values("retry-after");
+                default -> null;
+            };
+            if (v != null && !v.isEmpty()) {
+                try {
+                    return java.time.Duration.ofSeconds(Math.clamp(Long.parseLong(v.get(0).strip()), 1, 300));
+                } catch (NumberFormatException ignored) {
+                    return null; // An HTTP date: use the default pause.
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The HTTP status in the provider SDK's error, or 0. */
+    static int status(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof com.openai.errors.OpenAIServiceException o) return o.statusCode();
+            if (t instanceof com.anthropic.errors.AnthropicServiceException a) return a.statusCode();
+        }
+        return 0;
     }
 
     private static long nz(Integer i) {
@@ -114,13 +200,18 @@ public final class SpringAiModelClient implements ModelClient {
     static ModelException classify(RuntimeException e) {
         String m = String.valueOf(e.getMessage()).toLowerCase();
         String cls = e.getClass().getSimpleName().toLowerCase();
+        int status = status(e);
         ModelException.Kind k;
-        if (m.contains("429") || m.contains("rate limit") || m.contains("rate_limit")) k = ModelException.Kind.RATE_LIMITED;
+        if (status == 429) k = ModelException.Kind.RATE_LIMITED;
+        else if (status == 401 || status == 403) k = ModelException.Kind.AUTH;
+        else if (status == 408) k = ModelException.Kind.TIMEOUT;
+        else if (m.contains("429") || m.contains("rate limit") || m.contains("rate_limit")) k = ModelException.Kind.RATE_LIMITED;
         else if (cls.contains("timeout") || m.contains("timed out") || m.contains("timeout")) k = ModelException.Kind.TIMEOUT;
         else if (m.contains("401") || m.contains("403") || m.contains("api key") || m.contains("authentication")) k = ModelException.Kind.AUTH;
         else if (m.contains("content filter") || m.contains("content_filter") || m.contains("safety")) k = ModelException.Kind.CONTENT_FILTERED;
         else if (m.contains("400") || m.contains("invalid_request")) k = ModelException.Kind.BAD_REQUEST;
         else k = ModelException.Kind.UNAVAILABLE;
-        return new ModelException(k, e.getClass().getSimpleName() + ": " + com.lazydevs.agents.eval.security.SecretRedactor.global().redact(String.valueOf(e.getMessage())));
+        return new ModelException(k, e.getClass().getSimpleName() + ": " + com.lazydevs.agents.eval.security.SecretRedactor.global().redact(String.valueOf(e.getMessage())),
+                k == ModelException.Kind.RATE_LIMITED ? retryAfter(e) : null);
     }
 }

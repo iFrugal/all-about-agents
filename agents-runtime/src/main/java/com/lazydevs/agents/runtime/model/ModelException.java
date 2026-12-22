@@ -15,10 +15,21 @@ public class ModelException extends Exception {
     }
 
     private final Kind kind;
+    private final java.time.Duration retryAfter;
 
     public ModelException(Kind kind, String message) {
+        this(kind, message, null);
+    }
+
+    /** {@code retryAfter}: how long the provider asked callers to wait (its Retry-After), or null. */
+    public ModelException(Kind kind, String message, java.time.Duration retryAfter) {
         super(message);
         this.kind = kind;
+        this.retryAfter = retryAfter;
+    }
+
+    public java.time.Duration retryAfter() {
+        return retryAfter;
     }
 
     public Kind kind() {

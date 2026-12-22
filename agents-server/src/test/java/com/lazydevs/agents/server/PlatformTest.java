@@ -46,6 +46,7 @@ class PlatformTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        TestDb.use(r, "platform");
         r.add("agents.workspace", () -> ws.toString());
         r.add("agents.home", () -> ws.resolve(".all-about-agents").toString());
     }

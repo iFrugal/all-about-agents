@@ -299,7 +299,7 @@ function ToolEditor({
         label="Needs a person's approval"
         hint={
           approval(tool)
-            ? 'Runs have no approver connected yet, so the guard refuses this tool and tells the agent why.'
+            ? 'Each call waits under Approvals until a person decides. One not approved in time is refused.'
             : 'Tools that cannot be undone always need it.'
         }
         checked={approval(tool)}

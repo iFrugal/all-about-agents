@@ -32,6 +32,7 @@ import com.lazydevs.agents.runtime.agentic.AgenticAgent;
 import com.lazydevs.agents.runtime.agentic.Cancellation;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.kb.KbIndex;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
 import com.lazydevs.agents.runtime.kb.KbTool;
 import com.lazydevs.agents.runtime.router.ModelRouter;
 import com.lazydevs.agents.runtime.run.RunExecutor;
@@ -50,6 +51,8 @@ public class AgentRuntime {
     private final AgentRunStore runs;
     private final RunExecutor executor;
     private final ApprovalHandler approvals;
+    private final ApprovalInbox inbox;
+    private final RunEvents events;
     private final TraceStore traces;
     private final Metering metering;
     private final PlatformAudit audit;
@@ -57,13 +60,15 @@ public class AgentRuntime {
     private final OutputSanitizer sanitizer;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, AgentRunStore runs, RunExecutor executor, ApprovalHandler approvals,
-                        TraceStore traces, Metering metering, PlatformAudit audit, ModelCatalog models,
+                        ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit, ModelCatalog models,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.kbs = kbs;
         this.runs = runs;
         this.executor = executor;
         this.approvals = approvals;
+        this.inbox = inbox;
+        this.events = events;
         this.traces = traces;
         this.metering = metering;
         this.audit = audit;
@@ -74,9 +79,16 @@ public class AgentRuntime {
     // ---- API mode -----------------------------------------------------------------------------------
 
     public ApiAgent.Result invoke(String tenant, String actor, String name, String version, ApiAgent.Request req) {
+        return invoke(tenant, actor, name, version, req, null);
+    }
+
+    /** API mode, streaming the model's text (secrets removed) to {@code sink} while it is generated. */
+    public ApiAgent.Result invoke(String tenant, String actor, String name, String version, ApiAgent.Request req,
+                                  com.lazydevs.agents.runtime.model.DeltaSink sink) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
         metering.check(tenant, 1);
-        var res = new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req);
+        var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
+                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage());
         traces.save(tenant, "agent-" + name, res.trace().caseId(), res.trace(), null);
         return res;
@@ -85,6 +97,10 @@ public class AgentRuntime {
     // ---- agentic runs -------------------------------------------------------------------------------
 
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups) {
+        return agentic(tenant, def, groups, approvals);
+    }
+
+    AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
         List<Tool> tools = new ArrayList<>();
         def.tools().forEach(t -> tools.add(t.toTool()));
         if (def.knowledgeBase() != null) {
@@ -104,7 +120,8 @@ public class AgentRuntime {
     public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.AGENTIC);
         metering.check(tenant, 1);
-        var run = agentic(tenant, def, Set.of()).run(task, new Cancellation());
+        var agent = agentic(tenant, def, Set.of());
+        var run = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> agent.run(task, new Cancellation()));
         metering.recordAgentCall(tenant, run.trace().usage());
         return run;
     }
@@ -112,14 +129,23 @@ public class AgentRuntime {
     public String start(String tenant, String actor, String name, String version, String task, Set<String> groups) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.AGENTIC);
         metering.check(tenant, 1);
-        AgenticAgent agent = agentic(tenant, def, groups);
         String id = "ar_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-        runs.started(id, tenant, def.name() + "@" + def.version(), actor);
-        audit.record(tenant, actor, "agent.run", def.name() + "@" + def.version(), Json.object().put("run", id));
+        String agentRef = def.name() + "@" + def.version();
+        // Build the agent before recording the run, so a bad definition fails the request instead of leaving a run.
+        agentic(tenant, def, groups, ApprovalHandler.DENY_ALL);
+        runs.started(id, tenant, agentRef, actor);
+        events.open(tenant, id);
+        events.publish(id, "started", Json.object().put("agent", agentRef));
+        audit.record(tenant, actor, "agent.run", agentRef, Json.object().put("run", id));
         executor.submit(id, cancellation -> {
             String status = "failed", answer = null, traceId = null;
             try {
-                var run = agent.run(task, cancellation);
+                // Approvals wait in the inbox, unless a custom ApprovalHandler bean replaced the default.
+                ApprovalHandler handler = approvals == ApprovalHandler.DENY_ALL
+                        ? inbox.forRun(tenant, id, agentRef, actor, cancellation) : approvals;
+                var agent = agentic(tenant, def, groups, handler);
+                var run = ScopedValue.where(LlmCallContext.TENANT, tenant)
+                        .call(() -> agent.run(task, cancellation, Set.of(), new LiveRun(events, id)));
                 status = run.status();
                 answer = run.answer();
                 metering.recordAgentCall(tenant, run.trace().usage());
@@ -128,6 +154,7 @@ public class AgentRuntime {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
             } finally {
                 runs.finished(id, status, answer, traceId);
+                events.publish(id, RunEvents.FINISHED, Json.object().put("status", status).put("answer", answer).put("traceId", traceId));
             }
         });
         return id;

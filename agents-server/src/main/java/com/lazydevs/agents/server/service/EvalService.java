@@ -1,5 +1,6 @@
 package com.lazydevs.agents.server.service;
 
+import com.lazydevs.agents.eval.limit.LlmCallContext;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -61,8 +62,10 @@ public class EvalService {
         metering.check(tenant, p.dataset().cases().size() * cfg.trialsOrDefault());
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
-        ExperimentResult r = runner.run(cfg, p.loaded().configHash(), p.dataset(), targets(tenant).create(cfg.target()), listener,
-                advisoryJudges(tenant, p));
+        var target = targets(tenant).create(cfg.target());
+        var advisory = advisoryJudges(tenant, p);
+        ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant)
+                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory));
         store.save(tenant, r);
         metering.record(tenant, r);
         return r;

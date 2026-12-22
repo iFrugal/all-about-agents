@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Bot,
+  Hand,
   ChartNoAxesColumn,
   ClipboardCheck,
   FlaskConical,
@@ -18,8 +19,10 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useMatch } from 'react-router';
+import { q } from '../api/queries';
 import type { Role } from '../api/types';
 import { useSession } from './session';
 
@@ -29,6 +32,18 @@ interface Item {
   icon: LucideIcon;
   role?: Role;
   end?: boolean;
+  badge?: () => ReactNode;
+}
+
+/** How many tool calls wait for a person, polled with the inbox. */
+function WaitingCount() {
+  const pending = useQuery(q.approvals('pending'));
+  const n = pending.data?.length ?? 0;
+  return n ? (
+    <span className="badge" aria-label={`${n} waiting`}>
+      {n}
+    </span>
+  ) : null;
 }
 
 const GROUPS: { label: string; items: Item[] }[] = [
@@ -53,6 +68,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
   {
     label: 'Operate',
     items: [
+      { to: '/approvals', label: 'Approvals', icon: Hand, badge: () => <WaitingCount /> },
       { to: '/traces', label: 'Traces', icon: Activity },
       { to: '/usage', label: 'Usage', icon: ChartNoAxesColumn },
       { to: '/keys', label: 'Access keys', icon: KeyRound, role: 'ADMIN' },
@@ -76,11 +92,12 @@ function Links({ items, base = '' }: { items: Item[]; base?: string }) {
     <ul>
       {items
         .filter((i) => !i.role || can(i.role))
-        .map(({ to, label, icon: Icon, end }) => (
+        .map(({ to, label, icon: Icon, end, badge }) => (
           <li key={to}>
             <NavLink to={base + to} end={end}>
               <Icon size={16} aria-hidden />
               {label}
+              {badge?.()}
             </NavLink>
           </li>
         ))}

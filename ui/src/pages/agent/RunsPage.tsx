@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { api, ApiError, message, ok } from '../../api/client';
+import { api, ApiError, apiOrigin, message, ok, session } from '../../api/client';
 import { q } from '../../api/queries';
 import type { InvokeResult, RunState } from '../../api/types';
 import { useSession } from '../../app/session';
 import { JsonField } from '../../components/JsonField';
+import { LiveView, useRunEvents } from '../../components/LiveRun';
 import { TraceView } from '../../components/TraceView';
 import {
   Button,
@@ -25,6 +26,7 @@ import {
 import { kindOf } from '../../lib/agent';
 import { count, money, text, when } from '../../lib/format';
 import { unparsed } from '../../lib/schema';
+import { stream } from '../../lib/sse';
 import { AgentPage, useAgent } from './workspace';
 
 export function RunsPage() {
@@ -55,22 +57,43 @@ export function RunsPage() {
   );
 }
 
-/** A 422 is a real answer: the model replied, but the output did not match the schema. */
-async function invoke(name: string, prompt: string, data: unknown): Promise<InvokeResult> {
-  const {
-    data: good,
-    error,
-    response,
-  } = await api
-    .POST('/api/v1/agents/{name}/invoke', { params: { path: { name } }, body: { prompt, data } })
-    .catch(() => {
-      throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
+/**
+ * Calls the agent and streams the model's text while it writes. The validated answer arrives at the end, as from
+ * /invoke; one that does not match the schema is a real answer too, and is shown with its errors.
+ */
+async function invoke(
+  name: string,
+  prompt: string,
+  data: unknown,
+  onText: (t: string) => void,
+  onRestart: () => void,
+): Promise<InvokeResult> {
+  let result: InvokeResult | undefined;
+  let failure: ApiError | undefined;
+  try {
+    await stream(`${apiOrigin}/api/v1/agents/${encodeURIComponent(name)}/invoke/stream`, {
+      method: 'POST',
+      token: session.get(),
+      body: { prompt, data },
+      onEvent: (e) => {
+        const d = (typeof e.data === 'object' && e.data !== null ? e.data : {}) as Record<string, unknown>;
+        if (e.event === 'text' && typeof d.text === 'string') onText(d.text);
+        else if (e.event === 'restart') onRestart();
+        else if (e.event === 'result') result = e.data as InvokeResult;
+        else if (e.event === 'error') {
+          const status = typeof d.status === 'number' ? d.status : 500;
+          failure = new ApiError(status, message(status, d));
+        }
+      },
     });
-  if (good) return good;
-  const body = error as unknown;
-  if (response.status === 422 && typeof body === 'object' && body !== null && 'requestId' in body)
-    return body as InvokeResult;
-  throw new ApiError(response.status, message(response.status, body));
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status) throw new ApiError(status, message(status, (e as { body?: unknown }).body));
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
+  }
+  if (failure) throw failure;
+  if (!result) throw new ApiError(0, 'The answer did not arrive. Try again in a moment.');
+  return result;
 }
 
 function ApiRuns() {
@@ -80,8 +103,18 @@ function ApiRuns() {
   const traces = useQuery(q.traces(`agent-${name}`));
   const [prompt, setPrompt] = useState('');
   const [data, setData] = useState<unknown>(undefined);
+  const [preview, setPreview] = useState('');
   const call = useMutation({
-    mutationFn: () => invoke(name, prompt, data),
+    mutationFn: () => {
+      setPreview('');
+      return invoke(
+        name,
+        prompt,
+        data,
+        (t) => setPreview((p) => p + t),
+        () => setPreview(''),
+      );
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ['traces'] }),
   });
   const result = call.data;
@@ -142,7 +175,18 @@ function ApiRuns() {
                     ]}
                   />
                 </>
-              ) : call.error || call.isPending ? null : (
+              ) : call.isPending ? (
+                preview ? (
+                  <div className="stack">
+                    <p className="hint">
+                      The model is writing. The answer is checked against your schema when it is done.
+                    </p>
+                    <p className="live-text mono">{preview}</p>
+                  </div>
+                ) : (
+                  <p className="hint">Waiting for the model.</p>
+                )
+              ) : call.error ? null : (
                 <p className="hint">The answer, the model that gave it and its cost appear here.</p>
               )}
             </div>
@@ -174,6 +218,7 @@ function ApiRuns() {
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   running: { tone: 'plain', label: 'Running' },
+  waiting_approval: { tone: 'warn', label: 'Waiting for approval' },
   ok: { tone: 'ok', label: 'Done' },
   step_limit: { tone: 'warn', label: 'Stopped at the step limit' },
   budget: { tone: 'warn', label: 'Stopped at the budget' },
@@ -283,6 +328,8 @@ function RunDetail({ id }: { id: string }) {
   const cancel = useMutation({
     mutationFn: () => ok(api.DELETE('/api/v1/agent-runs/{id}', { params: { path: { id } } })),
   });
+  const working = run.data ? ['running', 'waiting_approval'].includes(run.data.status) : false;
+  const live = useRunEvents(id, working);
   return (
     <Loaded query={run} what="this run">
       {(r) => (
@@ -290,7 +337,7 @@ function RunDetail({ id }: { id: string }) {
           <Card
             title="Selected run"
             actions={
-              r.status === 'running' && can('EDITOR') ? (
+              working && can('EDITOR') ? (
                 <Button small busy={cancel.isPending} disabled={cancel.isSuccess} onClick={() => cancel.mutate()}>
                   {cancel.isSuccess ? 'Stopping' : 'Stop this run'}
                 </Button>
@@ -305,9 +352,9 @@ function RunDetail({ id }: { id: string }) {
               ]}
             />
             <ErrorNotice error={cancel.error} title="The run was not stopped" />
-            {r.status === 'running' ? (
+            {working ? (
               <p role="status" className="hint">
-                Working. The steps appear when the run ends. A stop takes effect after the current step.
+                Working. A stop takes effect before the next model or tool call, and withdraws a pending approval.
               </p>
             ) : traceId ? null : r.answer ? (
               <Code light label="Answer">
@@ -317,6 +364,7 @@ function RunDetail({ id }: { id: string }) {
               <p className="hint">This run ended without an answer.</p>
             )}
           </Card>
+          {working ? <LiveView run={live} /> : null}
           {traceId ? (
             <Loaded query={trace} what="the steps">
               {(t) => <TraceView trace={t} />}

@@ -1,5 +1,8 @@
 package com.lazydevs.agents.providers;
 
+import com.lazydevs.agents.runtime.limit.InMemoryLlmRateLimiter;
+import com.lazydevs.agents.runtime.limit.LlmRateLimiter;
+
 import java.util.List;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -14,7 +17,7 @@ import com.lazydevs.agents.eval.judge.JudgeGateway;
  * bean adds a provider type. The registry, judge gateway and model catalog back off for an application's own bean.
  */
 @AutoConfiguration
-@EnableConfigurationProperties(ProviderProperties.class)
+@EnableConfigurationProperties({ProviderProperties.class, LlmLimitProperties.class})
 public class ProvidersAutoConfiguration {
 
     @Bean
@@ -43,13 +46,20 @@ public class ProvidersAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    JudgeGateway judgeGateway(ProviderRegistry providers) {
-        return new SpringAiJudgeGateway(providers);
+    JudgeGateway judgeGateway(ProviderRegistry providers, LlmRateLimiter limiter) {
+        return new SpringAiJudgeGateway(providers, limiter);
+    }
+
+    /** Rate limits on every model call, from agents.llm.limits. Replace the bean to keep counts in a shared store. */
+    @Bean
+    @ConditionalOnMissingBean
+    LlmRateLimiter llmRateLimiter(LlmLimitProperties limits) {
+        return new InMemoryLlmRateLimiter(limits.rules(), limits.perTenant(), limits.maxWait(), limits.maxConcurrentPerProvider());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    ModelCatalog modelCatalog(ProviderRegistry providers) {
-        return new ModelCatalog(providers);
+    ModelCatalog modelCatalog(ProviderRegistry providers, LlmRateLimiter limiter) {
+        return new ModelCatalog(providers, limiter);
     }
 }

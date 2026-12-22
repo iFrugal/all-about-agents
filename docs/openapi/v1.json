@@ -130,6 +130,49 @@
         "summary" : "Get the state of an agentic run"
       }
     },
+    "/api/v1/agent-runs/{id}/events" : {
+      "get" : {
+        "operationId" : "runEvents",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Last-Event-ID",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Stream an agentic run's live events (Server-Sent Events)"
+      }
+    },
     "/api/v1/agents" : {
       "get" : {
         "operationId" : "listAgents",
@@ -303,6 +346,59 @@
         "summary" : "Call an API-mode agent and get structured output"
       }
     },
+    "/api/v1/agents/{name}/invoke/stream" : {
+      "post" : {
+        "operationId" : "invokeStream",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvokeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Call an API-mode agent and stream its reply (Server-Sent Events)"
+      }
+    },
     "/api/v1/agents/{name}/runs" : {
       "post" : {
         "operationId" : "startAgentRun",
@@ -388,6 +484,182 @@
           }
         },
         "summary" : "List drift alerts, newest first"
+      }
+    },
+    "/api/v1/approvals" : {
+      "get" : {
+        "operationId" : "listApprovals",
+        "parameters" : [ {
+          "description" : "pending (default), approved, denied, expired, cancelled or all",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "pending"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 100
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApprovalView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List tool calls waiting for approval (or, with status, past decisions), newest first"
+      }
+    },
+    "/api/v1/approvals/{id}" : {
+      "get" : {
+        "operationId" : "getApproval",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Get one approval request"
+      }
+    },
+    "/api/v1/approvals/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApprovalDecision"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Approve a tool call. The run continues with it"
+      }
+    },
+    "/api/v1/approvals/{id}/deny" : {
+      "post" : {
+        "operationId" : "deny",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApprovalDecision"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Deny a tool call. The run continues without it"
       }
     },
     "/api/v1/audit" : {
@@ -2080,6 +2352,60 @@
         },
         "required" : [ "createdAt", "id", "lastUsedAt", "name", "prefix", "revokedAt", "role" ]
       },
+      "ApprovalDecision" : {
+        "properties" : {
+          "note" : {
+            "type" : [ "string", "null" ]
+          }
+        }
+      },
+      "ApprovalView" : {
+        "properties" : {
+          "agent" : {
+            "type" : [ "string", "null" ]
+          },
+          "arguments" : {
+            "type" : [ "string", "null" ]
+          },
+          "decidedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "decidedBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "expiresAt" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "requestedAt" : {
+            "type" : "string"
+          },
+          "requestedBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "runId" : {
+            "type" : [ "string", "null" ]
+          },
+          "sideEffect" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "tool" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agent", "arguments", "decidedAt", "decidedBy", "expiresAt", "id", "note", "reason", "requestedAt", "requestedBy", "runId", "sideEffect", "status", "tool" ]
+      },
       "AttributionResult" : {
         "properties" : {
           "externalEvidence" : {
@@ -3318,6 +3644,15 @@
           }
         },
         "required" : [ "cost", "end", "error", "id", "input", "name", "output", "parentId", "start", "tokens", "type" ]
+      },
+      "SseEmitter" : {
+        "properties" : {
+          "timeout" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "timeout" ]
       },
       "Summary" : {
         "properties" : {

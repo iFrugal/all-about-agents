@@ -76,6 +76,7 @@ const pages: RouteObject[] = [
     lazy: async () => ({ Component: (await import('./pages/evals/ReviewPages')).ReviewItemPage }),
   },
   { path: 'judges', lazy: async () => ({ Component: (await import('./pages/evals/JudgesPage')).JudgesPage }) },
+  { path: 'approvals', lazy: async () => ({ Component: (await import('./pages/admin/ApprovalsPage')).ApprovalsPage }) },
   { path: 'traces', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracesPage }) },
   { path: 'traces/:id', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracePage }) },
   { path: 'usage', lazy: async () => ({ Component: (await import('./pages/admin/UsagePage')).UsagePage }) },
