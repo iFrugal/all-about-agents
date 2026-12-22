@@ -12,6 +12,37 @@
     "apiKey" : [ ]
   } ],
   "paths" : {
+    "/api/v1/agent-hooks" : {
+      "get" : {
+        "operationId" : "listAgentHooks",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks"
+      }
+    },
     "/api/v1/agent-runs" : {
       "get" : {
         "operationId" : "listAgentRuns",
@@ -376,7 +407,37 @@
                 }
               }
             },
-            "description" : "The output failed its schema: see errors"
+            "description" : "The model answered but the output failed its schema: see errors"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "Every model refused for rate limits. Retry later"
+          },
+          "502" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "The providers rejected the request (authentication, bad request, content filter)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "No model was reachable (outage, timeout, circuit open). Retry later"
           },
           "default" : {
             "content" : {
@@ -2491,6 +2552,12 @@
           "callerInstructions" : {
             "type" : [ "boolean", "null" ]
           },
+          "hooks" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
           "instructions" : {
             "type" : [ "string", "null" ]
           },
@@ -2508,6 +2575,12 @@
           "outputSchema" : {
             "description" : "Any JSON value"
           },
+          "promptMode" : {
+            "type" : [ "string", "null" ]
+          },
+          "reasoningEffort" : {
+            "type" : [ "string", "null" ]
+          },
           "retrieval" : {
             "anyOf" : [ {
               "$ref" : "#/components/schemas/Retrieval"
@@ -2517,6 +2590,9 @@
           },
           "route" : {
             "$ref" : "#/components/schemas/RouteSpec"
+          },
+          "structuredOutput" : {
+            "type" : [ "boolean", "null" ]
           },
           "tags" : {
             "type" : [ "array", "null" ],
@@ -3165,6 +3241,12 @@
           "instructions" : {
             "type" : [ "string", "null" ]
           },
+          "messages" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "$ref" : "#/components/schemas/InvokeTurn"
+            }
+          },
           "prompt" : {
             "type" : "string"
           }
@@ -3178,6 +3260,9 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "failure" : {
+            "type" : [ "string", "null" ]
           },
           "model" : {
             "type" : [ "string", "null" ]
@@ -3195,7 +3280,18 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "errors", "model", "output", "requestId", "usage", "valid" ]
+        "required" : [ "errors", "failure", "model", "output", "requestId", "usage", "valid" ]
+      },
+      "InvokeTurn" : {
+        "properties" : {
+          "content" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "content", "role" ]
       },
       "KbRequest" : {
         "properties" : {

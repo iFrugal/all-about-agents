@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- API mode: provider failures return 429, 503 or 502 with a `failure` field instead of 422; native structured
+  output and reasoning effort reach OpenAI, Azure OpenAI and Anthropic; a raw prompt mode sends prompts exactly as
+  written; callers can send earlier turns; `ApiAgentHook` beans run before and after the model call.
 - Publish gate: a version goes live only after its eval suite passes the release gate on that exact version
   (`/agents/{name}/publish`); rollback, admin force-publish with a reason, release history, audit, and a Releases page
   in the web UI. Unpinned calls and MCP get the live version. New `ReleaseStore` (migration V10).

@@ -49,8 +49,11 @@ public class HarnessController {
     private final AgentService agents;
     private final KnowledgeBaseService kbs;
     private final com.lazydevs.agents.providers.ProviderRegistry providers;
+    private final com.lazydevs.agents.server.harness.ApiAgentHooks hooks;
 
-    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.providers.ProviderRegistry providers) {
+    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.providers.ProviderRegistry providers,
+                             com.lazydevs.agents.server.harness.ApiAgentHooks hooks) {
+        this.hooks = hooks;
         this.kbs = kbs;
         this.agents = agents;
         this.providers = providers;
@@ -94,6 +97,13 @@ public class HarnessController {
                 .map(p -> new PlatformTool(p.name(), p.description(), p.sideEffect(), p.argsSchema(), p.requiresApproval(), p.scopes())).toList();
     }
 
+    @Operation(summary = "List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks")
+    @GetMapping("/agent-hooks")
+    public List<String> listAgentHooks(HttpServletRequest req) {
+        Principal.of(req).require(Role.VIEWER);
+        return List.copyOf(hooks.names());
+    }
+
     public record KbRequest(String folder, Set<String> access) {}
 
     @Operation(summary = "Create or re-index a knowledge base from a workspace folder")
@@ -129,21 +139,45 @@ public class HarnessController {
                 body.groups() == null ? Set.of() : body.groups());
     }
 
-    /** API mode: {instructions?, data?, prompt} in, {output, valid, errors, model, traceId} out. 422 when the output fails its schema. */
+    /**
+     * API mode: {instructions?, data?, prompt} in, {output, valid, errors, model, traceId} out. 422 when the model
+     * answered but the output failed its schema; 429, 503 or 502 when no model answered (see {@code failure}).
+     */
     @Operation(summary = "Call an API-mode agent and get structured output")
     @ApiResponse(responseCode = "200", description = "The output matches the agent's schema")
-    @ApiResponse(responseCode = "422", description = "The output failed its schema: see errors", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "422", description = "The model answered but the output failed its schema: see errors", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "429", description = "Every model refused for rate limits. Retry later", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "502", description = "The providers rejected the request (authentication, bad request, content filter)", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "503", description = "No model was reachable (outage, timeout, circuit open). Retry later", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
     @PostMapping("/agents/{name}/invoke")
     public ResponseEntity<InvokeResult> invokeAgent(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version,
                                                       @RequestBody ApiAgent.Request body) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var res = agents.invoke(p.tenant(), p.actor(), name, version, body);
-        return ResponseEntity.status(res.valid() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(
-                new InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage()));
+        return ResponseEntity.status(status(res.failure())).body(InvokeResult.of(res));
     }
 
-    /** {@code requestId} also finds the stored trace: GET /traces/{requestId}. */
-    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage) {}
+    static HttpStatus status(ApiAgent.Failure failure) {
+        if (failure == null) return HttpStatus.OK;
+        return switch (failure) {
+            case INVALID_OUTPUT -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+            case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case REJECTED -> HttpStatus.BAD_GATEWAY;
+            case HOOK_REJECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
+        };
+    }
+
+    /**
+     * {@code requestId} also finds the stored trace: GET /traces/{requestId}. {@code failure} is null when valid,
+     * else invalid_output, hook_rejected (both 422), rate_limited, unavailable or rejected.
+     */
+    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage, String failure) {
+        static InvokeResult of(ApiAgent.Result res) {
+            return new InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage(),
+                    res.failure() == null ? null : res.failure().value());
+        }
+    }
 
     public record AgentRunRequest(String task, String version, Set<String> groups) {}
 

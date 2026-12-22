@@ -88,6 +88,12 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
 - **API mode**: `POST /api/v1/agents` with `{"kind":"api","api":{name, version, instructions, outputSchema, route, retrieval}}`,
   then `POST /api/v1/agents/<name>/invoke` with `{prompt, data, instructions}`. Output is validated against the
   schema (one repair round), 422 if it still fails. Caller data and retrieved passages are spotlighted as untrusted.
+  When no model answers, the status says why: 429 (every model rate-limited), 503 (outage, timeout, circuit open) or
+  502 (the provider rejected the request), with `failure` in the body. Options on the agent: `structuredOutput: true`
+  also sends the schema to the provider's native structured output (OpenAI, Azure OpenAI, Anthropic);
+  `reasoningEffort` (none to max) goes to reasoning models; `promptMode: raw` sends the instructions and the prompt
+  exactly as written (then no `data` or retrieval); `hooks` names `ApiAgentHook` beans that run before and after the
+  model call (`GET /agent-hooks` lists them). Callers can send earlier turns in `messages` (user and assistant only).
 - **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,

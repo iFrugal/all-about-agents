@@ -61,7 +61,8 @@ public class OpenApiConfig {
             Map.entry("HttpToolDef", List.of("name", "url", "allowedHosts")),
             Map.entry("ApprovalDecision", List.of()),
             Map.entry("PublishRequest", List.of("version", "config")),
-            Map.entry("ReleaseChange", List.of("version")));
+            Map.entry("ReleaseChange", List.of("version")),
+            Map.entry("InvokeTurn", List.of("role", "content")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -82,7 +83,7 @@ public class OpenApiConfig {
             "AlertRow.scheduleName", "AlertRow.experimentId", "AlertRow.baselineId", "AlertRow.label", "AlertRow.headline",
             "ApiKeyRow.revokedAt", "ApiKeyRow.lastUsedAt", "AuditEntry.target", "AuditEntry.detailJson",
             "AgentRow.createdBy", "KbRow.folder", "RunState.answer", "RunState.traceId", "RunState.finishedAt",
-            "InvokeResult.output", "InvokeResult.model", "ProviderStatus.endpoint", "ProviderStatus.problem", "ConfigRow.agent",
+            "InvokeResult.output", "InvokeResult.model", "InvokeResult.failure", "ProviderStatus.endpoint", "ProviderStatus.problem", "ConfigRow.agent",
             "ApprovalView.runId", "ApprovalView.agent", "ApprovalView.arguments", "ApprovalView.reason", "ApprovalView.requestedBy",
             "ApprovalView.decidedBy", "ApprovalView.decidedAt", "ApprovalView.note",
             "Releases.liveVersion", "ReleaseView.experimentId", "ReleaseView.note", "ReleaseView.createdAt",

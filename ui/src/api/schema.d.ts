@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/agent-hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks */
+        get: operations["listAgentHooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-runs": {
         parameters: {
             query?: never;
@@ -930,6 +947,7 @@ export interface components {
         };
         ApiAgentSpec: {
             callerInstructions?: boolean | null;
+            hooks?: string[] | null;
             instructions?: string | null;
             /** Format: int32 */
             maxRepairs?: number | null;
@@ -938,8 +956,11 @@ export interface components {
             name: string;
             /** @description Any JSON value */
             outputSchema?: unknown;
+            promptMode?: string | null;
+            reasoningEffort?: string | null;
             retrieval?: components["schemas"]["Retrieval"] | null;
             route: components["schemas"]["RouteSpec"];
+            structuredOutput?: boolean | null;
             tags?: string[] | null;
             /** Format: double */
             temperature?: number | null;
@@ -1172,16 +1193,22 @@ export interface components {
             data?: unknown;
             groups?: string[] | null;
             instructions?: string | null;
+            messages?: components["schemas"]["InvokeTurn"][] | null;
             prompt: string;
         };
         InvokeResult: {
             errors: string[];
+            failure: string | null;
             model: string | null;
             /** @description Any JSON value */
             output: unknown;
             requestId: string;
             usage: components["schemas"]["Usage"];
             valid: boolean;
+        };
+        InvokeTurn: {
+            content: string;
+            role: string;
         };
         KbRequest: {
             access?: string[] | null;
@@ -1613,6 +1640,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAgentHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listAgentRuns: {
         parameters: {
             query?: {
@@ -1896,8 +1952,35 @@ export interface operations {
                     "*/*": components["schemas"]["InvokeResult"];
                 };
             };
-            /** @description The output failed its schema: see errors */
+            /** @description The model answered but the output failed its schema: see errors */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description Every model refused for rate limits. Retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description The providers rejected the request (authentication, bad request, content filter) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description No model was reachable (outage, timeout, circuit open). Retry later */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

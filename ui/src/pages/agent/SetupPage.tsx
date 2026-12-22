@@ -1,7 +1,8 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { apiOrigin } from '../../api/client';
+import { q } from '../../api/queries';
 import type { ApiAgentSpec, AgentSpec } from '../../api/types';
 import { JsonField } from '../../components/JsonField';
 import { ModePicker } from '../../components/ModePicker';
@@ -12,6 +13,7 @@ import {
   CopyButton,
   ErrorNotice,
   NumberField,
+  Select,
   Table,
   TextArea,
   TextField,
@@ -53,12 +55,36 @@ export function SetupPage() {
               }
             />
             {kind === 'api' ? (
-              <Toggle
-                label="Callers may add instructions"
-                hint="They go after yours and are labelled as coming from the caller."
-                checked={def.api?.callerInstructions === true}
-                onChange={(callerInstructions) => patchApi(update, { callerInstructions })}
-              />
+              <>
+                <Select
+                  label="How the prompt is sent"
+                  value={def.api?.promptMode ?? 'guarded'}
+                  onChange={(promptMode) =>
+                    patchApi(update, { promptMode: promptMode === 'guarded' ? null : promptMode })
+                  }
+                  options={[
+                    { value: 'guarded', label: 'Guarded: caller data is marked as untrusted (recommended)' },
+                    {
+                      value: 'raw',
+                      label: 'Exactly as written: your instructions and the caller prompt, nothing added',
+                    },
+                  ]}
+                  hint={
+                    def.api?.promptMode === 'raw'
+                      ? 'Nothing is added, so callers cannot send data or use a knowledge base. The answer is still checked against the schema.'
+                      : 'The platform adds a short safety preamble and, with a schema, the schema text.'
+                  }
+                />
+                {def.api?.promptMode === 'raw' ? null : (
+                  <Toggle
+                    label="Callers may add instructions"
+                    hint="They go after yours and are labelled as coming from the caller."
+                    checked={def.api?.callerInstructions === true}
+                    onChange={(callerInstructions) => patchApi(update, { callerInstructions })}
+                  />
+                )}
+                <HooksField />
+              </>
             ) : null}
           </Card>
           {kind === 'api' ? <OutputCard /> : <LimitsCard />}
@@ -188,7 +214,46 @@ function OutputCard() {
           placeholder="Model default"
         />
       </div>
+      <Toggle
+        label="Use the model's own structured output"
+        hint="Also sends the schema to the provider (OpenAI, Azure OpenAI, Anthropic), so the model is held to it while it writes. The answer is still checked here."
+        disabled={!def.api?.outputSchema}
+        checked={def.api?.structuredOutput === true && !!def.api?.outputSchema}
+        onChange={(structuredOutput) => patchApi(update, { structuredOutput: structuredOutput || null })}
+      />
+      <Select
+        label="Reasoning effort"
+        value={def.api?.reasoningEffort ?? ''}
+        onChange={(reasoningEffort) => patchApi(update, { reasoningEffort: reasoningEffort || null })}
+        options={[
+          { value: '', label: 'Model default' },
+          ...['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((e) => ({ value: e, label: e })),
+        ]}
+        hint="For reasoning models only. Others reject it, so leave the default unless the model takes it."
+      />
     </Card>
+  );
+}
+
+/** Server-side code that runs around the model call. Listed only when the server has some. */
+function HooksField() {
+  const { def, update } = useAgent();
+  const hooks = useQuery(q.agentHooks);
+  const chosen = def.api?.hooks ?? [];
+  if (!hooks.data?.length) return null;
+  return (
+    <fieldset className="stack">
+      <legend>Hooks</legend>
+      <p className="hint">Code on the server that runs before and after the model call, in this order.</p>
+      {hooks.data.map((h) => (
+        <Toggle
+          key={h}
+          label={h}
+          checked={chosen.includes(h)}
+          onChange={(on) => patchApi(update, { hooks: on ? [...chosen, h] : chosen.filter((x) => x !== h) })}
+        />
+      ))}
+    </fieldset>
   );
 }
 

@@ -62,12 +62,14 @@ public class AgentRuntime {
     private final PlatformAudit audit;
     private final ModelRouter router;
     private final OutputSanitizer sanitizer;
+    private final ApiAgentHooks hooks;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
-                        ModelCatalog models,
+                        ModelCatalog models, ApiAgentHooks hooks,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
+        this.hooks = hooks;
         this.kbs = kbs;
         this.platformTools = platformTools;
         this.runs = runs;
@@ -94,7 +96,7 @@ public class AgentRuntime {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
         metering.check(tenant, 1);
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
-                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req, sink));
+                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage());
         traces.save(tenant, "agent-" + name, res.trace().caseId(), res.trace(), null);
         return res;

@@ -133,7 +133,7 @@ public final class SpringAiModelClient implements ModelClient {
         }
         List<ToolCallback> tools = req.tools().stream().map(SpringAiModelClient::declared).toList();
         try {
-            var opts = com.lazydevs.agents.providers.ProviderRegistry.options(chat, req.temperature(), req.maxTokens(), tools);
+            var opts = com.lazydevs.agents.providers.ProviderRegistry.options(chat, req.temperature(), req.maxTokens(), tools, req.outputSchema(), req.reasoningEffort());
             return new Prompt(msgs, opts);
         } catch (RuntimeException e) {
             throw classify(e);

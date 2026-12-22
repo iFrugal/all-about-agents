@@ -24,9 +24,11 @@ public class AgentCatalog {
     private final PlatformAudit audit;
     private final PlatformTools platformTools;
     private final boolean publishRequired;
+    private final ApiAgentHooks hooks;
 
-    public AgentCatalog(AgentStore store, ReleaseStore releases, PlatformAudit audit, PlatformTools platformTools,
+    public AgentCatalog(AgentStore store, ReleaseStore releases, PlatformAudit audit, PlatformTools platformTools, ApiAgentHooks hooks,
                         @Value("${agents.publish.required:false}") boolean publishRequired) {
+        this.hooks = hooks;
         this.store = store;
         this.releases = releases;
         this.audit = audit;
@@ -36,6 +38,7 @@ public class AgentCatalog {
 
     public Saved save(String tenant, String actor, AgentDefinition def) {
         def.validate(platformTools.forTenant(tenant).keySet());
+        if (AgentDefinition.API.equals(def.kind())) hooks.check(def.api());
         store.insert(tenant, actor, def);
         audit.record(tenant, actor, "agent.save", def.name() + "@" + def.version(), Json.object().put("kind", def.kind()));
         return new Saved(def.name(), def.version(), def.kind());

@@ -110,18 +110,67 @@ public class ProviderRegistry {
      */
     public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
                                                                          List<org.springframework.ai.tool.ToolCallback> tools) {
-        if (model.getDefaultOptions() instanceof org.springframework.ai.model.tool.ToolCallingChatOptions defaults) {
-            var b = defaults.mutate();
-            if (temperature != null) b.temperature(temperature);
-            if (maxTokens != null) b.maxTokens(maxTokens);
-            if (tools != null && !tools.isEmpty()) b.toolCallbacks(tools);
-            return b.build();
-        }
-        var b = org.springframework.ai.model.tool.ToolCallingChatOptions.builder();
+        return options(model, temperature, maxTokens, tools, null, null);
+    }
+
+    /**
+     * Options for one call. {@code outputSchema} asks for the provider's native structured output: on OpenAI and
+     * Azure a JSON schema response format, strict when the schema meets strict mode's rules (every object closed and
+     * every property required), else best effort; on Anthropic its output format. {@code reasoningEffort} goes to
+     * OpenAI as reasoning_effort and to Anthropic as the output effort ("none" and "minimal" become low there).
+     */
+    public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
+                                                                         List<org.springframework.ai.tool.ToolCallback> tools,
+                                                                         tools.jackson.databind.JsonNode outputSchema, String reasoningEffort) {
+        org.springframework.ai.model.tool.ToolCallingChatOptions.Builder<?> b =
+                model.getDefaultOptions() instanceof org.springframework.ai.model.tool.ToolCallingChatOptions defaults
+                        ? defaults.mutate() : org.springframework.ai.model.tool.ToolCallingChatOptions.builder();
         if (temperature != null) b.temperature(temperature);
         if (maxTokens != null) b.maxTokens(maxTokens);
         if (tools != null && !tools.isEmpty()) b.toolCallbacks(tools);
+        if (b instanceof org.springframework.ai.openai.OpenAiChatOptions.Builder openAi) {
+            if (outputSchema != null) {
+                openAi.responseFormat(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.builder()
+                        .type(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
+                        .jsonSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema))
+                        .strict(strictCompatible(outputSchema)).build());
+            }
+            if (reasoningEffort != null) openAi.reasoningEffort(reasoningEffort);
+        } else if (b instanceof org.springframework.ai.anthropic.AnthropicChatOptions.Builder anthropic) {
+            if (outputSchema != null) anthropic.outputSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema));
+            if (reasoningEffort != null) {
+                anthropic.effort(com.anthropic.models.messages.OutputConfig.Effort.of(
+                        "none".equals(reasoningEffort) || "minimal".equals(reasoningEffort) ? "low" : reasoningEffort));
+            }
+        } else if (outputSchema != null && b instanceof org.springframework.ai.model.tool.StructuredOutputChatOptions.Builder<?> structured) {
+            structured.outputSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema));
+        }
         return b.build();
+    }
+
+    /** Whether OpenAI's strict mode accepts the schema: every object lists all its properties as required and allows no others. */
+    static boolean strictCompatible(tools.jackson.databind.JsonNode s) {
+        if (s == null || !s.isObject()) return true;
+        if (s.has("properties")) {
+            if (!s.path("additionalProperties").isBoolean() || s.path("additionalProperties").asBoolean()) return false;
+            java.util.Set<String> required = new java.util.HashSet<>();
+            s.path("required").forEach(r -> required.add(r.asString()));
+            for (String p : s.path("properties").propertyNames()) {
+                if (!required.contains(p) || !strictCompatible(s.path("properties").path(p))) return false;
+            }
+        }
+        if (s.has("items") && !strictCompatible(s.get("items"))) return false;
+        for (String k : List.of("anyOf", "allOf", "oneOf")) {
+            for (var sub : s.path(k)) {
+                if (!strictCompatible(sub)) return false;
+            }
+        }
+        for (String k : List.of("$defs", "definitions")) {
+            for (var sub : s.path(k)) {
+                if (!strictCompatible(sub)) return false;
+            }
+        }
+        return true;
     }
 
     public boolean has(String providerName) {
