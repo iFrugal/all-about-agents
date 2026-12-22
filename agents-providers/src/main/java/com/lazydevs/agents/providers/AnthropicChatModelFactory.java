@@ -17,6 +17,7 @@ public class AnthropicChatModelFactory implements ChatModelFactory {
     @Override
     public ChatModel create(ProviderConfig p, String model, String apiKey) {
         var b = AnthropicChatOptions.builder().model(model).maxRetries(0).apiKey(apiKey);
+        b.timeout(p.timeout());
         if (p.endpoint() != null) b.baseUrl(p.endpoint());
         return new RetryingChatModel(AnthropicChatModel.builder().options(b.build()).build(), p.retries());
     }

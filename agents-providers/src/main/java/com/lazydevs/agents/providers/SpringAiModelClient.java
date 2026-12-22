@@ -220,6 +220,15 @@ public final class SpringAiModelClient implements ModelClient {
         };
     }
 
+    /** An SDK may only say that the request failed, with the timeout as a cause. */
+    private static boolean timedOut(Throwable cause) {
+        for (Throwable t = cause; t != null; t = t.getCause()) {
+            String m = String.valueOf(t.getMessage()).toLowerCase();
+            if (t.getClass().getSimpleName().toLowerCase().contains("timeout") || m.contains("timed out") || m.contains("timeout")) return true;
+        }
+        return false;
+    }
+
     static ModelException classify(RuntimeException e) {
         String m = String.valueOf(e.getMessage()).toLowerCase();
         String cls = e.getClass().getSimpleName().toLowerCase();
@@ -230,7 +239,7 @@ public final class SpringAiModelClient implements ModelClient {
         else if (status == 401 || status == 403) k = ModelException.Kind.AUTH;
         else if (status == 408) k = ModelException.Kind.TIMEOUT;
         else if (m.contains("429") || m.contains("rate limit") || m.contains("rate_limit")) k = ModelException.Kind.RATE_LIMITED;
-        else if (cls.contains("timeout") || m.contains("timed out") || m.contains("timeout")) k = ModelException.Kind.TIMEOUT;
+        else if (cls.contains("timeout") || m.contains("timed out") || m.contains("timeout") || timedOut(e.getCause())) k = ModelException.Kind.TIMEOUT;
         else if (m.contains("401") || m.contains("403") || m.contains("api key") || m.contains("authentication")) k = ModelException.Kind.AUTH;
         else if (m.contains("content filter") || m.contains("content_filter") || m.contains("safety")) k = ModelException.Kind.CONTENT_FILTERED;
         else if (m.contains("400") || m.contains("invalid_request")) k = ModelException.Kind.BAD_REQUEST;

@@ -130,6 +130,28 @@ class ProviderRegistryTest {
         assertThatThrownBy(() -> registry.chatModel("azure:other-deployment")).hasMessageContaining("allowed list");
     }
 
+    @Test
+    void everyProviderTypeGivesUpAfterItsTimeout() {
+        rejects = b -> {
+            try {
+                Thread.sleep(4000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        };
+        reply = completion("late", null);
+        for (String type : List.of(ProviderConfig.OPENAI, ProviderConfig.AZURE, ProviderConfig.ANTHROPIC)) {
+            var p = new ProviderConfig(type, type, url(), "KEY", null, null, List.of("m"), 1, 0, null);
+            var registry = new ProviderRegistry(new ProviderProperties(List.of(p)), Map.of("KEY", "test-key-12345678")::get);
+            var client = new SpringAiModelClient(type + ":m", "m", registry.chatModel(type + ":m"), null);
+            long start = System.nanoTime();
+            assertThatThrownBy(() -> client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), null, null, 100)))
+                    .as(type).isInstanceOfSatisfying(ModelException.class, e -> assertThat(e.kind()).as(type + ": " + e).isEqualTo(ModelException.Kind.TIMEOUT));
+            assertThat((System.nanoTime() - start) / 1_000_000).as(type).isLessThan(3500);
+        }
+    }
+
     static String chunk(String content, String usage) {
         return "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1766300000,\"model\":\"gpt-5-mini-2026-08-07\","
                 + "\"choices\":[" + (content == null ? "" : "{\"index\":0,\"delta\":{\"content\":" + Json.write(Json.text(content)) + "}}") + "]"
