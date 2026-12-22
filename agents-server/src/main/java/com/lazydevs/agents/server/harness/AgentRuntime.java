@@ -43,6 +43,8 @@ import com.lazydevs.agents.runtime.agentic.Cancellation;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.kb.KbIndex;
 import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.api.store.TraceRedaction;
+import com.lazydevs.agents.eval.target.TargetFailure;
 import com.lazydevs.agents.runtime.kb.KbTool;
 import com.lazydevs.agents.runtime.router.ModelRouter;
 import com.lazydevs.agents.runtime.run.RunExecutor;
@@ -123,13 +125,24 @@ public class AgentRuntime {
     private ApiAgent.Result invoke(String tenant, String name, String version, ApiAgent.Request req,
                                    com.lazydevs.agents.runtime.model.DeltaSink sink, boolean inEval) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
-        var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
-                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
-        metering.recordAgentCall(tenant, res.trace().usage(), inEval);
-        String traceId = traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null, inEval);
+        try {
+            var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
+                    .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
+            record(tenant, def, req, res.trace(), inEval);
+            return res;
+        } catch (ApiAgent.Broken e) {
+            Trace t = e.trace();
+            record(tenant, def, req, t, inEval);
+            if (inEval) throw new TargetFailure(t.error(), t.model(), t.usage(), TraceRedaction.spans(t.spans()));
+            throw e.getCause();
+        }
+    }
+
+    private void record(String tenant, AgentDefinition def, ApiAgent.Request req, Trace t, boolean inEval) {
+        metering.recordAgentCall(tenant, t.usage(), inEval);
+        String traceId = traces.save(tenant, TRACE_SOURCE + def.name(), t.caseId(), t, null, inEval);
         // An eval scores its own calls. Live scoring is about real use.
-        if (!inEval) online.observe(tenant, name, def.version(), traceId, req.toJson(), res.trace());
-        return res;
+        if (!inEval) online.observe(tenant, def.name(), def.version(), traceId, req.toJson(), t);
     }
 
     // ---- agentic runs -------------------------------------------------------------------------------

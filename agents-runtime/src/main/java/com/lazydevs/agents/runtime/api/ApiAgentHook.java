@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
  * agent's reply schema; the output it returns is validated against the output schema, so a hook cannot break the
  * agent's contract. Throw {@link Rejected} to refuse the request (bad input), or {@link ReplyRejected} to refuse the
  * model's reply (bad output), which is sent back to the model as a repair while repairs are left. Any other exception
- * is a server error.
+ * is a server error; the trace and the cost of the calls made before it are kept.
  */
 public interface ApiAgentHook {
 

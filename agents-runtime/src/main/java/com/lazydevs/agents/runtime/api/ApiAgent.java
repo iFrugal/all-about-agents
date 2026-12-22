@@ -246,6 +246,31 @@ public final class ApiAgent {
             rec.events(events);
             Trace t = rec.build(Trace.ERROR, "a hook's model call failed: " + e.failed.getMessage(), null, List.of(), null);
             return new Result(null, false, List.of(e.failed.getMessage()), null, t, Failure.of(e.failed.attempts()));
+        } catch (RuntimeException e) {
+            rec.events(events);
+            throw new Broken(rec.build(Trace.ERROR, "the call broke: " + (e.getMessage() == null ? e.toString() : e.getMessage()), null, List.of(), null), e);
+        }
+    }
+
+    /**
+     * Something other than a model broke during the call, such as a hook with a bug. The cause says what; the trace holds
+     * what was done and paid for before that, so that it can still be counted and looked at.
+     */
+    public static final class Broken extends RuntimeException {
+        private final transient Trace trace;
+
+        Broken(Trace trace, RuntimeException cause) {
+            super(trace.error(), cause);
+            this.trace = trace;
+        }
+
+        public Trace trace() {
+            return trace;
+        }
+
+        @Override
+        public synchronized RuntimeException getCause() {
+            return (RuntimeException) super.getCause();
         }
     }
 

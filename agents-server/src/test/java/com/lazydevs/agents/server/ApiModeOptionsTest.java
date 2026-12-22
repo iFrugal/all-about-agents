@@ -307,4 +307,27 @@ class ApiModeOptionsTest {
         assertThat(Json.parse(refused.body()).path("failure").asString()).isEqualTo("reply_rejected");
         assertThat(refused.body()).contains("does not fit");
     }
+
+    @Test
+    void aHookThatBreaksDoesNotHideWhatTheModelCost() throws Exception {
+        catalog.register(new ScriptedModel("am:paid", r -> r.messages().getLast().content().startsWith("CHECK")
+                ? new ModelReply("fits", List.of(), new Usage(5, 1, 0.0), "m", null) : label("refund")));
+        // The checker may not call a model at all here, so it fails after the agent's own call was paid for.
+        save("broken-hook", "am:paid", ",\"hooks\":[\"checker\"],\"maxHookCalls\":0");
+        long before = tokens();
+        var res = call("POST", "/api/v1/agents/broken-hook/invoke", "{\"prompt\":\"My money back please\"}");
+        assertThat(res.statusCode()).as(res.body()).isGreaterThanOrEqualTo(400);
+        assertThat(tokens() - before).isEqualTo(10);
+        var traces = Json.parse(call("GET", "/api/v1/traces?source=agent-broken-hook", null).body());
+        assertThat(traces).hasSize(1);
+        var trace = Json.parse(call("GET", "/api/v1/traces/" + traces.get(0).path("id").asString(), null).body());
+        assertThat(trace.toString()).contains("\"status\":\"error\"").contains("made more than 0 model calls");
+    }
+
+    /** Input tokens of today, for this tenant. */
+    long tokens() throws Exception {
+        long n = 0;
+        for (JsonNode d : Json.parse(call("GET", "/api/v1/usage", null).body()).path("days")) n += d.path("inputTokens").asLong(0);
+        return n;
+    }
 }
