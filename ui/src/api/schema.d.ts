@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/agent-hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks */
+        get: operations["listAgentHooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-runs": {
         parameters: {
             query?: never;
@@ -91,6 +108,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{name}/force-publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish without the release gate (administrators only; the reason is kept in the history) */
+        post: operations["force"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{name}/invoke": {
         parameters: {
             query?: never;
@@ -119,6 +153,57 @@ export interface paths {
         put?: never;
         /** Call an API-mode agent and stream its reply (Server-Sent Events) */
         post: operations["invokeStream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the suite against this exact version and make it live if the release gate passes */
+        post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live version of an agent and its release history */
+        get: operations["releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a version that was published before live again */
+        post: operations["rollback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,7 +288,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Approve a tool call. The run continues with it */
-        post: operations["approve"];
+        post: operations["approve_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -512,6 +597,76 @@ export interface paths {
         put?: never;
         /** MCP endpoint (Streamable HTTP): API-mode agents as tools */
         post: operations["mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List MCP servers and their tools */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one MCP server and its tools */
+        get: operations["get"];
+        /** Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty) */
+        put: operations["put"];
+        post?: never;
+        /** Remove an MCP server. Agents that list its tools stop working until they are changed */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offer pending tools to agents. Blocked tools cannot be approved */
+        post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List the server's tools again. New and changed tools wait for approval; removed ones go */
+        post: operations["refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -865,7 +1020,10 @@ export interface components {
         };
         ApiAgentSpec: {
             callerInstructions?: boolean | null;
+            hooks?: string[] | null;
             instructions?: string | null;
+            /** Format: int32 */
+            maxHookCalls?: number | null;
             /** Format: int32 */
             maxRepairs?: number | null;
             /** Format: int32 */
@@ -873,8 +1031,13 @@ export interface components {
             name: string;
             /** @description Any JSON value */
             outputSchema?: unknown;
+            promptMode?: string | null;
+            reasoningEffort?: string | null;
+            /** @description Any JSON value */
+            replySchema?: unknown;
             retrieval?: components["schemas"]["Retrieval"] | null;
             route: components["schemas"]["RouteSpec"];
+            structuredOutput?: boolean | null;
             tags?: string[] | null;
             /** Format: double */
             temperature?: number | null;
@@ -1118,10 +1281,12 @@ export interface components {
             data?: unknown;
             groups?: string[] | null;
             instructions?: string | null;
+            messages?: components["schemas"]["InvokeTurn"][] | null;
             prompt: string;
         };
         InvokeResult: {
             errors: string[];
+            failure: string | null;
             model: string | null;
             notices: string[];
             /** @description Any JSON value */
@@ -1129,6 +1294,10 @@ export interface components {
             requestId: string;
             usage: components["schemas"]["Usage"];
             valid: boolean;
+        };
+        InvokeTurn: {
+            content: string;
+            role: string;
         };
         KbRequest: {
             access?: string[] | null;
@@ -1177,6 +1346,53 @@ export interface components {
             item: string;
             pass: boolean;
         };
+        McpApproval: {
+            tools: string[];
+        };
+        McpRefreshView: {
+            added: string[];
+            changed: string[];
+            removed: string[];
+            server: components["schemas"]["McpServerView"];
+        };
+        McpRegistration: {
+            headersFromEnv?: {
+                [key: string]: string;
+            } | null;
+            /** Format: int32 */
+            maxCallsPerRun?: number | null;
+            requiresApproval?: boolean | null;
+            /** @enum {string|null} */
+            sideEffect?: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE" | null;
+            tools?: string[] | null;
+            url: string;
+        };
+        McpServerView: {
+            headersFromEnv: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
+            maxCallsPerRun: number;
+            name: string;
+            requiresApproval: boolean;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            tools: components["schemas"]["McpToolView"][];
+            updatedAt: string | null;
+            updatedBy: string;
+            url: string;
+        };
+        McpToolView: {
+            description: string;
+            /** @description Any JSON value */
+            inputSchema: unknown;
+            name: string;
+            reason: string | null;
+            remoteName: string;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            status: string;
+        };
         Me: {
             name: string;
             /** @enum {string} */
@@ -1212,6 +1428,39 @@ export interface components {
             problem: string | null;
             ready: boolean;
             type: string;
+        };
+        PublishRequest: {
+            baseline?: string | null;
+            config: string;
+            version: string;
+        };
+        PublishResult: {
+            agent: string;
+            experimentId: string;
+            published: boolean;
+            reasons: string[];
+            release: components["schemas"]["ReleaseView"] | null;
+            version: string;
+        };
+        ReleaseChange: {
+            note?: string | null;
+            version: string;
+        };
+        ReleaseView: {
+            action: string;
+            actor: string;
+            agent: string;
+            createdAt: string | null;
+            experimentId: string | null;
+            note: string | null;
+            /** Format: int64 */
+            seq: number;
+            version: string;
+        };
+        Releases: {
+            agent: string;
+            history: components["schemas"]["ReleaseView"][];
+            liveVersion: string | null;
         };
         RetentionPlan: {
             /** Format: int32 */
@@ -1551,6 +1800,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAgentHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listAgentRuns: {
         parameters: {
             query?: {
@@ -1773,6 +2051,41 @@ export interface operations {
             };
         };
     };
+    force: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReleaseView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     invokeAgent: {
         parameters: {
             query?: {
@@ -1799,8 +2112,35 @@ export interface operations {
                     "*/*": components["schemas"]["InvokeResult"];
                 };
             };
-            /** @description The output failed its schema: see errors */
+            /** @description The model answered but the output failed its schema: see errors */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description Every model refused for rate limits. Retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description The providers rejected the request (authentication, bad request, content filter) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description No model was reachable (outage, timeout, circuit open). Retry later */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1843,6 +2183,118 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["SseEmitter"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishResult"];
+                };
+            };
+            /** @description Blocked by the release gate: see reasons */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    releases: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Releases"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReleaseView"];
                 };
             };
             /** @description Error */
@@ -1986,7 +2438,7 @@ export interface operations {
             };
         };
     };
-    approve: {
+    approve_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2658,6 +3110,196 @@ export interface operations {
                 };
                 content: {
                     "*/*": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpRegistration"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpApproval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpRefreshView"];
                 };
             };
             /** @description Error */

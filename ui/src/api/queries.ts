@@ -7,6 +7,7 @@ const get = {
   agents: () => ok(api.GET('/api/v1/agents')),
   knowledgeBases: () => ok(api.GET('/api/v1/knowledge-bases')),
   platformTools: () => ok(api.GET('/api/v1/platform-tools')),
+  agentHooks: () => ok(api.GET('/api/v1/agent-hooks')),
   providers: () => ok(api.GET('/api/v1/providers')),
   configs: () => ok(api.GET('/api/v1/configs')),
   baselines: () => ok(api.GET('/api/v1/baselines')),
@@ -14,6 +15,7 @@ const get = {
   alerts: () => ok(api.GET('/api/v1/alerts', { params: { query: { limit: 100 } } })),
   calibrations: () => ok(api.GET('/api/v1/calibrations')),
   keys: () => ok(api.GET('/api/v1/keys')),
+  mcpServers: () => ok(api.GET('/api/v1/mcp-servers')),
   audit: () => ok(api.GET('/api/v1/audit', { params: { query: { limit: 200 } } })),
   retention: () => ok(api.GET('/api/v1/retention')),
   usage: () => ok(api.GET('/api/v1/usage', { params: { query: { days: 30 } } })),
@@ -24,6 +26,7 @@ export const q = {
   agents: queryOptions({ queryKey: ['agents'], queryFn: get.agents }),
   knowledgeBases: queryOptions({ queryKey: ['knowledgeBases'], queryFn: get.knowledgeBases }),
   platformTools: queryOptions({ queryKey: ['platformTools'], queryFn: get.platformTools }),
+  agentHooks: queryOptions({ queryKey: ['agentHooks'], queryFn: get.agentHooks }),
   providers: queryOptions({ queryKey: ['providers'], queryFn: get.providers }),
   configs: queryOptions({ queryKey: ['configs'], queryFn: get.configs }),
   baselines: queryOptions({ queryKey: ['baselines'], queryFn: get.baselines }),
@@ -31,6 +34,7 @@ export const q = {
   alerts: queryOptions({ queryKey: ['alerts'], queryFn: get.alerts }),
   calibrations: queryOptions({ queryKey: ['calibrations'], queryFn: get.calibrations }),
   keys: queryOptions({ queryKey: ['keys'], queryFn: get.keys }),
+  mcpServers: queryOptions({ queryKey: ['mcpServers'], queryFn: get.mcpServers }),
   audit: queryOptions({ queryKey: ['audit'], queryFn: get.audit }),
   retention: queryOptions({ queryKey: ['retention'], queryFn: get.retention }),
   usage: queryOptions({ queryKey: ['usage'], queryFn: get.usage }),
@@ -39,6 +43,11 @@ export const q = {
     queryOptions({
       queryKey: ['agents', name],
       queryFn: () => ok(api.GET('/api/v1/agents/{name}', { params: { path: { name } } })),
+    }),
+  releases: (name: string) =>
+    queryOptions({
+      queryKey: ['releases', name],
+      queryFn: () => ok(api.GET('/api/v1/agents/{name}/releases', { params: { path: { name } } })),
     }),
   experiment: (id: string) =>
     queryOptions({

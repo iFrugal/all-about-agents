@@ -20,6 +20,11 @@ An attempt therefore uses up its cron time however it ends, a failing check does
 `STARTED` means that it is still running, or that its server stopped before the end.
 "Run now" is audited as `schedule.run`.
 
+The server that runs a check also holds a `JobLockStore` lock on it until the check ends.
+The claim gives each cron time to one server; the lock keeps a check that takes longer than its cron interval, or one started with "Run now", from being started again on another server.
+A cron time that comes meanwhile stays due and runs once the check has ended.
+A server that is stopped gives its locks back, and the lock of one that died runs out after `agents.canary.lock-at-most` (2 hours), which should be longer than the slowest check.
+
 A schedule is refused on save when its config or its baseline does not exist, or when its webhook could not receive an alert.
 One that is only being turned off is saved in any case.
 

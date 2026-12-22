@@ -49,8 +49,11 @@ public class HarnessController {
     private final AgentService agents;
     private final KnowledgeBaseService kbs;
     private final com.lazydevs.agents.providers.ProviderRegistry providers;
+    private final com.lazydevs.agents.server.harness.ApiAgentHooks hooks;
 
-    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.providers.ProviderRegistry providers) {
+    public HarnessController(AgentService agents, KnowledgeBaseService kbs, com.lazydevs.agents.providers.ProviderRegistry providers,
+                             com.lazydevs.agents.server.harness.ApiAgentHooks hooks) {
+        this.hooks = hooks;
         this.kbs = kbs;
         this.agents = agents;
         this.providers = providers;
@@ -94,6 +97,13 @@ public class HarnessController {
                 .map(p -> new PlatformTool(p.name(), p.description(), p.sideEffect(), p.argsSchema(), p.requiresApproval(), p.scopes())).toList();
     }
 
+    @Operation(summary = "List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks")
+    @GetMapping("/agent-hooks")
+    public List<String> listAgentHooks(HttpServletRequest req) {
+        Principal.of(req).require(Role.VIEWER);
+        return List.copyOf(hooks.names());
+    }
+
     public record KbRequest(String folder, Set<String> access) {}
 
     @Operation(summary = "Create or re-index a knowledge base from a workspace folder")
@@ -129,26 +139,60 @@ public class HarnessController {
                 body.groups() == null ? Set.of() : body.groups());
     }
 
-    /** API mode: {instructions?, data?, prompt} in, {output, valid, errors, model, traceId} out. 422 when the output fails its schema. */
+    /**
+     * API mode: {instructions?, data?, prompt} in, {output, valid, errors, model, traceId} out. 422 when the model
+     * answered but the output failed its schema; 429, 503 or 502 when no model answered (see {@code failure}).
+     */
     @Operation(summary = "Call an API-mode agent and get structured output")
     @ApiResponse(responseCode = "200", description = "The output matches the agent's schema")
-    @ApiResponse(responseCode = "422", description = "The output failed its schema: see errors", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "422", description = "The model answered but the output failed its schema: see errors", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "429", description = "Every model refused for rate limits. Retry later", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "502", description = "The providers rejected the request (authentication, bad request, content filter)", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
+    @ApiResponse(responseCode = "503", description = "No model was reachable (outage, timeout, circuit open). Retry later", content = @Content(schema = @Schema(implementation = InvokeResult.class)))
     @PostMapping("/agents/{name}/invoke")
     public ResponseEntity<InvokeResult> invokeAgent(HttpServletRequest req, @PathVariable String name, @RequestParam(required = false) String version,
                                                       @RequestBody ApiAgent.Request body) {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var res = agents.invoke(p.tenant(), p.actor(), name, version, body);
-        return ResponseEntity.status(res.valid() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY).body(
-                InvokeResult.of(res));
+        return ResponseEntity.status(status(res.failure())).body(InvokeResult.of(res));
+    }
+
+    /** What an MCP client is told when a call has no valid output: which kind of failure, then the details. */
+    static String failureText(ApiAgent.Result out) {
+        String details = String.join("; ", out.errors());
+        if (out.failure() == null) return "Output failed validation: " + details;
+        return switch (out.failure()) {
+            case INVALID_OUTPUT -> "Output failed validation: " + details;
+            case HOOK_REJECTED -> "Refused: " + details;
+            case REPLY_REJECTED -> "The model's reply was not usable: " + details;
+            case RATE_LIMITED -> "The model provider is rate-limiting requests; retry later. " + details;
+            case UNAVAILABLE -> "No model was reachable (outage, timeout or circuit open); retry later. " + details;
+            case REJECTED -> "The model provider rejected the request (authentication, bad request or content filter). " + details;
+        };
+    }
+
+    static HttpStatus status(ApiAgent.Failure failure) {
+        if (failure == null) return HttpStatus.OK;
+        return switch (failure) {
+            case INVALID_OUTPUT -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+            case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case REJECTED -> HttpStatus.BAD_GATEWAY;
+            case HOOK_REJECTED, REPLY_REJECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
+        };
     }
 
     /**
-     * {@code requestId} also finds the stored trace: GET /traces/{requestId}. {@code notices} says what else the caller should
-     * know, such as that passages were left out because the call named none of their access groups.
+     * {@code requestId} also finds the stored trace: GET /traces/{requestId}. {@code failure} is null when valid,
+     * else invalid_output, hook_rejected (the request), reply_rejected (the model's reply; all three 422), rate_limited,
+     * unavailable or rejected. {@code notices} says what else the caller should know, such as that passages were left out
+     * because the call named none of their access groups.
      */
-    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage, List<String> notices) {
-        static InvokeResult of(ApiAgent.Result r) {
-            return new InvokeResult(r.output(), r.valid(), r.errors(), r.model(), r.trace().caseId(), r.trace().usage(), r.notices());
+    public record InvokeResult(JsonNode output, boolean valid, List<String> errors, String model, String requestId, Usage usage, String failure,
+                               List<String> notices) {
+        static InvokeResult of(ApiAgent.Result res) {
+            return new InvokeResult(res.output(), res.valid(), res.errors(), res.model(), res.trace().caseId(), res.trace().usage(),
+                    res.failure() == null ? null : res.failure().value(), res.notices());
         }
     }
 
@@ -224,7 +268,13 @@ public class HarnessController {
                     for (var row : agents.list(p.tenant())) {
                         String name = row.name();
                         if (!"api".equals(row.kind()) || !seen.add(name)) continue;
-                        var def = agents.find(p.tenant(), name, null).orElseThrow();
+                        AgentDefinition def;
+                        try {
+                            def = agents.callable(p.tenant(), name).orElse(null);
+                        } catch (IllegalArgumentException unpublished) {
+                            def = null;
+                        }
+                        if (def == null || !"api".equals(def.kind())) continue;
                         var t = tools.addObject().put("name", "agent_" + name.replace('-', '_'))
                                 .put("description", "Agent " + name + "@" + def.version() + ". " + firstLine(def.api().instructions()));
                         t.set("inputSchema", Json.parse("""
@@ -242,7 +292,7 @@ public class HarnessController {
                             new ApiAgent.Request(null, args.get("data"), args.path("prompt").asString(""), Set.of()));
                     ObjectNode r = res.putObject("result");
                     r.putArray("content").addObject().put("type", "text")
-                            .put("text", out.valid() ? Json.write(out.output()) : "Output failed validation: " + String.join("; ", out.errors()));
+                            .put("text", out.valid() ? Json.write(out.output()) : failureText(out));
                     if (out.valid() && out.output() != null && out.output().isObject()) r.set("structuredContent", out.output());
                     r.put("isError", !out.valid());
                     if (!out.notices().isEmpty()) r.putObject("_meta").set("com.lazydevs.agents/notices", Json.tree(out.notices()));

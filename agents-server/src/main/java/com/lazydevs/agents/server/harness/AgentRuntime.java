@@ -73,12 +73,14 @@ public class AgentRuntime {
     private final PlatformAudit audit;
     private final ModelRouter router;
     private final OutputSanitizer sanitizer;
+    private final ApiAgentHooks hooks;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
-                        ModelCatalog models, LlmLimitProperties limits,
+                        ModelCatalog models, LlmLimitProperties limits, ApiAgentHooks hooks,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
+        this.hooks = hooks;
         this.kbs = kbs;
         this.platformTools = platformTools;
         this.runs = runs;
@@ -116,7 +118,7 @@ public class AgentRuntime {
                                    com.lazydevs.agents.runtime.model.DeltaSink sink, boolean inEval) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
-                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req, sink));
+                .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer, tenant, hooks.forAgent(def.api())).invoke(req, sink));
         metering.recordAgentCall(tenant, res.trace().usage(), inEval);
         traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null, inEval);
         return res;

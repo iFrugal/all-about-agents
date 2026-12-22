@@ -12,6 +12,8 @@ import {
   KeyRound,
   Menu,
   Plug,
+  Rocket,
+  Server,
   Route as RouteIcon,
   ScrollText,
   SlidersHorizontal,
@@ -53,6 +55,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/agents', label: 'Agents', icon: Bot, end: true },
       { to: '/knowledge', label: 'Knowledge', icon: BookOpen },
       { to: '/providers', label: 'Model providers', icon: Plug, role: 'EDITOR' },
+      { to: '/mcp-servers', label: 'MCP servers', icon: Server },
     ],
   },
   {
@@ -83,6 +86,7 @@ const AGENT: Item[] = [
   { to: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { to: 'routing', label: 'Models and routing', icon: RouteIcon },
   { to: 'evals', label: 'Evals', icon: FlaskConical },
+  { to: 'releases', label: 'Releases', icon: Rocket },
   { to: 'runs', label: 'Runs', icon: Activity },
 ];
 

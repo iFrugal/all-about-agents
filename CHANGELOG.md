@@ -4,6 +4,23 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- API-mode hooks: a separate reply schema for agents whose hooks reshape the output, model calls from a hook
+  (capped by `maxHookCalls`, traced and rate-limited), answers without a model call, the answering model and usage in
+  the hook context, and `ReplyRejected` (a repair, then `reply_rejected`) apart from `hook_rejected`.
+- Fixed: with several servers on one database, every server ran the same due drift check. Each due check now
+  takes a database lock (`JobLockStore`, migration V12) and runs on one server; `agents.canary.lock-at-most`
+  (default 2 hours) frees the lock of a server that died mid-run.
+- Fixed: an MCP tools/call that failed because no model answered (for example a 429) said "Output failed
+  validation"; it now names the provider failure.
+- External MCP servers as tool sources (Streamable HTTP): saved tool lists, approval of new and changed tools,
+  blocking of poisoned descriptions, egress checks, and an MCP servers page. New `McpServerStore` (migration V11).
+- Tests on Postgres release idle connections, so the whole server suite fits under the default connection limit.
+- API mode: provider failures return 429, 503 or 502 with a `failure` field instead of 422; native structured
+  output and reasoning effort reach OpenAI, Azure OpenAI and Anthropic; a raw prompt mode sends prompts exactly as
+  written; callers can send earlier turns; `ApiAgentHook` beans run before and after the model call.
+- Publish gate: a version goes live only after its eval suite passes the release gate on that exact version
+  (`/agents/{name}/publish`); rollback, admin force-publish with a reason, release history, audit, and a Releases page
+  in the web UI. Unpinned calls and MCP get the live version. New `ReleaseStore` (migration V10).
 - Approval inbox: tool calls that need approval pause their run until a person approves or denies them (API and web
   UI), expire to a denial, are withdrawn when the run is cancelled, and are audited. Optional separation of duties.
 - Streaming: providers stream tokens; agentic runs publish live events (`/agent-runs/{id}/events`, SSE) and API-mode

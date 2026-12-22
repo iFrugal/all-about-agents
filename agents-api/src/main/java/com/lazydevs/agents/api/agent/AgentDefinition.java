@@ -32,6 +32,7 @@ public record AgentDefinition(String kind, ApiAgentSpec api, AgentSpec agent, Li
     public void validate(Set<String> platformTools) {
         if (API.equals(kind)) {
             if (api == null || api.route() == null) throw new IllegalArgumentException("an api agent needs api.route");
+            api.validate();
             check(api.name(), api.version());
         } else if (AGENTIC.equals(kind)) {
             if (agent == null || agent.route() == null) throw new IllegalArgumentException("an agentic agent needs agent.route");

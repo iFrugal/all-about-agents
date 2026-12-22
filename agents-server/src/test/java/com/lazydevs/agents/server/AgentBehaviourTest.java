@@ -233,8 +233,8 @@ class AgentBehaviourTest {
     void aConversationReachesAnApiModeAgent() throws Exception {
         var seen = new java.util.concurrent.CopyOnWriteArrayList<String>();
         catalog.register(new ScriptedModel("test:chat", r -> {
-            String user = r.messages().get(1).content();
-            seen.add(user);
+            String user = r.messages().getLast().content();
+            seen.add(r.messages().stream().skip(1).map(m -> m.role() + ": " + m.content()).collect(java.util.stream.Collectors.joining("\n")));
             return reply(user.startsWith("My order number is") ? "Order found" : "Which order?");
         }));
         var api = TestApi.tenant(port, "chat");
@@ -249,9 +249,66 @@ class AgentBehaviourTest {
                 scorers: [{name: says, type: contains}]
                 """);
         assertThat(api.eval("chat.yaml").at("/summary/passed").asInt()).isEqualTo(1);
-        // The newest message is the prompt; what was said before it comes along as data.
-        assertThat(seen.get(0)).isEqualTo("Where is my parcel?");
-        assertThat(seen.get(1)).startsWith("My order number is A1").contains("conversation").contains("Where is my parcel?").contains("Which order?");
+        // The newest message is the prompt; what was said before it comes along as real turns.
+        String[] turns = {"user: Where is my parcel?", "user: Where is my parcel?\nassistant: Which order?\nuser: My order number is A1"};
+        assertThat(seen).containsExactly(turns);
+
+        // A raw-prompt agent takes no data, but it can hold a conversation too.
+        seen.clear();
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"chat","version":"2","instructions":"Help.","promptMode":"raw","route":{"fallback":["test:chat"]}}}""");
+        assertThat(api.eval("chat.yaml").at("/summary/passed").asInt()).isEqualTo(1);
+        assertThat(seen).containsExactly(turns);
+    }
+
+    @Test
+    void aPromotedCaseReplaysTheEarlierTurns() throws Exception {
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<List<ChatMessage>>();
+        catalog.register(new ScriptedModel("test:replay", r -> {
+            seen.add(r.messages());
+            return reply("It left today.");
+        }));
+        var api = TestApi.tenant(port, "replay");
+        for (String mode : List.of("raw", "guarded")) {
+            seen.clear();
+            String name = "replay-" + mode;
+            api.ok("POST", "/agents", """
+                    {"kind":"api","api":{"name":"%s","version":"1","instructions":"Help.","promptMode":"%s","route":{"fallback":["test:replay"]}}}""".formatted(name, mode));
+            String trace = api.ok("POST", "/agents/" + name + "/invoke", """
+                    {"prompt":"Has it left?","messages":[{"role":"user","content":"Order A1, please."},{"role":"assistant","content":"Found it."}]}""")
+                    .path("requestId").asString();
+            JsonNode c = api.ok("POST", "/traces/" + trace + "/promote", "{\"dataset\":\"datasets/" + name + ".jsonl\",\"caseId\":\"p1\",\"expect\":[\"output\"]}");
+            assertThat(c.at("/input/messages/1/content").asString()).isEqualTo("Found it.");
+            Files.writeString(ws.resolve(name + ".yaml"), """
+                    name: %s
+                    dataset: datasets/%s.jsonl
+                    target: {type: agent, options: {agent: %s}}
+                    scorers: [{name: exact, type: exact}]
+                    """.formatted(name, name, name));
+            assertThat(api.eval(name + ".yaml").at("/summary/passed").asInt()).as(mode).isEqualTo(1);
+            assertThat(seen).hasSize(2);
+            assertThat(seen.get(0)).extracting(ChatMessage::role).containsExactly("system", "user", "assistant", "user");
+            // The system message of a guarded agent has a new random marker on every call.
+            assertThat(seen.get(1).subList(1, 4)).isEqualTo(seen.get(0).subList(1, 4));
+        }
+    }
+
+    @Test
+    void aFollowUpIsSearchedWithWhatItFollows() throws Exception {
+        kb("followup", "# Parcels\n\nA parcel held at customs needs the import form.", "# Other\n\nHow about the opening hours of the other office.");
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        catalog.register(new ScriptedModel("test:followup", r -> {
+            seen.add(r.messages().getLast().content());
+            return reply("ok");
+        }));
+        var api = TestApi.tenant(port, "followup");
+        api.ok("PUT", "/knowledge-bases/followup", "{\"folder\":\"kb/followup\"}");
+        api.ok("POST", "/agents", """
+                {"kind":"api","api":{"name":"followup","version":"1","route":{"fallback":["test:followup"]},
+                  "retrieval":{"knowledgeBase":"followup","topK":1,"mode":"BM25"}}}""");
+        api.ok("POST", "/agents/followup/invoke", """
+                {"prompt":"How about the other?","messages":[{"role":"user","content":"My parcel is held at customs, is there an import form?"},{"role":"assistant","content":"Yes."}]}""");
+        assertThat(seen.get(0)).contains("needs the import form");
     }
 
     @Test

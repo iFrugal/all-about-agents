@@ -1,10 +1,12 @@
 package com.lazydevs.agents.server.canary;
 
+import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
 
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -12,12 +14,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
@@ -41,6 +46,9 @@ import com.lazydevs.agents.eval.security.SecretRedactor;
  * <p>An attempt uses up its cron time, however it ends: it is claimed in the store before the first model call, so a
  * check that fails waits for its next time instead of spending money every 30 seconds, and of several servers one runs
  * it. How the last attempt ended is stored on the schedule.
+ *
+ * <p>While a check runs, its server also holds a lock on it, so that neither the next cron time nor "Run now" starts it
+ * again on another server. The lock runs out after {@code agents.canary.lock-at-most} in case its server died.
  */
 @Service
 public class CanaryService {
@@ -85,17 +93,27 @@ public class CanaryService {
     private final ResultStore store;
     private final AlertSink alerts;
     private final Workspace workspace;
+    private final JobLockStore locks;
+    private final Duration lockAtMost;
+    /** Names this server in the lock table. */
+    private final String owner = hostName() + "/" + UUID.randomUUID().toString().substring(0, 8);
     private final Clock clock;
     private final Instant started;
-    private final Set<String> running = ConcurrentHashMap.newKeySet();
+    /** Checks that run on this server or wait for a thread of their own. */
+    private final Set<String> here = ConcurrentHashMap.newKeySet();
+    private final Set<JobLockStore.Lease> held = ConcurrentHashMap.newKeySet();
     private final Semaphore permits = new Semaphore(MAX_AT_ONCE);
 
     @Autowired
-    public CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace) {
-        this(schedules, eval, store, alerts, workspace, Clock.systemUTC());
+    public CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace,
+                         JobLockStore locks, @Value("${agents.canary.lock-at-most:PT2H}") Duration lockAtMost) {
+        this(schedules, eval, store, alerts, workspace, locks, lockAtMost, Clock.systemUTC());
     }
 
-    CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace, Clock clock) {
+    CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace,
+                  JobLockStore locks, Duration lockAtMost, Clock clock) {
+        this.locks = locks;
+        this.lockAtMost = lockAtMost;
         this.schedules = schedules;
         this.eval = eval;
         this.store = store;
@@ -137,12 +155,17 @@ public class CanaryService {
     /** Runs a check now, whatever its cron says, and records how it ended. */
     public Outcome runNow(String tenant, Schedule s) throws IOException {
         String key = key(tenant, s.name());
-        if (!running.add(key)) throw new AlreadyRunning(s.name());
+        if (!here.add(key)) throw new AlreadyRunning(s.name());
         try {
-            schedules.started(tenant, s.name(), clock.instant());
-            return check(tenant, s.settings());
+            JobLockStore.Lease lease = lock(key).orElseThrow(() -> new AlreadyRunning(s.name()));
+            try {
+                schedules.started(tenant, s.name(), clock.instant());
+                return check(tenant, s.settings());
+            } finally {
+                unlock(lease);
+            }
         } finally {
-            running.remove(key);
+            here.remove(key);
         }
     }
 
@@ -207,7 +230,7 @@ public class CanaryService {
                 Instant due = next(s);
                 if (due == null || due.isAfter(clock.instant())) continue;
                 String key = key(s.tenant(), s.name());
-                if (running.add(key)) out.add(Thread.ofVirtual().name("canary-" + s.name()).start(() -> runDue(s, due, key)));
+                if (here.add(key)) out.add(Thread.ofVirtual().name("canary-" + s.name()).start(() -> runDue(s, due, key)));
             } catch (RuntimeException e) {
                 log.warn("canary {} was not started: {}", s.name(), reason(e));
             }
@@ -219,9 +242,16 @@ public class CanaryService {
         try {
             permits.acquire();
             try {
-                // Another server may have taken this cron time, or someone turned the schedule off while it waited.
-                if (schedules.claim(s.tenant(), s.name(), due, clock.instant())) {
-                    check(s.tenant(), new Settings(s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled()));
+                // While the check runs on another server its cron time stays due, and a later tick looks again.
+                var lease = lock(key);
+                if (lease.isEmpty()) return;
+                try {
+                    // Another server may have taken this cron time, or someone turned the schedule off while it waited.
+                    if (schedules.claim(s.tenant(), s.name(), due, clock.instant())) {
+                        check(s.tenant(), new Settings(s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled()));
+                    }
+                } finally {
+                    unlock(lease.get());
                 }
             } finally {
                 permits.release();
@@ -232,12 +262,36 @@ public class CanaryService {
             // check() has recorded and logged its own failures; this is for a store that does not answer.
             log.debug("canary {} ended with {}", s.name(), Objects.toString(e.getMessage(), e.getClass().getSimpleName()));
         } finally {
-            running.remove(key);
+            here.remove(key);
         }
+    }
+
+    private Optional<JobLockStore.Lease> lock(String key) {
+        var lease = locks.tryLock("canary:" + key, owner, clock.instant(), lockAtMost);
+        lease.ifPresent(held::add);
+        return lease;
+    }
+
+    private void unlock(JobLockStore.Lease lease) {
+        if (held.remove(lease)) locks.unlock(lease, clock.instant());
+    }
+
+    /** A server that is stopped during a check does not keep others from the next one until the lock runs out. */
+    @PreDestroy
+    void releaseLocks() {
+        List.copyOf(held).forEach(this::unlock);
     }
 
     private static String key(String tenant, String name) {
         return tenant + "/" + name;
+    }
+
+    private static String hostName() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName();
+        } catch (java.io.IOException e) {
+            return "server";
+        }
     }
 
     public List<AlertSink.AlertRow> alerts(String tenant, int limit) {

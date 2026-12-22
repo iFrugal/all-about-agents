@@ -51,6 +51,11 @@ public class AgentService {
         return new Saved(s.name(), s.version(), s.kind());
     }
 
+    /** The version callers get by name: the live one, see {@link AgentCatalog#callable}. */
+    public Optional<AgentDefinition> callable(String tenant, String name) {
+        return catalog.callable(tenant, name, null);
+    }
+
     public Optional<AgentDefinition> find(String tenant, String name, String version) {
         return catalog.find(tenant, name, version);
     }

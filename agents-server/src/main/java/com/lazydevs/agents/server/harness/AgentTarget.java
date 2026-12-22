@@ -1,6 +1,8 @@
 package com.lazydevs.agents.server.harness;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import com.lazydevs.agents.api.agent.AgentDefinition;
@@ -18,9 +20,10 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Evals built in: target type "agent" runs a platform agent by name (options.agent, optional options.version).
- * API mode: case input is a prompt string or {prompt, data, instructions}. Agentic: a task string or {task}.
- * In a conversation the input is {messages}: an API-mode agent gets the newest message as its prompt and the earlier
- * ones as data.conversation, an agentic agent the whole input as its task.
+ * API mode: case input is a prompt string or {prompt, data, instructions, messages}, as a trace records it; messages are
+ * the turns before the prompt. Agentic: a task string or {task}. In a conversation the input is {messages} alone: for an
+ * API-mode agent the newest message is the prompt and the others are the turns before it; an agentic agent gets the whole
+ * input as its task.
  * options.groups lists the knowledge access groups the agent is called with; without it, limited passages stay hidden.
  */
 public final class AgentTarget implements Target {
@@ -52,12 +55,14 @@ public final class AgentTarget implements Target {
         return out;
     }
 
-    /** API mode keeps no state between calls, so what was said before goes along, as data: it is not an instruction. */
-    private ApiAgent.Request conversation(JsonNode messages) {
-        var earlier = Json.array();
-        for (int i = 0; i < messages.size() - 1; i++) earlier.add(messages.get(i));
-        JsonNode data = earlier.isEmpty() ? null : Json.object().set("conversation", earlier);
-        return new ApiAgent.Request(null, data, messages.path(messages.size() - 1).path("content").asString(""), groups);
+    /** API mode keeps no state between calls, so what was said before goes along as the turns before the prompt. */
+    private ApiAgent.Request request(JsonNode in) {
+        if (in.isString()) return new ApiAgent.Request(null, null, in.asString(), groups);
+        List<ApiAgent.Turn> turns = new ArrayList<>();
+        for (JsonNode m : in.path("messages")) turns.add(new ApiAgent.Turn(m.path("role").asString(null), Json.asText(m.get("content"))));
+        String prompt = in.path("prompt").asString("");
+        if (!in.has("prompt") && !turns.isEmpty()) prompt = turns.removeLast().content();
+        return new ApiAgent.Request(in.path("instructions").asString(null), in.get("data"), prompt, groups, turns);
     }
 
     @Override
@@ -77,10 +82,7 @@ public final class AgentTarget implements Target {
         var in = c.input();
         Trace t;
         if (AgentDefinition.API.equals(def.kind())) {
-            var req = in.isString() ? new ApiAgent.Request(null, null, in.asString(), groups)
-                    : in.path("messages").isArray() && !in.has("prompt") ? conversation(in.path("messages"))
-                    : new ApiAgent.Request(in.path("instructions").asString(null), in.get("data"), in.path("prompt").asString(""), groups);
-            t = agents.invokeNow(tenant, name, def.version(), req).trace();
+            t = agents.invokeNow(tenant, name, def.version(), request(in)).trace();
         } else {
             t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in)), groups).trace();
         }

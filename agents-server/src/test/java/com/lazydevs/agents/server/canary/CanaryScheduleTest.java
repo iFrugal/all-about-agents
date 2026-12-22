@@ -25,6 +25,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
 import com.lazydevs.agents.eval.json.Json;
@@ -82,6 +83,7 @@ class CanaryScheduleTest {
     @LocalServerPort int port;
     @Autowired ModelCatalog catalog;
     @Autowired ScheduleStore schedules;
+    @Autowired JobLockStore locks;
     @Autowired EvalService eval;
     @Autowired ResultStore results;
     @Autowired AlertSink alerts;
@@ -109,7 +111,7 @@ class CanaryScheduleTest {
     }
 
     CanaryService server() {
-        return new CanaryService(schedules, eval, results, alerts, workspace, time);
+        return new CanaryService(schedules, eval, results, alerts, workspace, locks, Duration.ofHours(2), time);
     }
 
     JsonNode ok(String method, String path, String body) throws Exception {
@@ -321,5 +323,76 @@ class CanaryScheduleTest {
         threads.addAll(other.startDue());
         for (Thread t : threads) t.join(Duration.ofSeconds(30));
         assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aCheckThatIsRunningIsNotStartedOnAnotherServer() throws Exception {
+        var release = new CountDownLatch(1);
+        answer("one", () -> {
+            try {
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return "good";
+        });
+        save("minutely", "one.yaml", "0 * * * * *", true);
+        var other = server();
+        time.to("2026-03-02T20:34:00Z");
+        var threads = canary.startDue();
+        for (int i = 0; i < 200 && calls.get() == 0; i++) Thread.sleep(25);
+
+        // The next minute, and a person who asks for it, both come to the other server.
+        time.to("2026-03-02T20:35:00Z");
+        for (Thread t : other.startDue()) t.join(Duration.ofSeconds(30));
+        assertThat(calls.get()).isEqualTo(1);
+        var running = other.list(tenant).getFirst();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running)).isInstanceOf(CanaryService.AlreadyRunning.class);
+        assertThat(schedule("minutely").path("lastOutcome").asString()).isEqualTo("STARTED");
+
+        // Its time was not used up: it runs as soon as the first check has ended.
+        release.countDown();
+        for (Thread t : threads) t.join(Duration.ofSeconds(30));
+        for (Thread t : other.startDue()) t.join(Duration.ofSeconds(30));
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(other.startDue()).isEmpty();
+    }
+
+    @Test
+    void aServerThatDiedDuringACheckDoesNotBlockItForever() throws Exception {
+        save("daily", "one.yaml", DAILY, true);
+        time.to("2026-03-03T06:00:10Z");
+        // What a server leaves behind when it dies after it took the check.
+        assertThat(locks.tryLock("canary:" + tenant + "/daily", "dead", time.now, Duration.ofHours(2))).isPresent();
+        assertThat(schedules.claim(tenant, "daily", time.now, time.now)).isTrue();
+        time.to("2026-03-03T07:00:00Z");
+        tick();
+        assertThat(calls.get()).isZero();
+        time.to("2026-03-04T06:00:10Z");
+        tick();
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(schedule("daily").path("lastOutcome").asString()).isEqualTo("NONE");
+    }
+
+    @Test
+    void aServerThatIsStoppedDuringACheckGivesItsLockBack() throws Exception {
+        var release = new CountDownLatch(1);
+        answer("one", () -> {
+            try {
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return "good";
+        });
+        save("daily", "one.yaml", DAILY, true);
+        time.to("2026-03-03T06:00:10Z");
+        var threads = canary.startDue();
+        for (int i = 0; i < 200 && calls.get() == 0; i++) Thread.sleep(25);
+        canary.releaseLocks();
+        assertThat(locks.tryLock("canary:" + tenant + "/daily", "other", time.now, Duration.ofHours(2))).isPresent();
+        release.countDown();
+        for (Thread t : threads) t.join(Duration.ofSeconds(30));
+        assertThat(locks.tryLock("canary:" + tenant + "/daily", "third", time.now, Duration.ofHours(2))).as("the end of the old check leaves the new lock alone").isEmpty();
     }
 }

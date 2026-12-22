@@ -481,4 +481,46 @@ class ProviderRegistryTest {
         assertThatThrownBy(() -> new ProviderRegistry(new ProviderProperties(List.of(pricesFor("nobody", new ProviderConfig.Price("m", 1.0, 1.0)))), Map.<String, String>of()::get))
                 .hasMessageContaining("nobody");
     }
+
+    @Test
+    void nativeStructuredOutputAndReasoningEffortReachOpenAi() throws Exception {
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+        var client = new SpringAiModelClient("local:gpt-5", "gpt-5", registry.chatModel("local:gpt-5"), null);
+        reply = completion("{\"label\":\"refund\"}", null);
+        var strict = Json.parse("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}");
+        client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), strict, null, null, "low"));
+        JsonNode sent = Json.parse(seen.get(0).body());
+        assertThat(sent.path("response_format").path("type").asString()).isEqualTo("json_schema");
+        assertThat(sent.path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
+        assertThat(sent.path("response_format").path("json_schema").path("schema").path("required").get(0).asString()).isEqualTo("label");
+        assertThat(sent.path("reasoning_effort").asString()).isEqualTo("low");
+
+        // A schema strict mode would refuse is still sent, best effort.
+        var open = Json.parse("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}}}");
+        client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), open, null, null));
+        sent = Json.parse(seen.get(1).body());
+        assertThat(sent.path("response_format").path("json_schema").path("strict").asBoolean(true)).isFalse();
+        assertThat(sent.has("reasoning_effort")).isFalse();
+
+        // Without a schema nothing changes.
+        client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), null, null, null));
+        assertThat(Json.parse(seen.get(2).body()).has("response_format")).isFalse();
+    }
+
+    @Test
+    void nativeStructuredOutputAndEffortReachAnthropic() throws Exception {
+        var cfg = new ProviderConfig("claude", ProviderConfig.ANTHROPIC, url(), "CLAUDE_KEY", null, null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("CLAUDE_KEY", "k-claude")::get);
+        var client = new SpringAiModelClient("claude:model-x", "model-x", registry.chatModel("claude:model-x"), null);
+        reply = """
+                {"id":"msg_1","type":"message","role":"assistant","model":"model-x","content":[{"type":"text","text":"{\\"label\\":\\"refund\\"}"}],
+                 "stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":5}}""";
+        var schema = Json.parse("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false}");
+        var out = client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), schema, null, 200, "high"));
+        assertThat(out.text()).contains("refund");
+        JsonNode sent = Json.parse(seen.get(0).body());
+        assertThat(sent.toString()).contains("json_schema").contains("\"label\"");
+        assertThat(sent.path("output_config").path("effort").asString()).isEqualTo("high");
+    }
 }

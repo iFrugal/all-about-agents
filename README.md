@@ -88,6 +88,15 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
 - **API mode**: `POST /api/v1/agents` with `{"kind":"api","api":{name, version, instructions, outputSchema, route, retrieval}}`,
   then `POST /api/v1/agents/<name>/invoke` with `{prompt, data, instructions}`. Output is validated against the
   schema (one repair round), 422 if it still fails. Caller data and retrieved passages are spotlighted as untrusted.
+  When no model answers, the status says why: 429 (every model rate-limited), 503 (outage, timeout, circuit open) or
+  502 (the provider rejected the request), with `failure` in the body. Options on the agent: `structuredOutput: true`
+  also sends the schema to the provider's native structured output (OpenAI, Azure OpenAI, Anthropic);
+  `reasoningEffort` (none to max) goes to reasoning models; `promptMode: raw` sends the instructions and the prompt
+  exactly as written (then no `data` or retrieval); `hooks` names `ApiAgentHook` beans that run before and after the
+  model call (`GET /agent-hooks` lists them). A hook can answer without a model, make its own model calls
+  (`maxHookCalls`, in the same trace and limits), see which model answered, and refuse a reply (sent back as a
+  repair, then `reply_rejected`) apart from refusing the request (`hook_rejected`); `replySchema` is what the model
+  must return when hooks reshape it into `outputSchema`. Callers can send earlier turns in `messages` (user and assistant only).
 - **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,
@@ -106,6 +115,21 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
 - **Database tools** (`agents-tools-read-easy`): define a query in YAML with
   [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
   "Database tools" below.
+- **Publish gate**: `POST /agents/<name>/publish` with `{version, config, baseline}` runs that eval suite against
+  exactly that version and makes it live only if the release gate passes (pass rate, gating scorers, no injection
+  breach, no significant drop against the baseline); otherwise 409 with the reasons. Callers that name no version get
+  the live one (`?version=` picks another). `/rollback` returns to an earlier published version, `/force-publish`
+  (admin, reason required) skips the gate. `GET /agents/<name>/releases` shows the history; everything is audited.
+  `AGENTS_PUBLISH_REQUIRED=true` refuses calls to an agent with nothing published. The web UI has a Releases page.
+- **External MCP servers**: `PUT /mcp-servers/<name>` with `{url, headersFromEnv, sideEffect, requiresApproval,
+  maxCallsPerRun, tools}` (admin) connects over Streamable HTTP, lists the server's tools and saves them; agents list
+  them as `<name>_<tool>`. Agents see only approved tools, exactly as approved: `POST /mcp-servers/<name>/refresh`
+  marks new and changed tools pending until `/approve`, so a server that changes a tool later cannot change what the
+  model is told. A tool whose name or description tries to instruct the model, or hides invisible characters, is
+  blocked. Calls go through the tool guard, results are untrusted, every request passes the egress guard (HTTPS,
+  allowlisted host, no private or metadata addresses; `AGENTS_MCP_ALLOW_PRIVATE_NETWORKS=true` only for local
+  testing), and header values come from environment variables. Tools the server marks destructive need approval.
+  The web UI has an MCP servers page.
 - **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
