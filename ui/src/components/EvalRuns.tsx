@@ -176,8 +176,8 @@ export function UnfinishedRuns() {
           rows={stopped}
           rowKey={(r) => r.id}
           columns={[
-            { head: 'Suite', cell: (r) => <span className="mono">{r.config}</span> },
-            { head: 'Started', cell: (r) => when(r.startedAt) },
+            { head: 'Suite', cell: (r) => <span className="mono nowrap">{r.config}</span> },
+            { head: 'Started', cell: (r) => <span className="nowrap">{when(r.startedAt)}</span> },
             { head: 'Done', num: true, cell: (r) => `${r.done} of ${r.total}` },
             { head: 'Why', cell: (r) => <span className="wrap">{r.error ?? DIED}</span> },
             {
