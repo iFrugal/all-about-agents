@@ -1,6 +1,9 @@
 package com.lazydevs.agents.store.jdbc;
 
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,7 +14,8 @@ import com.lazydevs.agents.api.store.AuditStore;
 public class JdbcAuditStore implements AuditStore {
 
     private static final String COLS = "seq, actor, action, target, detail_json, prev_hash, hash, created_at";
-    private static final int ATTEMPTS = 20;
+    private static final int ATTEMPTS = 200;
+    private static final int MAX_PAUSE_MS = 50;
 
     private final JdbcClient jdbc;
 
@@ -31,7 +35,9 @@ public class JdbcAuditStore implements AuditStore {
                 return;
             } catch (DuplicateKeyException e) {
                 if (attempt >= ATTEMPTS) throw e;
-                Thread.onSpinWait();
+                // Pauses of random length, so that of many appends at once none loses every time. An audited action must
+                // not fail because others happen at the same moment.
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(ThreadLocalRandom.current().nextInt(1, Math.min(2 * attempt, MAX_PAUSE_MS) + 1)));
             }
         }
     }
