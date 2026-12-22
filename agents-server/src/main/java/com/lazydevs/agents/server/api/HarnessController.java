@@ -157,6 +157,19 @@ public class HarnessController {
         return ResponseEntity.status(status(res.failure())).body(InvokeResult.of(res));
     }
 
+    /** What an MCP client is told when a call has no valid output: which kind of failure, then the details. */
+    static String failureText(ApiAgent.Result out) {
+        String details = String.join("; ", out.errors());
+        if (out.failure() == null) return "Output failed validation: " + details;
+        return switch (out.failure()) {
+            case INVALID_OUTPUT -> "Output failed validation: " + details;
+            case HOOK_REJECTED -> "Refused: " + details;
+            case RATE_LIMITED -> "The model provider is rate-limiting requests; retry later. " + details;
+            case UNAVAILABLE -> "No model was reachable (outage, timeout or circuit open); retry later. " + details;
+            case REJECTED -> "The model provider rejected the request (authentication, bad request or content filter). " + details;
+        };
+    }
+
     static HttpStatus status(ApiAgent.Failure failure) {
         if (failure == null) return HttpStatus.OK;
         return switch (failure) {
@@ -275,7 +288,7 @@ public class HarnessController {
                             new ApiAgent.Request(null, args.get("data"), args.path("prompt").asString(""), Set.of()));
                     ObjectNode r = res.putObject("result");
                     r.putArray("content").addObject().put("type", "text")
-                            .put("text", out.valid() ? Json.write(out.output()) : "Output failed validation: " + String.join("; ", out.errors()));
+                            .put("text", out.valid() ? Json.write(out.output()) : failureText(out));
                     if (out.valid() && out.output() != null && out.output().isObject()) r.set("structuredContent", out.output());
                     r.put("isError", !out.valid());
                 }

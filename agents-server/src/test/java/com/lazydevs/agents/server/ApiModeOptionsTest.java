@@ -114,6 +114,11 @@ class ApiModeOptionsTest {
             assertThat(res.statusCode()).as(c.agent() + ": " + res.body()).isEqualTo(c.status());
             assertThat(Json.parse(res.body()).path("failure").asString()).as(c.agent()).isEqualTo(c.failure());
         }
+        // Over MCP the tool result names the provider failure, not a schema failure.
+        var mcp = Json.parse(call("POST", "/api/v1/mcp", """
+                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"agent_busy","arguments":{"prompt":"x"}}}""").body());
+        assertThat(mcp.at("/result/isError").asBoolean()).isTrue();
+        assertThat(mcp.at("/result/content/0/text").asString()).startsWith("The model provider is rate-limiting requests").doesNotContain("failed validation");
     }
 
     @Test

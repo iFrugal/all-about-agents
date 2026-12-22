@@ -4,6 +4,8 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Fixed: an MCP tools/call that failed because no model answered (for example a 429) said "Output failed
+  validation"; it now names the provider failure.
 - External MCP servers as tool sources (Streamable HTTP): saved tool lists, approval of new and changed tools,
   blocking of poisoned descriptions, egress checks, and an MCP servers page. New `McpServerStore` (migration V11).
 - Tests on Postgres release idle connections, so the whole server suite fits under the default connection limit.
