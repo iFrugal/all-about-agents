@@ -22,6 +22,7 @@ tags: [interface, persistence]
 | `ReleaseStore` | Agent release history; the newest entry is the live version |
 | `McpServerStore` | Remote MCP servers and their approved tool lists |
 | `JobLockStore` | Named locks shared by all servers, so a scheduled job runs on one server at a time |
+| `ResultNoteStore` | People's comments and outcome overrides on eval results (results stay unchanged) |
 | `MonitorStore` | Live-scoring monitors per agent and the scores of sampled production calls |
 | `SecretStore` | Encrypted secrets (ciphertext only; the key stays in the server) |
 | `RetentionStore` | Counting and purging old traces and experiments |

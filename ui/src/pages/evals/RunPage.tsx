@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, ok } from '../../api/client';
 import { q } from '../../api/queries';
-import type { CaseResult, ExperimentDetail } from '../../api/types';
+import type { CaseResult, ExperimentDetail, NoteView } from '../../api/types';
 import { useSession } from '../../app/session';
 import { PassChip } from '../../components/EvalRuns';
 import { Page } from '../../components/Page';
@@ -22,6 +22,7 @@ import {
   Select,
   Stats,
   Table,
+  TextArea,
   TextField,
 } from '../../components/ui';
 import { count, duration, lower, money, pct, plural, text, when } from '../../lib/format';
@@ -78,6 +79,7 @@ function Actions({ run }: { run: ExperimentDetail }) {
 
 function Detail({ run }: { run: ExperimentDetail }) {
   const { can } = useSession();
+  const notes = useQuery(q.notes(run.id));
   const s = run.summary;
   const tags = Object.entries(s.tagPassRates).sort((a, b) => a[1] - b[1]);
   return (
@@ -89,6 +91,15 @@ function Detail({ run }: { run: ExperimentDetail }) {
             value: pct(s.passRate),
             note: `Needs ${pct(run.experimentThreshold, 0)}. Likely between ${pct(s.passRateCiLow)} and ${pct(s.passRateCiHigh)}.`,
           },
+          ...(notes.data?.passRateWithOverrides != null
+            ? [
+                {
+                  label: 'With overrides',
+                  value: pct(notes.data.passRateWithOverrides),
+                  note: `${plural(notes.data.overrides, 'case')} changed by people. The gate used the scored result.`,
+                },
+              ]
+            : []),
           { label: 'Case runs', value: count(s.total), note: `${count(s.failed)} failed, ${count(s.errors)} errors` },
           {
             label: 'Unsteady cases',
@@ -158,8 +169,17 @@ function Detail({ run }: { run: ExperimentDetail }) {
 const failed = (c: CaseResult) => lower(c.outcome) !== 'pass' && lower(c.outcome) !== 'passed';
 const keyOf = (c: CaseResult) => `${c.caseId}#${c.trial}`;
 
+/** The newest override for each case run. */
+function overrides(notes: NoteView[] | undefined) {
+  const out = new Map<string, string>();
+  for (const n of notes ?? []) if (n.outcome) out.set(`${n.caseId}#${n.trial}`, n.outcome);
+  return out;
+}
+
 function Cases({ id }: { id: string }) {
   const results = useQuery(q.results(id));
+  const notes = useQuery(q.notes(id));
+  const changed = overrides(notes.data?.notes);
   const [show, setShow] = useState<'failed' | 'all'>('failed');
   const [limit, setLimit] = useState(25);
   const [picked, setPicked] = useState<string | null>(null);
@@ -211,7 +231,7 @@ function Cases({ id }: { id: string }) {
                   },
                   { head: 'Trial', num: true, cell: (c) => c.trial },
                   { head: 'Score', num: true, cell: (c) => pct(c.weightedScore, 0) },
-                  { head: 'Result', cell: (c) => <Outcome c={c} /> },
+                  { head: 'Result', cell: (c) => <Outcome c={c} override={changed.get(keyOf(c))} /> },
                 ]}
               />
               {rows.length > limit ? (
@@ -222,7 +242,14 @@ function Cases({ id }: { id: string }) {
                 </div>
               ) : null}
             </Card>
-            {open ? <CaseCard key={keyOf(open)} c={open} /> : null}
+            {open ? (
+              <CaseCard
+                key={keyOf(open)}
+                c={open}
+                id={id}
+                notes={(notes.data?.notes ?? []).filter((n) => `${n.caseId}#${n.trial}` === keyOf(open))}
+              />
+            ) : null}
           </div>
         );
       }}
@@ -230,12 +257,16 @@ function Cases({ id }: { id: string }) {
   );
 }
 
-function Outcome({ c }: { c: CaseResult }) {
+function Outcome({ c, override }: { c: CaseResult; override?: string }) {
+  if (override && override !== (failed(c) ? 'fail' : 'pass'))
+    return (
+      <Chip tone={override === 'pass' ? 'ok' : 'bad'}>{override === 'pass' ? 'Passed' : 'Failed'}, by a person</Chip>
+    );
   if (!failed(c)) return <Chip tone="ok">Passed</Chip>;
   return <Chip tone="bad">{lower(c.outcome) === 'error' ? 'Error' : 'Failed'}</Chip>;
 }
 
-function CaseCard({ c }: { c: CaseResult }) {
+function CaseCard({ c, id, notes }: { c: CaseResult; id: string; notes: NoteView[] }) {
   return (
     <Card
       title={c.caseId}
@@ -263,7 +294,85 @@ function CaseCard({ c }: { c: CaseResult }) {
         <h3>Tool calls</h3>
         <ToolCalls calls={c.trace.toolCalls} />
       </div>
+      <Notes c={c} id={id} notes={notes} />
     </Card>
+  );
+}
+
+/** Comments and outcome overrides. The scored result stays as it is; an override is shown beside it. */
+function Notes({ c, id, notes }: { c: CaseResult; id: string; notes: NoteView[] }) {
+  const { can } = useSession();
+  const client = useQueryClient();
+  const [comment, setComment] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const add = useMutation({
+    mutationFn: () =>
+      ok(
+        api.POST('/api/v1/experiments/{id}/notes', {
+          params: { path: { id } },
+          body: { caseId: c.caseId, trial: c.trial, outcome: outcome || null, comment: comment.trim() || null },
+        }),
+      ),
+    onSuccess: (data) => {
+      client.setQueryData(q.notes(id).queryKey, data);
+      setComment('');
+      setOutcome('');
+    },
+  });
+  return (
+    <div className="stack">
+      <h3>Notes</h3>
+      {notes.length ? (
+        <ul className="scores">
+          {notes.map((n) => (
+            <li key={n.seq}>
+              <div>
+                <strong>{n.actor}</strong>
+                <span>{when(n.createdAt)}</span>
+              </div>
+              {n.outcome ? (
+                <p>
+                  <Chip tone={n.outcome === 'pass' ? 'ok' : 'bad'}>
+                    Marked {n.outcome === 'pass' ? 'passed' : 'failed'}
+                  </Chip>
+                </p>
+              ) : null}
+              {n.comment ? <p>{n.comment}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">No notes on this case yet.</p>
+      )}
+      {can('EDITOR') ? (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.mutate();
+          }}
+        >
+          <TextArea label="Comment" rows={3} value={comment} onChange={setComment} />
+          <Select
+            label="Outcome"
+            value={outcome}
+            onChange={setOutcome}
+            options={[
+              { value: '', label: 'Leave as scored' },
+              { value: 'pass', label: 'Mark as passed' },
+              { value: 'fail', label: 'Mark as failed' },
+            ]}
+            hint="Changing the outcome needs a comment saying why. The scored result and the gate stay as they were."
+          />
+          <div>
+            <Button type="submit" busy={add.isPending} disabled={!comment.trim()}>
+              {outcome ? 'Save the override' : 'Add the comment'}
+            </Button>
+          </div>
+          <ErrorNotice error={add.error} title="The note was not saved" />
+        </form>
+      ) : null}
+    </div>
   );
 }
 

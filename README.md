@@ -139,6 +139,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Notes and overrides on results**: `POST /experiments/<id>/notes` with `{caseId, trial, outcome, comment}`
+  (editor) adds a comment, or overrides a case to pass or fail with a reason. Scored results never change: the
+  newest override per case is shown beside them, `GET /experiments/<id>/notes` gives the pass rate with overrides,
+  the gate keeps the scored result, and every override is audited. The eval run page has a Notes section per case.
 - **Live scoring (online evals)**: `PUT /agents/<name>/monitor` with `{rate, scorers, judge, passThreshold}`
   (editor) scores that share of the agent's production calls after the caller has its answer, so it never adds
   latency. Only scorers that need no expected answer run (`json_schema`, `llm_judge` with a rubric, `budget`); the

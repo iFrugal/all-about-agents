@@ -60,6 +60,11 @@ export const q = {
       queryFn: () => ok(api.GET('/api/v1/experiments/{id}', { params: { path: { id } } })),
       staleTime: Infinity,
     }),
+  notes: (id: string) =>
+    queryOptions({
+      queryKey: ['experiments', id, 'notes'],
+      queryFn: () => ok(api.GET('/api/v1/experiments/{id}/notes', { params: { path: { id } } })),
+    }),
   results: (id: string) =>
     queryOptions({
       queryKey: ['experiments', id, 'results'],

@@ -1345,6 +1345,86 @@
         "summary" : "Get one eval run with its summary and version stamp"
       }
     },
+    "/api/v1/experiments/{id}/notes" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResultNotes"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List comments and outcome overrides on an eval run's cases"
+      },
+      "post" : {
+        "operationId" : "add",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResultNotes"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Comment on a case of an eval run, or override its outcome with a reason"
+      }
+    },
     "/api/v1/experiments/{id}/report" : {
       "get" : {
         "operationId" : "getReport",
@@ -1759,7 +1839,7 @@
     },
     "/api/v1/mcp-servers" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -2479,7 +2559,7 @@
     },
     "/api/v1/secrets" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "list_1",
         "responses" : {
           "200" : {
             "content" : {
@@ -4107,6 +4187,52 @@
         },
         "required" : [ "agent", "enabled", "judge", "passThreshold", "rate", "scorers", "updatedAt", "updatedBy" ]
       },
+      "NoteRequest" : {
+        "properties" : {
+          "caseId" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : [ "string", "null" ]
+          },
+          "trial" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          }
+        },
+        "required" : [ "caseId" ]
+      },
+      "NoteView" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "caseId" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : [ "string", "null" ]
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "trial" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "actor", "caseId", "comment", "createdAt", "outcome", "seq", "trial" ]
+      },
       "OnlineScoreView" : {
         "properties" : {
           "createdAt" : {
@@ -4341,6 +4467,25 @@
           }
         },
         "required" : [ "agent", "history", "liveVersion" ]
+      },
+      "ResultNotes" : {
+        "properties" : {
+          "notes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NoteView"
+            }
+          },
+          "overrides" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "passRateWithOverrides" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "notes", "overrides", "passRateWithOverrides" ]
       },
       "RetentionPlan" : {
         "properties" : {

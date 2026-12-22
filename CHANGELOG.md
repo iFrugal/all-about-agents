@@ -4,6 +4,8 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Comments and outcome overrides on eval results, attributed and audited, beside the unchanged scored results, with
+  a pass rate with overrides. New `ResultNoteStore` (migration V15).
 - API mode: `jsonMode` asks OpenAI-compatible models for valid JSON only (`json_object`); on by default for guarded
   agents with a schema that do not use `structuredOutput`. Hooks: `ModelCallFailed` tells a refused call (content
   filter, bad request) from a rate limit or outage; `CallOptions` give one hook call its own max tokens,

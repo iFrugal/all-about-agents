@@ -467,6 +467,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List comments and outcome overrides on an eval run's cases */
+        get: operations["list"];
+        put?: never;
+        /** Comment on a case of an eval run, or override its outcome with a reason */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments/{id}/report": {
         parameters: {
             query?: never;
@@ -629,7 +647,7 @@ export interface paths {
             cookie?: never;
         };
         /** List MCP servers and their tools */
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -921,7 +939,7 @@ export interface paths {
             cookie?: never;
         };
         /** List secret names (never values) */
-        get: operations["list"];
+        get: operations["list_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1477,6 +1495,24 @@ export interface components {
             updatedAt: string | null;
             updatedBy: string;
         };
+        NoteRequest: {
+            caseId: string;
+            comment?: string | null;
+            outcome?: string | null;
+            /** Format: int32 */
+            trial?: number | null;
+        };
+        NoteView: {
+            actor: string;
+            caseId: string;
+            comment: string | null;
+            createdAt: string | null;
+            outcome: string | null;
+            /** Format: int64 */
+            seq: number;
+            /** Format: int32 */
+            trial: number;
+        };
         OnlineScoreView: {
             createdAt: string;
             gateFailed: string | null;
@@ -1559,6 +1595,13 @@ export interface components {
             agent: string;
             history: components["schemas"]["ReleaseView"][];
             liveVersion: string | null;
+        };
+        ResultNotes: {
+            notes: components["schemas"]["NoteView"][];
+            /** Format: int32 */
+            overrides: number;
+            /** Format: double */
+            passRateWithOverrides: number | null;
         };
         RetentionPlan: {
             /** Format: int32 */
@@ -2955,6 +2998,72 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getReport: {
         parameters: {
             query?: {
@@ -3289,7 +3398,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -3914,7 +4023,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_1: {
         parameters: {
             query?: never;
             header?: never;

@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Result notes and outcome overrides (ResultNoteStore, V15).
 * 2026-12-23 - JSON mode for API agents; hook ModelCallFailed, CallOptions, recover, configurable hook call ceiling.
 * 2026-12-23 - Live scoring of production calls (MonitorStore, V14, OnlineEvals).
 * 2026-12-23 - Secrets vault (SecretStore, V13) and secret:// references for tool and MCP headers.

@@ -294,3 +294,15 @@ test('live scoring scores real calls after they are answered', async ({ page, re
   }).toPass({ timeout: 15_000 });
   await expect(page.getByText('Calls scored')).toBeVisible();
 });
+
+test('a person overrides a case with a reason and the scored result stays', async ({ page, request }) => {
+  const runs = await get<{ id: string }[]>(request, '/experiments?name=retail-canary');
+  await signIn(page, `/evals/${runs.at(-1)?.id}`);
+  await page.getByLabel('Comment').fill('The reference answer is out of date.');
+  await page.getByLabel('Outcome').selectOption('pass');
+  await page.getByRole('button', { name: 'Save the override' }).click();
+  await expect(page.getByText('Marked passed')).toBeVisible();
+  await expect(page.getByText('The reference answer is out of date.')).toBeVisible();
+  await expect(page.getByText('With overrides')).toBeVisible();
+  await expect(page.getByLabel('Comment')).toHaveValue('');
+});
