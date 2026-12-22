@@ -14,7 +14,7 @@ import dev.agentrel.core.run.Summaries;
 import dev.agentrel.core.scoring.ScorerContext;
 import dev.agentrel.core.scoring.ScorerRegistry;
 
-class Phase1CoreTest {
+class TraceImportAndScoringExtrasTest {
 
     static final String OTLP = """
             {"resourceSpans":[{"resource":{"attributes":[{"key":"aeval.agent_version","value":{"stringValue":"shop-bot@2.0"}}]},

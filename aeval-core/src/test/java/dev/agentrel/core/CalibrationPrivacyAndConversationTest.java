@@ -33,7 +33,7 @@ import dev.agentrel.core.scoring.ScorerContext;
 import dev.agentrel.core.scoring.ScorerRegistry;
 import dev.agentrel.core.target.TargetResponse;
 
-class Phase2CoreTest {
+class CalibrationPrivacyAndConversationTest {
 
     static final ScorerContext CTX = new ScorerContext(new OfflineJudge(), JudgeSpec.OFFLINE);
 
