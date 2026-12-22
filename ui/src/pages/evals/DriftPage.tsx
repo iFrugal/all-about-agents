@@ -6,6 +6,7 @@ import { q } from '../../api/queries';
 import type { Schedule } from '../../api/types';
 import { useSession } from '../../app/session';
 import { Page } from '../../components/Page';
+import { Verdict } from '../../components/Verdict';
 import {
   Button,
   Card,
@@ -13,14 +14,13 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  Notice,
   Select,
   Table,
   TextField,
   Toggle,
   type Tone,
 } from '../../components/ui';
-import { headline, plural, when } from '../../lib/format';
+import { headline, plural, wasRise, when } from '../../lib/format';
 
 const SOURCE: Record<string, { tone: Tone; label: string }> = {
   EXTERNAL: { tone: 'bad', label: 'From outside' },
@@ -79,7 +79,11 @@ export function DriftPage() {
                     head: 'Cause',
                     cell: (a) => {
                       const s = SOURCE[a.label ?? ''];
-                      return s ? <Chip tone={s.tone}>{s.label}</Chip> : (a.label ?? 'Not known');
+                      return s ? (
+                        <Chip tone={wasRise(a.headline) ? 'ok' : s.tone}>{s.label}</Chip>
+                      ) : (
+                        (a.label ?? 'Not known')
+                      );
                     },
                   },
                   { head: 'Check', cell: (a) => a.scheduleName ?? 'Run by hand' },
@@ -172,14 +176,10 @@ function Schedules({ rows, onEdit }: { rows: Schedule[]; onEdit: (s: Schedule) =
         <div className="card-note">
           <ErrorNotice error={run.error} title="The check did not run" />
           {run.data ? (
-            <Notice
-              tone={run.data.alert ? 'bad' : 'ok'}
-              title={run.data.alert ? 'A real drop was found' : 'No significant drop'}
-            >
-              <p>{headline(run.data.headline)}</p>
-              {run.data.flipped.length ? <p>{plural(run.data.flipped.length, 'case')} changed result.</p> : null}
+            <Verdict c={run.data}>
+              {run.data.flipped.length ? <p>{plural(run.data.flipped.length, 'case')} got worse.</p> : null}
               <Link to={`/evals/${run.data.experimentId}`}>Open the run</Link>
-            </Notice>
+            </Verdict>
           ) : null}
         </div>
       ) : null}

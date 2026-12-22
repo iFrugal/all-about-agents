@@ -28,6 +28,12 @@ export const text = (v: unknown) => (v == null ? '' : typeof v === 'string' ? v 
 
 export const lower = (v: string | null | undefined) => (v ?? '').toLowerCase();
 
-/** The server's drift headline without the parts the screen already shows as a chip. */
+/** Alerts stored by older servers can be about a rise. Newer ones are only stored for bad news. */
+export const wasRise = (h: string | null | undefined) => (h ?? '').startsWith('DRIFT up');
+
+/** The server's drift headline without the parts the screen already shows as a chip or a title. */
 export const headline = (h: string | null | undefined) =>
-  (h ?? 'Results changed').replace(/^DRIFT \w+, [A-Z]+: pass rate/, 'Pass rate').replace('p=0.0000', 'p<0.0001');
+  (h ?? 'Results changed')
+    .replace(/^DRIFT up, [A-Z]+: pass rate/, 'Improved: pass rate')
+    .replace(/^(DRIFT down|IMPROVED), [A-Z]+: pass rate/, 'Pass rate')
+    .replace('p=0.0000', 'p<0.0001');

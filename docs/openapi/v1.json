@@ -2577,9 +2577,13 @@
           },
           "headline" : {
             "type" : "string"
+          },
+          "verdict" : {
+            "type" : "string",
+            "enum" : [ "NONE", "DROPPED", "IMPROVED" ]
           }
         },
-        "required" : [ "alert", "alertId", "attribution", "experimentId", "flipped", "headline" ]
+        "required" : [ "alert", "alertId", "attribution", "experimentId", "flipped", "headline", "verdict" ]
       },
       "CancelResult" : {
         "properties" : {
@@ -2714,9 +2718,13 @@
               "type" : "number",
               "format" : "double"
             }
+          },
+          "verdict" : {
+            "type" : "string",
+            "enum" : [ "NONE", "DROPPED", "IMPROVED" ]
           }
         },
-        "required" : [ "alert", "attribution", "dependencyDrift", "headline", "improved", "regressed", "scorerDeltas" ]
+        "required" : [ "alert", "attribution", "dependencyDrift", "headline", "improved", "regressed", "scorerDeltas", "verdict" ]
       },
       "ConfigRow" : {
         "properties" : {

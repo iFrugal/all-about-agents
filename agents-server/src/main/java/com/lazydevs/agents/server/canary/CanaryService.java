@@ -22,7 +22,8 @@ import com.lazydevs.agents.eval.run.Runner;
 
 /**
  * Scheduled canaries: each schedule reruns a canary config on its cron against a pinned agent version and
- * compares it with its baseline. A drift alert is recorded, labelled internal, judge or external, and sent.
+ * compares it with its baseline. A drop is recorded as an alert, labelled internal, judge or external, and sent. A rise
+ * is not: it is shown on the run and in the comparison, and an alert means that someone should look.
  * The scheduler goes through the same service as every other client.
  */
 @Service

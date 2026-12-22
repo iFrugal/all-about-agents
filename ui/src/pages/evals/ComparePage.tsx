@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router';
 import { q } from '../../api/queries';
 import type { CaseDelta, Comparison, ExperimentRow } from '../../api/types';
 import { Page } from '../../components/Page';
-import { Card, Chip, Empty, Facts, Loaded, Notice, Select, Table } from '../../components/ui';
-import { headline, pct, plural, points, when } from '../../lib/format';
+import { Verdict } from '../../components/Verdict';
+import { Card, Chip, Empty, Facts, Loaded, Select, Table } from '../../components/ui';
+import { pct, plural, points, when } from '../../lib/format';
 
 const CAUSE = {
   INTERNAL: 'Something on your side changed: the agent, its prompt, its tools or the test itself.',
@@ -75,10 +76,8 @@ function Result({ c }: { c: Comparison }) {
   const scorers = Object.entries(c.scorerDeltas).sort((a, b) => a[1] - b[1]);
   return (
     <>
-      <Notice tone={c.alert ? 'bad' : 'ok'} title={c.alert ? 'This is a real drop, not noise' : 'No significant drop'}>
-        {headline(c.headline)}
-      </Notice>
-      {c.alert || evidence.length ? (
+      <Verdict c={c} />
+      {c.verdict !== 'NONE' || evidence.length ? (
         <Card title="Where the difference comes from">
           <p>{CAUSE[cause.label]}</p>
           {evidence.length ? (

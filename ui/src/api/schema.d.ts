@@ -961,6 +961,8 @@ export interface components {
             experimentId: string;
             flipped: string[];
             headline: string;
+            /** @enum {string} */
+            verdict: "NONE" | "DROPPED" | "IMPROVED";
         };
         CancelResult: {
             cancelRequested: boolean;
@@ -1008,6 +1010,8 @@ export interface components {
             scorerDeltas: {
                 [key: string]: number;
             };
+            /** @enum {string} */
+            verdict: "NONE" | "DROPPED" | "IMPROVED";
         };
         ConfigRow: {
             agent: string | null;

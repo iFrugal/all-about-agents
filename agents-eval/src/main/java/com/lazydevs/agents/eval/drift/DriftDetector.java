@@ -10,9 +10,10 @@ import com.lazydevs.agents.eval.model.ExperimentResult;
 /**
  * Compares a canary run with its stored baseline.
  *
- * <p>An alert fires only when the pass rate moved by at least {@code minEffect} and Fisher's exact test says
- * the move is unlikely to be run-to-run noise (p below {@code alpha}). Detection is statistical: a small shift
- * on a small canary can go unnoticed, so canary size and trial count trade cost against sensitivity.
+ * <p>A move counts only when the pass rate changed by at least {@code minEffect} and Fisher's exact test says it is
+ * unlikely to be run-to-run noise (p below {@code alpha}). The test is two-sided, so the {@link Verdict} says which way
+ * it went, and only a drop is an alert. Detection is statistical: a small shift on a small canary can go unnoticed, so
+ * canary size and trial count trade cost against sensitivity.
  */
 public final class DriftDetector {
 
@@ -20,16 +21,30 @@ public final class DriftDetector {
         public static final Settings DEFAULT = new Settings(0.05, 0.05);
     }
 
-    public record Report(boolean alert, String direction, double baselineRate, double currentRate, double pValue,
+    public enum Verdict {
+        /** No move beyond noise. */
+        NONE,
+        /** A significant drop. The only verdict that is an alert. */
+        DROPPED,
+        /** A significant rise. */
+        IMPROVED
+    }
+
+    public record Report(Verdict verdict, double baselineRate, double currentRate, double pValue,
                          int baselineN, int currentN, Attribution.Result attribution,
                          RunComparison.Result comparison, Map<String, Double> scorerDeltas) {
+        public boolean alert() {
+            return verdict == Verdict.DROPPED;
+        }
+
         public String headline() {
             String move = String.format("pass rate %.1f%% -> %.1f%% (p=%.4f, n=%d vs %d)",
                     baselineRate * 100, currentRate * 100, pValue, baselineN, currentN);
-            if (!alert) {
-                return "No drift: " + move;
-            }
-            return "DRIFT " + direction + ", " + attribution.label() + ": " + move;
+            return switch (verdict) {
+                case NONE -> "No drift: " + move;
+                case DROPPED -> "DRIFT down, " + attribution.label() + ": " + move;
+                case IMPROVED -> "IMPROVED, " + attribution.label() + ": " + move;
+            };
         }
     }
 
@@ -57,7 +72,8 @@ public final class DriftDetector {
         double rb = bp + bf == 0 ? 0 : (double) bp / (bp + bf);
         double rc = cp + cf == 0 ? 0 : (double) cp / (cp + cf);
         double p = FisherExact.twoSided(bp, bf, cp, cf);
-        boolean alert = Math.abs(rb - rc) >= settings.minEffect() && p < settings.alpha();
+        boolean moved = Math.abs(rb - rc) >= settings.minEffect() && p < settings.alpha();
+        Verdict verdict = !moved ? Verdict.NONE : rc < rb ? Verdict.DROPPED : Verdict.IMPROVED;
         Map<String, Double> deltas = new LinkedHashMap<>();
         baseline.summary().scorerMeans().forEach((k, v) -> {
             Double now = current.summary().scorerMeans().get(k);
@@ -65,7 +81,7 @@ public final class DriftDetector {
                 deltas.put(k, now - v);
             }
         });
-        return new Report(alert, rc < rb ? "down" : "up", rb, rc, p, bp + bf, cp + cf,
+        return new Report(verdict, rb, rc, p, bp + bf, cp + cf,
                 Attribution.attribute(baseline.stamp(), current.stamp()),
                 RunComparison.compare(baseline, current), deltas);
     }

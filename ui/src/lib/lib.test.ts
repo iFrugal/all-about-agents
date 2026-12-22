@@ -221,6 +221,10 @@ describe('text for people', () => {
     expect(headline('DRIFT down, EXTERNAL: pass rate 98% -> 80% (p=0.0000, n=5)')).toBe(
       'Pass rate 98% -> 80% (p<0.0001, n=5)',
     );
+    expect(headline('IMPROVED, INTERNAL: pass rate 70% -> 100% (p=0.0010, n=5)')).toBe(
+      'Pass rate 70% -> 100% (p=0.0010, n=5)',
+    );
+    expect(headline('DRIFT up, INTERNAL: pass rate 70% -> 100%')).toBe('Improved: pass rate 70% -> 100%');
   });
 
   it('uses the server message only when it was written for people', () => {

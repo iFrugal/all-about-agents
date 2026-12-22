@@ -47,7 +47,7 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:accuracy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "agents.api.token=test-admin-token-123456",
-        "agents.limits.case-runs-per-day=200",
+        "agents.limits.case-runs-per-day=2000",
         "agents.canary.tick-ms=3600000"})
 class EvalAccuracyTest {
 
@@ -208,5 +208,26 @@ class EvalAccuracyTest {
         assertThat(r.path("passed").asBoolean()).isFalse();
         assertThat(ok("GET", "/experiments/" + id(r) + "/results", key, null).get(0).path("outcome").asString()).isEqualTo("error");
         assertThat(call("POST", "/gate", key, "{\"config\":\"broken-scorer.yaml\"}").statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void anImprovementIsNeverReportedAlertedOrGatedAsADrop() throws Exception {
+        model("test:better", i -> i < 12 ? "bad" : "good");
+        String key = tenant("better", "test:better");
+        String base = id(run(key, "plain-forty"));
+        ok("PUT", "/baselines/prod", key, "{\"experimentId\":\"" + base + "\"}");
+        model("test:better", i -> "good");
+        String now = id(run(key, "plain-forty"));
+
+        JsonNode c = ok("GET", "/compare?baseline=" + base + "&current=" + now, key, null);
+        assertThat(c.path("alert").asBoolean()).isFalse();
+        assertThat(c.path("verdict").asString()).isEqualTo("IMPROVED");
+        assertThat(c.path("headline").asString()).contains("70.0% -> 100.0%").doesNotContainIgnoringCase("drift");
+        assertThat(call("GET", "/experiments/" + now + "/report?baseline=" + base, key, null).body()).doesNotContain("lead bad");
+
+        ok("PUT", "/schedules/nightly", key, "{\"configPath\":\"plain-forty.yaml\",\"baseline\":\"prod\",\"cron\":\"0 0 6 * * *\"}");
+        assertThat(ok("POST", "/schedules/nightly/run", key, null).path("alert").asBoolean()).isFalse();
+        assertThat(ok("GET", "/alerts", key, null).size()).isZero();
+        assertThat(call("POST", "/gate", key, "{\"config\":\"plain-forty.yaml\",\"baseline\":\"prod\"}").statusCode()).isEqualTo(200);
     }
 }

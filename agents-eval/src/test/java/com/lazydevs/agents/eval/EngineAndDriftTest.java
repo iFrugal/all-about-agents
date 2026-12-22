@@ -30,6 +30,7 @@ import com.lazydevs.agents.eval.model.Summary;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.model.VersionStamp;
+import com.lazydevs.agents.eval.report.ReliabilityReport;
 import com.lazydevs.agents.eval.run.Runner;
 import com.lazydevs.agents.eval.run.Summaries;
 import com.lazydevs.agents.eval.scoring.CaseScorer;
@@ -221,7 +222,15 @@ class EngineAndDriftTest {
         assertThat(det.compare(base, same).alert()).isFalse();
         var rep = det.compare(base, swapped);
         assertThat(rep.alert()).isTrue();
-        assertThat(rep.direction()).isEqualTo("down");
+        assertThat(rep.verdict()).isEqualTo(DriftDetector.Verdict.DROPPED);
+        assertThat(rep.headline()).startsWith("DRIFT down, EXTERNAL");
+        // The same move the other way is good news: not an alert, not worded as drift, and no reason to block.
+        var up = det.compare(swapped, base);
+        assertThat(up.alert()).isFalse();
+        assertThat(up.verdict()).isEqualTo(DriftDetector.Verdict.IMPROVED);
+        assertThat(up.headline()).startsWith("IMPROVED").doesNotContainIgnoringCase("drift");
+        assertThat(new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(base, swapped, List.of()).pass()).isTrue();
+        assertThat(ReliabilityReport.html(base, up, null)).contains("lead ok").doesNotContain("lead bad");
         assertThat(rep.attribution().label()).isEqualTo(Attribution.Label.EXTERNAL);
         assertThat(rep.attribution().summary()).contains("fp_b");
         assertThat(rep.comparison().regressed()).isPositive();

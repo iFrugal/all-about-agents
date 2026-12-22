@@ -143,11 +143,12 @@ public class ApiController {
     public Comparison compare(HttpServletRequest req, @RequestParam String baseline, @RequestParam String current) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(find(p, baseline), find(p, current));
-        return new Comparison(rep.headline(), rep.alert(), rep.attribution(), rep.comparison().regressions(), rep.comparison().improvements(),
+        return new Comparison(rep.headline(), rep.verdict(), rep.alert(), rep.attribution(), rep.comparison().regressions(), rep.comparison().improvements(),
                 rep.scorerDeltas(), DependencyDrift.compare(find(p, baseline), find(p, current)));
     }
 
-    public record Comparison(String headline, boolean alert, Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
+    /** {@code alert} is true only for a drop. */
+    public record Comparison(String headline, DriftDetector.Verdict verdict, boolean alert, Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
                              List<RunComparison.CaseDelta> improved, Map<String, Double> scorerDeltas,
                              List<DependencyDrift.ToolChange> dependencyDrift) {}
 
@@ -390,7 +391,8 @@ public class ApiController {
 
     public record ScheduleSaved(String schedule) {}
 
-    public record CanaryOutcome(String experimentId, boolean alert, String headline, String attribution, String alertId, List<String> flipped) {}
+    /** {@code alert} is true only for a drop. */
+    public record CanaryOutcome(String experimentId, DriftDetector.Verdict verdict, boolean alert, String headline, String attribution, String alertId, List<String> flipped) {}
 
     @Operation(summary = "Run a canary now and wait for the result")
     @PostMapping("/schedules/{name}/run")
@@ -399,7 +401,7 @@ public class ApiController {
         var s = canaries.list(p.tenant()).stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var o = canaries.runOnce(p.tenant(), s);
-        return new CanaryOutcome(o.result().id(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
+        return new CanaryOutcome(o.result().id(), o.report().verdict(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
                 o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
     }
 

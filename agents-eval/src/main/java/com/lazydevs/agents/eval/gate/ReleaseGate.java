@@ -68,7 +68,7 @@ public final class ReleaseGate {
         DriftDetector.Report drift = null;
         if (baselineOrNull != null) {
             drift = new DriftDetector(settings.drift()).compare(baselineOrNull, current);
-            if (drift.alert() && "down".equals(drift.direction())) {
+            if (drift.alert()) {
                 pass = false;
                 reasons.add("significant regression against baseline: " + drift.headline()
                         + " [" + drift.attribution().summary() + "]");
