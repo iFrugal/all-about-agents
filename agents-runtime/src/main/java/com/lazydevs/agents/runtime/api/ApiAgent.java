@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
 import com.lazydevs.agents.eval.json.SchemaValidator;
 import com.lazydevs.agents.eval.model.SecurityEvent;
 import com.lazydevs.agents.eval.model.Span;
@@ -280,14 +281,10 @@ public final class ApiAgent {
 
     /**
      * A hook's model call that gives up after {@code timeout}. The call runs on a virtual thread with the caller's
-     * tenant, so its rate limits still apply; a call still running at the deadline is interrupted.
+     * tenant and wait for rate limits, so both still apply; a call still running at the deadline is interrupted.
      */
     private ModelRouter.Routed withTimeout(RouteSpec route, ModelRequest request, java.time.Duration timeout) throws ModelRouter.AllFailed {
-        String tenantNow = com.lazydevs.agents.eval.limit.LlmCallContext.TENANT.isBound() ? com.lazydevs.agents.eval.limit.LlmCallContext.TENANT.get() : null;
-        java.util.concurrent.Callable<ModelRouter.Routed> call = () -> router.route(route, request, spec.tags(), null, null);
-        java.util.concurrent.Callable<ModelRouter.Routed> bound = tenantNow == null ? call
-                : () -> ScopedValue.where(com.lazydevs.agents.eval.limit.LlmCallContext.TENANT, tenantNow).call(call::call);
-        var task = new java.util.concurrent.FutureTask<>(bound);
+        var task = new java.util.concurrent.FutureTask<>(LlmCallContext.propagate(() -> router.route(route, request, spec.tags(), null, null)));
         Thread.ofVirtual().name("hook-model-call").start(task);
         try {
             return task.get(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);

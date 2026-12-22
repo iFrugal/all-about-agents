@@ -20,14 +20,18 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.providers.ModelCatalog;
+import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.api.ApiAgentHook;
 import com.lazydevs.agents.runtime.model.ChatMessage;
 import com.lazydevs.agents.runtime.model.ModelException;
 import com.lazydevs.agents.runtime.model.ModelReply;
 import com.lazydevs.agents.runtime.model.ModelRequest;
 import com.lazydevs.agents.runtime.model.ScriptedModel;
+import com.lazydevs.agents.server.harness.AgentRuntime;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -86,6 +90,7 @@ class HookGapsTest {
 
     @LocalServerPort int port;
     @Autowired ModelCatalog catalog;
+    @Autowired AgentRuntime runtime;
     final HttpClient http = HttpClient.newHttpClient();
     static final String SCHEMA = "{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"]}";
 
@@ -147,6 +152,20 @@ class HookGapsTest {
         assertThat(seen.get(0).maxTokens()).isEqualTo(77);
         assertThat(seen.get(0).temperature()).isEqualTo(0.0);
         assertThat(seen.get(0).jsonMode()).isTrue();
+    }
+
+    @Test
+    void aHookCallWithATimeoutKeepsTheTenantAndTheWaitOfItsCaller() throws Exception {
+        var waits = new CopyOnWriteArrayList<String>();
+        catalog.register(ScriptedModel.of("hg:waits", r -> {
+            waits.add(LlmCallContext.tenant() + " " + RateLimitWait.current().max(null));
+            return "{\"label\":\"x\"}";
+        }));
+        assertThat(save("waiting", "hg:waits", ",\"hooks\":[\"careful\"]").statusCode()).isEqualTo(200);
+        // An eval lets its calls wait longer for a rate limit than a product does, and leaves that wait out of the latency.
+        RateLimitWait.upTo(Duration.ofMinutes(7)).call(() -> runtime.invokeNow("default", "waiting", null,
+                new ApiAgent.Request(null, null, "hg:waits", null, null)));
+        assertThat(waits).containsExactly("default PT7M", "default PT7M");
     }
 
     @Test
