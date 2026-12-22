@@ -149,15 +149,16 @@ public class AgentRuntime {
     // ---- agentic runs -------------------------------------------------------------------------------
 
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups) {
-        return agentic(tenant, def, groups, approvals);
+        return agentic(tenant, def, groups, approvals, false);
     }
 
-    AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
-        return agentic(tenant, def, groups, approvals, List.of(def.name()));
+    /** @param inEval whether an eval makes this run, so that the traces of its subagents say so too */
+    AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals, boolean inEval) {
+        return agentic(tenant, def, groups, approvals, inEval, List.of(def.name()));
     }
 
     /** @param path the agents above this one, to refuse a subagent cycle and limit nesting */
-    private AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals, List<String> path) {
+    private AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals, boolean inEval, List<String> path) {
         List<Tool> tools = new ArrayList<>();
         def.tools().forEach(t -> tools.add(t.toTool(vault.resolver(tenant))));
         tools.addAll(platformTools(tenant, def));
@@ -169,12 +170,10 @@ public class AgentRuntime {
             AgentDefinition childDef = catalog.require(tenant, child, null, AgentDefinition.AGENTIC);
             List<String> below = new ArrayList<>(path);
             below.add(child);
-            AgenticAgent sub = agentic(tenant, childDef, groups, approvals, below);
-            var effect = com.lazydevs.agents.eval.security.SideEffect.NONE;
-            for (Tool ct : subTools(tenant, childDef)) if (ct.policy().sideEffect().compareTo(effect) > 0) effect = ct.policy().sideEffect();
+            AgenticAgent sub = agentic(tenant, childDef, groups, approvals, inEval, below);
             String parentName = def.name();
-            tools.add(Subagent.tool(Subagent.policy(child, firstLine(childDef.agent().instructions()), effect, 5), sub,
-                    run -> traces.save(tenant, "agent-" + child, "sub-of-" + parentName, run.trace(), null)));
+            tools.add(Subagent.tool(Subagent.policy(child, firstLine(childDef.agent().instructions()), sub.sideEffect(), 5), sub,
+                    run -> traces.save(tenant, TRACE_SOURCE + child, "sub-of-" + parentName, run.trace(), null, inEval)));
         }
         if (def.knowledgeBase() != null) {
             KbIndex kb = kbs.get(tenant, def.knowledgeBase().knowledgeBase());
@@ -187,14 +186,6 @@ public class AgentRuntime {
             tools.forEach(box::register);
             return box;
         }, sanitizer);
-    }
-
-    /** The tools a subagent itself holds, to rate the side effect of calling it (subagents count as their own tools). */
-    private List<Tool> subTools(String tenant, AgentDefinition def) {
-        List<Tool> out = new ArrayList<>(platformTools(tenant, def));
-        def.tools().forEach(t -> out.add(t.toTool(vault.resolver(tenant))));
-        if (def.knowledgeBase() != null) out.add(Tool.of(KbTool.policy(8), a -> a));
-        return out;
     }
 
     private static String firstLine(String s) {
@@ -220,7 +211,7 @@ public class AgentRuntime {
     public AgenticAgent.Run runNow(String tenant, String name, String version, String task, Set<String> groups) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.AGENTIC);
         metering.check(tenant, 0);
-        var agent = agentic(tenant, def, groups);
+        var agent = agentic(tenant, def, groups, approvals, true);
         var run = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> agent.run(task, new Cancellation()));
         metering.recordAgentCall(tenant, run.trace().usage(), true);
         warnIfUnlimited(def, run.trace());
@@ -233,7 +224,7 @@ public class AgentRuntime {
         String id = "ar_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         String agentRef = def.name() + "@" + def.version();
         // Build the agent before recording the run, so a bad definition fails the request instead of leaving a run.
-        agentic(tenant, def, groups, ApprovalHandler.DENY_ALL);
+        agentic(tenant, def, groups, ApprovalHandler.DENY_ALL, false);
         runs.started(id, tenant, agentRef, actor);
         events.open(tenant, id);
         events.publish(id, "started", Json.object().put("agent", agentRef));
@@ -245,7 +236,7 @@ public class AgentRuntime {
                 // Approvals wait in the inbox, unless a custom ApprovalHandler bean replaced the default.
                 ApprovalHandler handler = approvals == ApprovalHandler.DENY_ALL
                         ? inbox.forRun(tenant, id, agentRef, actor, cancellation) : approvals;
-                var agent = agentic(tenant, def, groups, handler);
+                var agent = agentic(tenant, def, groups, handler, false);
                 var run = ScopedValue.where(LlmCallContext.TENANT, tenant)
                         .call(() -> agent.run(task, cancellation, Set.of(), new LiveRun(events, id)));
                 status = run.status();

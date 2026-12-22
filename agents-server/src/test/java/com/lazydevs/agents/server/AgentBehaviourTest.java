@@ -392,6 +392,64 @@ class AgentBehaviourTest {
     }
 
     @Test
+    void aSubagentCalledInAnEvalIsMarkedRecordedAndCountedOnce() throws Exception {
+        catalog.register(new ScriptedModel("test:sub-child", r -> reply("Five days.")));
+        catalog.register(new ScriptedModel("test:sub-lead", r -> toolResult(r.messages()) == null
+                ? calls("subagent_finder", "{\"task\":\"How long do refunds take?\"}") : reply("fine")));
+        var api = TestApi.tenant(port, "subs");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"finder","version":"1","route":{"fallback":["test:sub-child"]},"tools":[]}}""");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"leader","version":"1","route":{"fallback":["test:sub-lead"]},"tools":["subagent_finder"]}}""");
+        Files.writeString(ws.resolve("datasets/subs.jsonl"), "{\"id\":\"s1\",\"input\":\"hi\",\"expectations\":{\"says\":[\"fine\"]}}\n");
+        Files.writeString(ws.resolve("subs.yaml"), """
+                name: subs
+                dataset: datasets/subs.jsonl
+                target: {type: agent, options: {agent: leader}}
+                scorers: [{name: says, type: contains}]
+                """);
+        JsonNode run = api.eval("subs.yaml");
+        assertThat(run.at("/summary/passed").asInt()).isEqualTo(1);
+        // Two calls of the leader and one of the finder, 10 tokens each.
+        assertThat(api.get("/usage").at("/days/0/inputTokens").asInt()).isEqualTo(30);
+        assertThat(api.get("/experiments/" + run.path("id").asString() + "/results").get(0).at("/trace/usage/inputTokens").asInt()).isEqualTo(30);
+        assertThat(api.get("/traces?inEval=false")).as("nothing here is real use").isEmpty();
+        JsonNode child = api.get("/traces?inEval=true&source=agent-finder");
+        assertThat(child).hasSize(1);
+        assertThat(api.get("/traces/" + child.get(0).path("id").asString()).at("/spans/0/input").asString()).isEqualTo("How long do refunds take?");
+
+        // Outside an eval it is real use, counted as one agent call with the tokens of both.
+        api.agentRun("leader", "{\"task\":\"hi\"}");
+        assertThat(api.get("/traces?inEval=false&source=agent-finder")).hasSize(1);
+        JsonNode day = api.get("/usage").at("/days/0");
+        assertThat(day.path("inputTokens").asInt()).isEqualTo(60);
+        assertThat(day.path("agentCalls").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void whatASubagentsOwnSubagentCanDoCountsForItsCallers() throws Exception {
+        // The top agent reads a stranger's text, then calls "middle", whose own subagent can send things out.
+        catalog.register(new ScriptedModel("test:deep-top", r -> {
+            long results = r.messages().stream().filter(m -> ChatMessage.TOOL.equals(m.role())).count();
+            return results == 0 ? calls("subagent_reader", "{\"task\":\"Read it\"}")
+                    : results == 1 ? calls("subagent_middle", "{\"task\":\"Pass it on\"}") : reply("Told: " + toolResult(r.messages()));
+        }));
+        catalog.register(new ScriptedModel("test:deep-any", r -> reply("ok")));
+        var api = TestApi.tenant(port, "deep");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"reader","version":"1","route":{"fallback":["test:deep-any"]},"tools":[]}}""");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"sender","version":"1","route":{"fallback":["test:deep-any"]},"tools":["send"]},
+                 "tools":[{"name":"send","sideEffect":"EXTERNAL","method":"POST","url":"https://mail.example.invalid/send","allowedHosts":["mail.example.invalid"]}]}""");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"middle","version":"1","route":{"fallback":["test:deep-any"]},"tools":["subagent_sender"]}}""");
+        api.ok("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"top","version":"1","route":{"fallback":["test:deep-top"]},"tools":["subagent_reader","subagent_middle"]}}""");
+        String told = api.agentRun("top", "{\"task\":\"go\"}").path("answer").asString();
+        assertThat(told).as("sending after reading a stranger's text needs a person").contains("Nobody answered the approval request in time");
+    }
+
+    @Test
     void tracesOfEvalCallsAreToldApartFromRealUse() throws Exception {
         catalog.register(new ScriptedModel("test:mixed", r -> reply("fine")));
         var api = TestApi.tenant(port, "mixed");

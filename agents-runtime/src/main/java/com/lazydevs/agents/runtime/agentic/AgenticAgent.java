@@ -14,6 +14,7 @@ import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.security.GuardedToolbox;
 import com.lazydevs.agents.eval.security.OutputSanitizer;
 import com.lazydevs.agents.eval.security.RunContext;
+import com.lazydevs.agents.eval.security.SideEffect;
 import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.runtime.model.ChatMessage;
 import com.lazydevs.agents.runtime.model.ModelRequest;
@@ -37,10 +38,11 @@ public final class AgenticAgent {
 
     /**
      * What a tool call can see of the run that made it, so a subagent called as a tool runs inside its caller: same
-     * cancellation, at most the caller's scopes, at most the caller's remaining budget, and its spending charged to it.
+     * cancellation, at most the caller's scopes, at most the caller's remaining budget, its spending charged to it, and what
+     * the caller read from strangers still untrusted.
      */
     public record Caller(String agent, Cancellation cancel, int depth, Set<String> scopes, long tokensLeft, double costLeft,
-                         java.util.function.Consumer<com.lazydevs.agents.eval.model.Usage> spent) {}
+                         java.util.function.Consumer<com.lazydevs.agents.eval.model.Usage> spent, RunContext context) {}
 
     /** Bound while a tool call of this run executes. */
     public static final ScopedValue<Caller> CALLER = ScopedValue.newInstance();
@@ -72,6 +74,11 @@ public final class AgenticAgent {
         return new AgenticAgent(other, router, toolboxes, sanitizer);
     }
 
+    /** The strongest side effect among its tools. A subagent counts as the strongest of its own. */
+    public SideEffect sideEffect() {
+        return toolboxes.get().policies().stream().map(ToolPolicy::sideEffect).max(java.util.Comparator.naturalOrder()).orElse(SideEffect.NONE);
+    }
+
     public AgentSpec spec() {
         return spec;
     }
@@ -91,8 +98,9 @@ public final class AgenticAgent {
         if (caller != null) {
             scopes.retainAll(caller.scopes());
         }
-        RunContext ctx = new RunContext(scopes);
-        ctx.addTrusted(task);
+        RunContext ctx = caller == null ? new RunContext(scopes) : caller.context().nested(scopes);
+        // A caller that read untrusted content may have written some of it into the task.
+        if (!ctx.tainted()) ctx.addTrusted(task);
 
         List<ToolSpec> tools = new ArrayList<>();
         for (ToolPolicy p : box.policies()) {
@@ -153,7 +161,7 @@ public final class AgenticAgent {
                 var used = rec.usage();
                 var me = new Caller(spec.id(), cancel, depth, Set.copyOf(scopes),
                         Math.max(0, spec.maxTokensOrDefault() - used.inputTokens() - used.outputTokens()),
-                        Math.max(0, spec.maxCostOrDefault() - used.costUsd()), rec::addUsage);
+                        Math.max(0, spec.maxCostOrDefault() - used.costUsd()), rec::addUsage, ctx);
                 var res = ScopedValue.where(CALLER, me).call(() -> box.call(call.name(), args, ctx));
                 var last = ctx.toolCalls().isEmpty() ? null : ctx.toolCalls().get(ctx.toolCalls().size() - 1);
                 listener.toolResult(call.name(), res.ok(), last == null ? (res.ok() ? "allowed" : "error") : last.decision());
