@@ -512,6 +512,9 @@ public class ApiController {
 
     @ExceptionHandler(java.io.IOException.class)
     public ResponseEntity<Map<String, String>> io(java.io.IOException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", "could not read the config or dataset"));
+        // Only the name: the rest of the path is where the workspace is on this server.
+        String missing = e instanceof java.nio.file.NoSuchFileException n && n.getFile() != null
+                ? ": there is no file " + java.nio.file.Path.of(n.getFile()).getFileName() : "";
+        return ResponseEntity.badRequest().body(Map.of("error", "could not read the config or dataset" + missing));
     }
 }

@@ -27,19 +27,24 @@ import tools.jackson.databind.JsonNode;
 public final class DatasetLoader {
 
     public Dataset load(Path file) throws IOException {
-        String name = file.getFileName().toString().replaceFirst("\\.[^.]+$", "");
+        String fileName = file.getFileName().toString();
+        String name = fileName.replaceFirst("\\.[^.]+$", "");
         String text = Files.readString(file);
-        String lower = file.getFileName().toString().toLowerCase();
-        if (lower.endsWith(".csv")) {
-            return fromCsv(name, text);
+        String lower = fileName.toLowerCase();
+        try {
+            if (lower.endsWith(".csv")) {
+                return fromCsv(name, text);
+            }
+            if (lower.endsWith(".jsonl") || lower.endsWith(".ndjson")) {
+                return fromJsonl(name, text);
+            }
+            if (lower.endsWith(".json")) {
+                return fromJson(name, text);
+            }
+        } catch (DatasetException e) {
+            throw new DatasetException("Dataset " + fileName, e.problems());
         }
-        if (lower.endsWith(".jsonl") || lower.endsWith(".ndjson")) {
-            return fromJsonl(name, text);
-        }
-        if (lower.endsWith(".json")) {
-            return fromJson(name, text);
-        }
-        throw new IllegalArgumentException("Unsupported dataset format: " + file + " (use .csv, .json or .jsonl)");
+        throw new IllegalArgumentException("Unsupported dataset format: " + fileName + " (use .csv, .json or .jsonl)");
     }
 
     public Dataset fromJsonl(String name, String text) {

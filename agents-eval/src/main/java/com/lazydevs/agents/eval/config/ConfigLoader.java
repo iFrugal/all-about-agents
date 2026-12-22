@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.security.SecretRedactor;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -48,16 +49,53 @@ public final class ConfigLoader {
     public Loaded load(Path file) throws IOException {
         String raw = Files.readString(file);
         Path base = file.toAbsolutePath().getParent();
-        return parse(raw, base);
+        return parse(raw, base, file.getFileName().toString());
     }
 
     public Loaded parse(String raw, Path baseDir) {
-        JsonNode rawTree = Json.YAML.readTree(raw);
+        return parse(raw, baseDir, "the config");
+    }
+
+    private Loaded parse(String raw, Path baseDir, String file) {
+        JsonNode rawTree;
+        try {
+            rawTree = Json.YAML.readTree(raw);
+        } catch (JacksonException e) {
+            throw new IllegalArgumentException(where(file, e) + ": not valid YAML or JSON (" + firstLine(e.getOriginalMessage()) + ")");
+        }
+        if (Json.orNull(rawTree) == null) {
+            throw new IllegalArgumentException(file + " is empty");
+        }
         String hash = Json.contentHash(rawTree);
         String substituted = substitute(raw);
-        ExperimentConfig cfg = Json.YAML.readValue(substituted, ExperimentConfig.class);
+        ExperimentConfig cfg;
+        try {
+            cfg = Json.YAML.readValue(substituted, ExperimentConfig.class);
+        } catch (JacksonException e) {
+            // The values may come from the environment, so the message names the field and never quotes its value.
+            throw new IllegalArgumentException(where(file, e) + ": " + field(e) + " has a value of the wrong type");
+        }
         validate(cfg);
         return new Loaded(cfg, hash, baseDir);
+    }
+
+    private static String where(String file, JacksonException e) {
+        var at = e.getLocation();
+        return at == null || at.getLineNr() < 1 ? file : file + " line " + at.getLineNr();
+    }
+
+    /** The path of the field a value was read for, such as scorers[1].weight. */
+    private static String field(JacksonException e) {
+        StringBuilder b = new StringBuilder();
+        for (var r : e.getPath()) {
+            if (r.getPropertyName() == null) b.append('[').append(r.getIndex()).append(']');
+            else b.append(b.isEmpty() ? "" : ".").append(r.getPropertyName());
+        }
+        return b.isEmpty() ? "the file" : b.toString();
+    }
+
+    private static String firstLine(String s) {
+        return s == null ? "parse error" : s.lines().findFirst().orElse("parse error").strip();
     }
 
     String substitute(String raw) {

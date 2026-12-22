@@ -280,4 +280,27 @@ class AgentBehaviourTest {
         JsonNode day = api.get("/usage").at("/days/0");
         assertThat(day.path("inputTokens").asInt()).as("counted once in the tenant's usage").isEqualTo(40);
     }
+
+    @Test
+    void aMistakeInAConfigOrDatasetIsReportedWithItsFileAndLine() throws Exception {
+        var api = TestApi.tenant(port, "mistakes");
+        Files.writeString(ws.resolve("bad.yaml"), "name: bad\ndataset: datasets/bad.jsonl\ntarget: {type: agent\nscorers: []\n");
+        Files.writeString(ws.resolve("bad.json"), "{\n  \"name\": \"bad\",\n  \"dataset\" \"x\"\n}\n");
+        Files.writeString(ws.resolve("type.yaml"), "name: bad\ndataset: datasets/bad.jsonl\ntrials: " + TestApi.SECRET + "\ntarget: {type: agent}\nscorers: [{type: exact}]\n");
+        Files.writeString(ws.resolve("empty.yaml"), "");
+        Files.writeString(ws.resolve("data.yaml"), "name: bad\ndataset: datasets/bad.jsonl\ntarget: {type: agent, options: {agent: x}}\nscorers: [{type: exact}]\n");
+        Files.writeString(ws.resolve("datasets/bad.jsonl"), "{\"id\":\"a\",\"input\":\"x\"}\n{\"id\":\"b\",\n");
+        Files.writeString(ws.resolve("nodata.yaml"), "name: bad\ndataset: datasets/gone.jsonl\ntarget: {type: agent, options: {agent: x}}\nscorers: [{type: exact}]\n");
+        Files.writeString(ws.resolve("format.yaml"), "name: bad\ndataset: bad.yaml\ntarget: {type: agent, options: {agent: x}}\nscorers: [{type: exact}]\n");
+        var expected = java.util.Map.of("bad.yaml", "bad.yaml line 4", "bad.json", "bad.json line 3", "type.yaml", "type.yaml line 3: trials",
+                "empty.yaml", "empty.yaml is empty", "data.yaml", "bad.jsonl has 1 problem(s)", "nodata.yaml", "gone.jsonl", "format.yaml", "bad.yaml");
+        for (var e : expected.entrySet()) {
+            for (String path : List.of("/runs", "/gate")) {
+                var r = api.call("POST", path, "{\"config\":\"" + e.getKey() + "\"}");
+                assertThat(r.statusCode()).as(path + " " + e.getKey() + ": " + r.body()).isEqualTo(400);
+                assertThat(Json.parse(r.body()).path("error").asString()).contains(e.getValue()).doesNotContain(ws.toString()).doesNotContain("Exception")
+                        .doesNotContain(TestApi.SECRET).doesNotContain("at [Source");
+            }
+        }
+    }
 }

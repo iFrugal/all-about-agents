@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - agents-eval: a config or dataset that cannot be parsed is refused with its file name and line, as 400 over HTTP.
 * 2026-12-23 - agents-eval: the tokens of failed and repeated agent calls count in the run's own totals (`TargetFailure`).
 * 2026-12-23 - agents-server: a conversation with an API-mode agent sends the newest message as the prompt and the earlier ones as `data.conversation`.
 * 2026-12-23 - agents-runtime: API-mode retrieval searches with the prompt and the caller's data, not the prompt alone.
