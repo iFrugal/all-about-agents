@@ -113,7 +113,7 @@ public class ProviderRegistry {
      */
     public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
                                                                          List<org.springframework.ai.tool.ToolCallback> tools) {
-        return options(model, temperature, maxTokens, tools, null, null);
+        return options(model, temperature, maxTokens, tools, null, null, false);
     }
 
     /**
@@ -125,6 +125,14 @@ public class ProviderRegistry {
     public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
                                                                          List<org.springframework.ai.tool.ToolCallback> tools,
                                                                          tools.jackson.databind.JsonNode outputSchema, String reasoningEffort) {
+        return options(model, temperature, maxTokens, tools, outputSchema, reasoningEffort, false);
+    }
+
+    /** As above; {@code jsonMode} without a schema asks OpenAI-compatible models for any valid JSON (json_object). */
+    public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
+                                                                         List<org.springframework.ai.tool.ToolCallback> tools,
+                                                                         tools.jackson.databind.JsonNode outputSchema, String reasoningEffort,
+                                                                         boolean jsonMode) {
         org.springframework.ai.model.tool.ToolCallingChatOptions.Builder<?> b =
                 model.getDefaultOptions() instanceof org.springframework.ai.model.tool.ToolCallingChatOptions defaults
                         ? defaults.mutate() : org.springframework.ai.model.tool.ToolCallingChatOptions.builder();
@@ -137,6 +145,9 @@ public class ProviderRegistry {
                         .type(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
                         .jsonSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema))
                         .strict(strictCompatible(outputSchema)).build());
+            } else if (jsonMode) {
+                openAi.responseFormat(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.builder()
+                        .type(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.Type.JSON_OBJECT).build());
             }
             if (reasoningEffort != null) openAi.reasoningEffort(reasoningEffort);
         } else if (b instanceof org.springframework.ai.anthropic.AnthropicChatOptions.Builder anthropic) {

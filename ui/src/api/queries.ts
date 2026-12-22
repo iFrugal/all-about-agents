@@ -51,6 +51,10 @@ export const q = {
       queryKey: ['releases', name],
       queryFn: () => ok(api.GET('/api/v1/agents/{name}/releases', { params: { path: { name } } })),
     }),
+  judgeChecks: queryOptions({
+    queryKey: ['judge-checks'],
+    queryFn: () => ok(api.GET('/api/v1/judge-checks')),
+  }),
   monitor: (name: string) =>
     queryOptions({
       queryKey: ['monitor', name],
@@ -61,6 +65,11 @@ export const q = {
       queryKey: ['experiments', id],
       queryFn: () => ok(api.GET('/api/v1/experiments/{id}', { params: { path: { id } } })),
       staleTime: Infinity,
+    }),
+  notes: (id: string) =>
+    queryOptions({
+      queryKey: ['experiments', id, 'notes'],
+      queryFn: () => ok(api.GET('/api/v1/experiments/{id}/notes', { params: { path: { id } } })),
     }),
   results: (id: string) =>
     queryOptions({

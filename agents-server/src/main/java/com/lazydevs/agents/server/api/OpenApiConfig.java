@@ -68,7 +68,9 @@ public class OpenApiConfig {
             Map.entry("SecretValue", List.of("value")),
             Map.entry("MonitorRequest", List.of("rate", "scorers")),
             Map.entry("ScorerSpec", List.of("type")),
-            Map.entry("JudgeSpec", List.of("provider", "model")));
+            Map.entry("JudgeSpec", List.of("provider", "model")),
+            Map.entry("NoteRequest", List.of("caseId")),
+            Map.entry("JudgeCheckRequest", List.of("config", "scorer", "cron")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -97,7 +99,10 @@ public class OpenApiConfig {
             "PublishResult.release", "McpToolView.reason", "McpServerView.updatedAt", "SecretRow.updatedAt",
             "MonitorReport.monitor", "MonitorView.judge", "MonitorView.passThreshold", "MonitorView.updatedAt",
             "OnlineScoreView.version", "OnlineScoreView.gateFailed", "OnlineScoreView.score", "OnlineScoreView.error",
-            "OnlineSummary.passRate", "OnlineSummary.meanScore");
+            "OnlineSummary.passRate", "OnlineSummary.meanScore",
+            "NoteView.outcome", "NoteView.comment", "NoteView.createdAt", "ResultNotes.passRateWithOverrides",
+            "JudgeCheckView.lastRunAt", "JudgeCheckView.lastKappa", "JudgeCheckView.lastError",
+            "JudgeCheckRun.previousKappa", "JudgeCheckRun.headline", "JudgeCheckRun.alertId");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(

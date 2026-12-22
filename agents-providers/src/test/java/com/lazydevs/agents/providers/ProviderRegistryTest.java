@@ -525,9 +525,12 @@ class ProviderRegistryTest {
         assertThat(sent.path("response_format").path("json_schema").path("strict").asBoolean(true)).isFalse();
         assertThat(sent.has("reasoning_effort")).isFalse();
 
-        // Without a schema nothing changes.
+        // JSON mode without a schema asks for any valid JSON; with neither, no response format is sent.
+        client.complete(new ModelRequest(List.of(ChatMessage.user("Reply in JSON.")), List.of(), null, null, null, null, true));
+        sent = Json.parse(seen.get(2).body());
+        assertThat(sent.path("response_format").path("type").asString()).isEqualTo("json_object");
         client.complete(new ModelRequest(List.of(ChatMessage.user("u")), List.of(), null, null, null));
-        assertThat(Json.parse(seen.get(2).body()).has("response_format")).isFalse();
+        assertThat(Json.parse(seen.get(3).body()).has("response_format")).isFalse();
     }
 
     @Test

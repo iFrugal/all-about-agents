@@ -26,6 +26,9 @@
 * 2026-12-23 - agents-eval: errored case runs are left out of drift detection and counted; too many of them make the check inconclusive.
 * 2026-12-23 - agents-eval: a drift report has a verdict; only a significant drop is an alert, and a significant rise is an improvement.
 * 2026-12-23 - agents-eval: scorer failures are counted per scorer in the run summary, and a scorer that counts makes the case an ERROR.
+* 2026-12-23 - Scheduled judge drift checks (JudgeCheckStore, V16, JUDGE alerts).
+* 2026-12-23 - Result notes and outcome overrides (ResultNoteStore, V15).
+* 2026-12-23 - JSON mode for API agents; hook ModelCallFailed, CallOptions, recover, configurable hook call ceiling.
 * 2026-12-23 - Live scoring of production calls (MonitorStore, V14, OnlineEvals).
 * 2026-12-23 - Secrets vault (SecretStore, V13) and secret:// references for tool and MCP headers.
 * 2026-12-23 - ApiAgentHook: reply schema, hook model calls, answers without a model, reply_rejected.

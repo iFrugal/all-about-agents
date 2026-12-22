@@ -4,6 +4,15 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Scheduled judge drift checks: a judge re-grades its labeled items on a cron schedule, and a fall in agreement
+  raises a JUDGE alert. New `JudgeCheckStore` (migration V16), Scheduled checks on the Judges page.
+- Comments and outcome overrides on eval results, attributed and audited, beside the unchanged scored results, with
+  a pass rate with overrides. New `ResultNoteStore` (migration V15).
+- API mode: `jsonMode` asks OpenAI-compatible models for valid JSON only (`json_object`); on by default for guarded
+  agents with a schema that do not use `structuredOutput`. Hooks: `ModelCallFailed` tells a refused call (content
+  filter, bad request) from a rate limit or outage; `CallOptions` give one hook call its own max tokens,
+  temperature, effort, models and timeout; `recover` can fix a reply that failed the reply schema or was not JSON;
+  the `maxHookCalls` ceiling is set by `agents.api.max-hook-calls` (default 20, was a fixed 10).
 - Live scoring (online evals): a per-agent monitor scores a sample of production calls in the background with
   scorers that need no expected answer, never the command scorer; summary and recent scores per agent, and a
   Live scoring tab. New `MonitorStore` (migration V14).

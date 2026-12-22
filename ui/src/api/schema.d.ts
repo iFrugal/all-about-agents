@@ -169,7 +169,7 @@ export interface paths {
         /** Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves */
         get: operations["get_1"];
         /** Set an agent's live-traffic monitor */
-        put: operations["put_2"];
+        put: operations["put_3"];
         post?: never;
         delete?: never;
         options?: never;
@@ -467,6 +467,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List comments and outcome overrides on an eval run's cases */
+        get: operations["list"];
+        put?: never;
+        /** Comment on a case of an eval run, or override its outcome with a reason */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments/{id}/report": {
         parameters: {
             query?: never;
@@ -512,6 +530,58 @@ export interface paths {
         put?: never;
         /** Run the release gate and wait for the verdict */
         post: operations["runGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scheduled judge drift checks */
+        get: operations["list_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or replace a scheduled judge drift check */
+        put: operations["put_2"];
+        post?: never;
+        /** Remove a judge drift check */
+        delete: operations["delete_2"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a judge drift check now and wait for the result */
+        post: operations["run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -629,7 +699,7 @@ export interface paths {
             cookie?: never;
         };
         /** List MCP servers and their tools */
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -921,7 +991,7 @@ export interface paths {
             cookie?: never;
         };
         /** List secret names (never values) */
-        get: operations["list"];
+        get: operations["list_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1075,6 +1145,7 @@ export interface components {
             callerInstructions?: boolean | null;
             hooks?: string[] | null;
             instructions?: string | null;
+            jsonMode?: boolean | null;
             /** Format: int32 */
             maxHookCalls?: number | null;
             /** Format: int32 */
@@ -1352,6 +1423,41 @@ export interface components {
             content: string;
             role: string;
         };
+        JudgeCheckRequest: {
+            config: string;
+            cron: string;
+            enabled?: boolean | null;
+            /** Format: double */
+            maxDrop?: number | null;
+            scorer: string;
+            webhookUrl?: string | null;
+        };
+        JudgeCheckRun: {
+            alert: boolean;
+            alertId: string | null;
+            canGate: boolean;
+            headline: string | null;
+            /** Format: double */
+            kappa: number;
+            /** Format: int32 */
+            n: number;
+            /** Format: double */
+            previousKappa: number | null;
+        };
+        JudgeCheckView: {
+            config: string;
+            cron: string;
+            enabled: boolean;
+            lastError: string | null;
+            /** Format: double */
+            lastKappa: number | null;
+            lastRunAt: string | null;
+            /** Format: double */
+            maxDrop: number;
+            name: string;
+            scorer: string;
+            webhook: boolean;
+        };
         JudgeSpec: {
             /** Format: int32 */
             maxTokens?: number | null;
@@ -1491,6 +1597,24 @@ export interface components {
             updatedAt: string | null;
             updatedBy: string;
         };
+        NoteRequest: {
+            caseId: string;
+            comment?: string | null;
+            outcome?: string | null;
+            /** Format: int32 */
+            trial?: number | null;
+        };
+        NoteView: {
+            actor: string;
+            caseId: string;
+            comment: string | null;
+            createdAt: string | null;
+            outcome: string | null;
+            /** Format: int64 */
+            seq: number;
+            /** Format: int32 */
+            trial: number;
+        };
         OnlineScoreView: {
             createdAt: string;
             error: string | null;
@@ -1580,6 +1704,13 @@ export interface components {
             agent: string;
             history: components["schemas"]["ReleaseView"][];
             liveVersion: string | null;
+        };
+        ResultNotes: {
+            notes: components["schemas"]["NoteView"][];
+            /** Format: int32 */
+            overrides: number;
+            /** Format: double */
+            passRateWithOverrides: number | null;
         };
         RetentionPlan: {
             /** Format: int32 */
@@ -2373,7 +2504,7 @@ export interface operations {
             };
         };
     };
-    put_2: {
+    put_3: {
         parameters: {
             query?: never;
             header?: never;
@@ -3001,6 +3132,72 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getReport: {
         parameters: {
             query?: {
@@ -3097,6 +3294,130 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["GateVerdict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgeCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckRun"];
                 };
             };
             /** @description Error */
@@ -3335,7 +3656,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -3960,7 +4281,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_1: {
         parameters: {
             query?: never;
             header?: never;

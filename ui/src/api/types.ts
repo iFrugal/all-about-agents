@@ -47,3 +47,4 @@ export type MonitorView = S['MonitorView'];
 export type OnlineScoreView = S['OnlineScoreView'];
 export type OnlineSummary = S['OnlineSummary'];
 export type ScorerSpec = S['ScorerSpec'];
+export type NoteView = S['NoteView'];

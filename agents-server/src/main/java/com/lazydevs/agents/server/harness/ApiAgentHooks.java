@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.runtime.api.ApiAgentHook;
@@ -16,8 +17,16 @@ import com.lazydevs.agents.runtime.api.ApiAgentSpec;
 public class ApiAgentHooks {
 
     private final Map<String, ApiAgentHook> byName = new LinkedHashMap<>();
+    private final int maxHookCallsLimit;
 
     public ApiAgentHooks(List<ApiAgentHook> hooks) {
+        this(hooks, 20);
+    }
+
+    /** @param maxHookCallsLimit the most model calls an agent may let its hooks make per request ({@code agents.api.max-hook-calls}) */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ApiAgentHooks(List<ApiAgentHook> hooks, @Value("${agents.api.max-hook-calls:20}") int maxHookCallsLimit) {
+        this.maxHookCallsLimit = maxHookCallsLimit;
         for (ApiAgentHook h : hooks) {
             if (h.name() == null || !h.name().matches("[a-z][a-z0-9-]{0,60}")) {
                 throw new IllegalStateException("hook name '" + h.name() + "' must be lowercase letters, digits and '-'");
@@ -41,7 +50,14 @@ public class ApiAgentHooks {
         return out;
     }
 
+    public int maxHookCallsLimit() {
+        return maxHookCallsLimit;
+    }
+
     void check(ApiAgentSpec spec) {
+        if (spec.maxHookCalls() != null && spec.maxHookCalls() > maxHookCallsLimit) {
+            throw new IllegalArgumentException("maxHookCalls can be at most " + maxHookCallsLimit + " on this server (agents.api.max-hook-calls)");
+        }
         for (String n : spec.hooks()) {
             if (!byName.containsKey(n)) throw new IllegalArgumentException("unknown hook '" + n + "'; this server has " + byName.keySet());
         }

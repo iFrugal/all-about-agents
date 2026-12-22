@@ -57,6 +57,15 @@ public class AlertSink {
         return id;
     }
 
+    /** Records an alert raised by a scheduled judge check, labeled JUDGE, and sends it like a drift alert. */
+    public String recordJudge(String tenant, String check, String headline, tools.jackson.databind.node.ObjectNode detail, String webhook) {
+        String id = "al_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        store.saveAlert(new ScheduleStore.Alert(id, tenant, check, null, null, "JUDGE", headline, Json.write(detail), null, null, null));
+        Delivery delivery = deliver(new AlertChannel.Alert(id, tenant, check, null, "JUDGE", headline, webhook));
+        store.delivered(tenant, id, delivery.status().name(), delivery.detail());
+        return id;
+    }
+
     /** Hands the alert to every channel. The result is the worst of theirs, because that is the one someone must act on. */
     private Delivery deliver(AlertChannel.Alert alert) {
         Delivery worst = Delivery.NOWHERE;
