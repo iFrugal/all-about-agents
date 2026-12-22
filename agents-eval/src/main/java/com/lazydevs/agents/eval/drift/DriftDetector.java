@@ -9,6 +9,7 @@ import java.util.Set;
 
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ExperimentResult;
+import com.lazydevs.agents.eval.run.Summaries;
 
 /**
  * Compares a canary run with its stored baseline, on the cases both of them have.
@@ -114,8 +115,9 @@ public final class DriftDetector {
         Verdict verdict = problem != null ? Verdict.INCONCLUSIVE : !moved(b, c) ? Verdict.NONE
                 : c.rate() < b.rate() ? Verdict.DROPPED : Verdict.IMPROVED;
         Map<String, Double> deltas = new LinkedHashMap<>();
-        baseline.summary().scorerMeans().forEach((k, v) -> {
-            Double now = current.summary().scorerMeans().get(k);
+        Map<String, Double> means = scorerMeans(current, baseline);
+        scorerMeans(baseline, current).forEach((k, v) -> {
+            Double now = means.get(k);
             if (now != null) {
                 deltas.put(k, now - v);
             }
@@ -133,6 +135,13 @@ public final class DriftDetector {
         Counts b = counts(baseline, current, true).errorsAsFailures();
         Counts c = counts(baseline, current, false).errorsAsFailures();
         return moved(b, c) && c.rate() < b.rate();
+    }
+
+    /** The mean of each scorer over the cases that {@code other} has too: a gate run also has the holdout cases. */
+    private static Map<String, Double> scorerMeans(ExperimentResult r, ExperimentResult other) {
+        Set<String> ids = RunComparison.byCase(other).keySet();
+        List<CaseResult> shared = r.results().stream().filter(c -> ids.contains(c.caseId())).toList();
+        return shared.size() == r.results().size() ? r.summary().scorerMeans() : Summaries.of(shared).scorerMeans();
     }
 
     private static Counts counts(ExperimentResult baseline, ExperimentResult current, boolean ofBaseline) {

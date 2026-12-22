@@ -105,5 +105,67 @@ class HoldoutTest {
                 .contains("pass rate 60.0% meets the threshold 60.0%", "holdout cases: 0.0% passed, below the threshold 60.0%");
         var all = Json.parse(call("GET", "/api/v1/experiments/" + v.path("experimentId").asString() + "/results", null).body());
         assertThat(all.valueStream().map(n -> n.path("caseId").asString()).toList()).containsExactly("d1", "d2", "d3", "h1", "h2");
+
+        // Publishing goes through the same check, so this version does not go live.
+        var publish = call("POST", "/api/v1/agents/tuned/publish", "{\"version\":\"1\",\"config\":\"mixed.yaml\"}");
+        assertThat(publish.statusCode()).as(publish.body()).isEqualTo(409);
+        assertThat(publish.body()).contains("holdout cases: 0.0% passed");
+        assertThat(Json.parse(call("GET", "/api/v1/agents/tuned/releases", null).body()).path("history")).isEmpty();
+
+        // Comparing the two kinds of run looks at the cases they share, and leaving the holdout out is not a new dataset.
+        var compare = Json.parse(call("GET", "/api/v1/compare?baseline=" + v.path("experimentId").asString() + "&current="
+                + run.path("experimentId").asString(), null).body());
+        assertThat(compare.path("verdict").asString()).isEqualTo("NONE");
+        assertThat(compare.toString()).doesNotContain("dataset ");
+        assertThat(compare.at("/scorerDeltas/category").asDouble(-1)).isZero();
+    }
+
+    @Test
+    void aResumedRunLeavesTheHoldoutOutToo() throws Exception {
+        Files.writeString(ws.resolve("later.yaml"), Files.readString(ws.resolve("mixed.yaml")).replace("type: agent, options: {agent: tuned}", "type: later"));
+        String id = Json.parse(call("POST", "/api/v1/runs", "{\"config\":\"later.yaml\"}").body()).path("id").asString();
+        JsonNode run = ended(id);
+        assertThat(run.path("status").asString()).isEqualTo("failed");
+        assertThat(run.path("total").asInt()).isEqualTo(3);
+        LATER.set(true);
+        var resumed = call("POST", "/api/v1/runs/" + id + "/resume", null);
+        assertThat(resumed.statusCode()).as(resumed.body()).isEqualTo(202);
+        run = ended(id);
+        assertThat(run.path("status").asString()).as(run.toString()).isEqualTo("done");
+        assertThat(run.path("total").asInt()).isEqualTo(3);
+        var results = Json.parse(call("GET", "/api/v1/experiments/" + run.path("experimentId").asString() + "/results", null).body());
+        assertThat(results.valueStream().map(n -> n.path("caseId").asString()).toList()).containsExactly("d1", "d2", "d3");
+    }
+
+    JsonNode ended(String id) throws Exception {
+        for (int i = 0; i < 200; i++) {
+            JsonNode r = Json.parse(call("GET", "/api/v1/runs/" + id, null).body());
+            if (!r.path("status").asString().equals("running")) return r;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("the run did not end");
+    }
+
+    static final java.util.concurrent.atomic.AtomicBoolean LATER = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** The target type "later" is not there until {@link #LATER} is set, like a plugin that was missing at first. */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class LaterTarget {
+        @org.springframework.context.annotation.Bean
+        com.lazydevs.agents.eval.target.TargetFactory later() {
+            return new com.lazydevs.agents.eval.target.TargetFactory() {
+                @Override public String type() { return "later"; }
+                @Override public com.lazydevs.agents.eval.target.Target create(com.lazydevs.agents.eval.config.TargetSpec spec,
+                                                                               com.lazydevs.agents.eval.target.TargetContext ctx) {
+                    if (!LATER.get()) throw new IllegalStateException("the plugin is missing");
+                    return new com.lazydevs.agents.eval.target.Target() {
+                        @Override public String version() { return "later@1"; }
+                        @Override public com.lazydevs.agents.eval.target.TargetResponse invoke(com.lazydevs.agents.eval.model.EvalCase c, int trial) {
+                            return com.lazydevs.agents.eval.target.TargetResponse.ofOutput(Json.parse("{\"category\":\"refund\"}"));
+                        }
+                    };
+                }
+            };
+        }
     }
 }
