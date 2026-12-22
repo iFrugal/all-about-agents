@@ -35,7 +35,7 @@ public class SpringAiJudgeGateway implements JudgeGateway {
     public SpringAiJudgeGateway(ProviderRegistry providers, LlmRateLimiter limiter, Duration maxWait) {
         this.providers = providers;
         this.router = new ModelRouter(id -> RateLimitedModelClient.wrap(
-                new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), providers.chatModel(id), null), limiter), Clock.systemUTC(), maxWait);
+                new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), providers.chatModel(id), providers.price(id)), limiter), Clock.systemUTC(), maxWait);
     }
 
     /** Judge provider names are the same as everywhere else: anthropic, openai, azure, or any configured one. */
@@ -53,7 +53,7 @@ public class SpringAiJudgeGateway implements JudgeGateway {
                 req.judge().temperatureOrDefault(), req.judge().maxTokensOrDefault());
         try {
             var reply = router.route(route, request, Set.of(), null).reply();
-            return new JudgeResponse(reply.text(), reply.reportedModel(), false);
+            return new JudgeResponse(reply.text(), reply.reportedModel(), false, reply.usage());
         } catch (ModelRouter.AllFailed e) {
             throw new IllegalStateException(e.getMessage(), e);
         }

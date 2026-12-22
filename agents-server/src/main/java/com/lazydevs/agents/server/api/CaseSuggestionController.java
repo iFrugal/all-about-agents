@@ -22,6 +22,7 @@ import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.server.dataset.CaseSuggestions;
+import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.server.tenancy.Principal;
 import com.lazydevs.agents.server.tenancy.Role;
 import io.swagger.v3.oas.annotations.Operation;
@@ -101,6 +102,11 @@ public class CaseSuggestionController {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> conflict(IllegalStateException e) {
         return error(HttpStatus.CONFLICT, e);
+    }
+
+    @ExceptionHandler(Metering.QuotaExceeded.class)
+    public ResponseEntity<Map<String, String>> quota(Metering.QuotaExceeded e) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, e);
     }
 
     @ExceptionHandler(CaseSuggestions.GeneratorFailed.class)

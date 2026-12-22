@@ -25,9 +25,13 @@ import com.lazydevs.agents.eval.dataset.DatasetLoader;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.judge.JudgeGateway;
 import com.lazydevs.agents.eval.judge.JudgeRequest;
+import com.lazydevs.agents.eval.judge.JudgeResponse;
 import com.lazydevs.agents.eval.model.EvalCase;
+import com.lazydevs.agents.eval.model.Usage;
+import com.lazydevs.agents.eval.privacy.PiiRedactor;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.server.service.Workspace;
 import tools.jackson.databind.JsonNode;
@@ -63,41 +67,47 @@ public class CaseSuggestions {
     private final Workspace workspace;
     private final JudgeGateway models;
     private final PlatformAudit audit;
+    private final Metering metering;
     private final DatasetLoader loader = new DatasetLoader();
 
-    public CaseSuggestions(CaseProposalStore store, Workspace workspace, JudgeGateway models, PlatformAudit audit) {
+    public CaseSuggestions(CaseProposalStore store, Workspace workspace, JudgeGateway models, PlatformAudit audit, Metering metering) {
         this.store = store;
         this.workspace = workspace;
         this.models = models;
         this.audit = audit;
+        this.metering = metering;
     }
 
+    /**
+     * Asks the generator for cases. The request counts as one agent call of the tenant, with its tokens and cost, and is
+     * held to the daily limits. Secrets and personal data are removed from what the model is shown and from what it writes.
+     */
     public Generated generate(String tenant, String actor, String dataset, int count, String guidance, JudgeSpec generator) throws IOException {
         if (count < 1 || count > MAX_COUNT) throw new IllegalArgumentException("count must be between 1 and " + MAX_COUNT);
         if (generator == null || generator.provider() == null || generator.model() == null) {
             throw new IllegalArgumentException("a generator model (provider and model) is required");
         }
         if (guidance != null && guidance.length() > 2000) throw new IllegalArgumentException("guidance is limited to 2000 characters");
+        String wish = guidance == null || guidance.isBlank() ? null : clean(Json.text(guidance.strip())).asString();
         writable(dataset);
         Dataset d = loader.load(workspace.resolve(dataset));
         List<EvalCase> examples = d.cases().stream().filter(c -> !Dataset.holdout(c)).limit(MAX_EXAMPLES).toList();
         if (examples.isEmpty()) throw new IllegalArgumentException("the dataset has no cases to learn from (holdout cases are never shown to a model)");
         ArrayNode shown = Json.array();
-        for (EvalCase c : examples) shown.add(caseJson(c));
+        for (EvalCase c : examples) shown.add(clean(caseJson(c)));
 
         String system = "You write test cases for evaluating an AI agent. Write new cases in exactly the same JSON shape as the "
                 + "examples: an id, an input, expectations and tags. Make them different from the examples and from each "
                 + "other: new situations, edge cases and harder variants, with expectations that a careful person would agree "
                 + "with. Never copy personal data from the examples. Reply with only a JSON object: {\"cases\": [...]}.";
         String prompt = "## Examples\n" + Json.write(shown) + "\n\n## How many\n" + count + "\n\n"
-                + (guidance == null || guidance.isBlank() ? "" : "## Guidance from the dataset owner\n" + guidance.strip() + "\n\n")
+                + (wish == null ? "" : "## Guidance from the dataset owner\n" + wish + "\n\n")
                 + "Reply with {\"cases\": [ ... " + count + " cases ... ]}";
         ObjectNode hints = Json.object();
         hints.put("task", "generate_cases");
         hints.put("count", count);
         hints.set("examples", shown);
-        String text = ScopedValue.where(LlmCallContext.TENANT, tenant).call(
-                () -> models.complete(new JudgeRequest(generator, system, prompt, PROMPT_VERSION, hints)).text());
+        String text = ask(tenant, new JudgeRequest(generator, system, prompt, PROMPT_VERSION, hints));
 
         Set<String> taken = new HashSet<>();
         d.cases().forEach(c -> taken.add(c.id()));
@@ -127,7 +137,7 @@ public class CaseSuggestions {
             if (id.isBlank() || !id.matches("[\\w.:-]{1,120}") || taken.contains(id)) c.put("id", "syn-" + hex(4));
             if (!c.path("tags").isArray()) c.putArray("tags");
             tag((ArrayNode) c.get("tags"));
-            String json = SecretRedactor.global().redact(Json.write(c));
+            String json = Json.write(clean(c));
             String problem = check(json);
             if (problem != null) {
                 dropped.add("case " + n + ": " + problem);
@@ -135,7 +145,7 @@ public class CaseSuggestions {
             }
             taken.add(Json.parse(json).path("id").asString());
             Proposal p = new Proposal("prop_" + hex(8), dataset, json, CaseProposalStore.PENDING, generator.id(),
-                    guidance == null || guidance.isBlank() ? null : SecretRedactor.global().redact(guidance.strip()), actor, null, null, null, null);
+                    wish, actor, null, null, null, null);
             store.add(tenant, p);
             out.add(store.find(tenant, p.id()).orElse(p));
         }
@@ -144,10 +154,29 @@ public class CaseSuggestions {
         return new Generated(out, dropped);
     }
 
+    private String ask(String tenant, JudgeRequest request) {
+        metering.check(tenant, 1);
+        JudgeResponse r;
+        try {
+            r = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> models.complete(request));
+        } catch (IllegalStateException e) {
+            metering.recordAgentCall(tenant, Usage.ZERO, false);
+            throw new GeneratorFailed("the generator model did not answer: " + e.getMessage());
+        }
+        // A gateway that does not say what a call used leaves its cost unknown, not free.
+        metering.recordAgentCall(tenant, r.usage() == null ? Usage.unpriced(0, 0) : r.usage(), false);
+        return r.text();
+    }
+
+    /** Without secrets and personal data. Secrets go first, as in the stored traces. */
+    private static JsonNode clean(JsonNode n) {
+        return PiiRedactor.all().redact(SecretRedactor.global().redact(n));
+    }
+
     /** Appends the case (the edited one if given) to the dataset and marks the proposal approved. */
     public synchronized Proposal approve(String tenant, String actor, String id, JsonNode edited) throws IOException {
         Proposal p = pending(tenant, id);
-        String json = edited == null || edited.isNull() ? p.caseJson() : SecretRedactor.global().redact(Json.write(edited));
+        String json = edited == null || edited.isNull() ? p.caseJson() : Json.write(clean(edited));
         String problem = check(json);
         if (problem != null) throw new IllegalArgumentException(problem);
         ObjectNode c = (ObjectNode) Json.parse(json);
@@ -173,7 +202,7 @@ public class CaseSuggestions {
     public Proposal reject(String tenant, String actor, String id, String note) {
         pending(tenant, id);
         if (note != null && note.length() > 4000) throw new IllegalArgumentException("note is limited to 4000 characters");
-        String clean = note == null || note.isBlank() ? null : SecretRedactor.global().redact(note.strip());
+        String clean = note == null || note.isBlank() ? null : clean(Json.text(note.strip())).asString();
         if (!store.decide(tenant, id, CaseProposalStore.REJECTED, null, actor, clean)) {
             throw new IllegalStateException("someone else has already decided this proposal");
         }

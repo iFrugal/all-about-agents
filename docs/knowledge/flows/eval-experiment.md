@@ -50,6 +50,7 @@ To accept a case for good, fix its expectation or its scorer.
 # Usage
 Every count is made once.
 An eval run adds one run and its case runs; a call to an agent from outside an eval adds one agent call.
+Asking a model to suggest dataset cases also counts as one agent call, with its tokens and cost.
 `AgentRuntime` meters the tokens and cost of every call to a platform agent, including failed and repeated calls.
 The run's own totals include those too, except for calls that timed out (see [Target](../interfaces/target.md)).
 For such targets (`Target.usageCounted()`, also conversations with them and stored traces of them) the eval run therefore adds no tokens; for every other target it adds what the responses report.

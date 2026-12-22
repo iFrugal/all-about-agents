@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Case suggestions are metered (`JudgeResponse.usage`), limited, and free of secrets and personal data.
 * 2026-12-23 - A run without its holdout cases and a gate run count as the same dataset in drift attribution, and scorer deltas cover shared cases only.
 * 2026-12-23 - Subagents: traces made in evals are marked, untrusted content stays untrusted below the caller, and side effects count through every level.
 * 2026-12-23 - Failure clusters keep cases that a scorer could not check apart from wrong answers, and leave advisory scorers out.

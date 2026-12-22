@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.model.Usage;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -52,7 +53,7 @@ public final class OfflineJudge implements JudgeGateway {
         var reply = Json.object();
         reply.put("reasoning", reasoning.strip());
         reply.put("score", score);
-        return new JudgeResponse(Json.write(reply), "offline-heuristic", false);
+        return new JudgeResponse(Json.write(reply), "offline-heuristic", false, Usage.ZERO);
     }
 
     private static JudgeResponse generate(JsonNode hints) {
@@ -73,6 +74,6 @@ public final class OfflineJudge implements JudgeGateway {
         }
         var reply = Json.object();
         reply.set("cases", cases);
-        return new JudgeResponse(Json.write(reply), "offline-heuristic", false);
+        return new JudgeResponse(Json.write(reply), "offline-heuristic", false, Usage.ZERO);
     }
 }
