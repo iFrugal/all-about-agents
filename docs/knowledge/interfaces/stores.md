@@ -1,0 +1,24 @@
+---
+type: Java Interface
+title: "Store interfaces"
+description: "Every persistent concern is a tenant-scoped store interface with a contract suite; JDBC is the default implementation."
+resource: ../../../agents-api/src/main/java/com/lazydevs/agents/api/store
+tags: [interface, persistence]
+---
+
+# Stores
+| Store | Holds |
+|---|---|
+| `ResultStore` | Experiments, case results, baselines |
+| `TraceStore` | Ingested and production traces (redacted) |
+| `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus` |
+| `ApprovalStore` | Approval requests: pending, approved, denied, expired, cancelled |
+| `KnowledgeBaseStore` | Knowledge base definitions |
+| `UsageStore` | Daily usage per tenant (runs, case runs, tokens, cost) |
+| `AuditStore` | Hash-chained platform audit, one chain per tenant |
+| `ApiKeyStore` | Hashed API keys with roles |
+| `ReviewStore` | Review items, labels, judge calibrations |
+| `ScheduleStore` | Canary schedules and drift alerts |
+| `RetentionStore` | Counting and purging old traces and experiments |
+
+Contracts live in [agents-api](../modules/agents-api.md)'s test-jar; implementations in [agents-store-jdbc](../modules/agents-store-jdbc.md). See [stores behind interfaces](../decisions/stores-behind-interfaces.md).

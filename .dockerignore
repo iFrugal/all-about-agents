@@ -1,5 +1,6 @@
-target/
-**/target/
+# Build output only; the Java package eval/target is source and must stay.
+/target/
+/*/target/
 .git/
 .all-about-agents/
 .env

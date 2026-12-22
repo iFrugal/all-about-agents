@@ -1,0 +1,7 @@
+# Flows
+* [Agentic run](agentic-run.md) - From POST /agents/{name}/runs to a finished run with a trace, live events and audit.
+* [API-mode invoke](api-invoke.md) - One structured call: caller data in, schema-validated output out, optionally streamed.
+* [Approval](approval.md) - A tool call that needs a person pauses its run until someone approves, denies, or it expires.
+* [Eval experiment and release gate](eval-experiment.md) - Run a config against a target, score it, compare with a baseline, and gate a release.
+* [Canary and drift attribution](canary-drift.md) - Scheduled canaries rerun a config against a pinned baseline and label any drift internal, judge or external.
+* [Human review and judge calibration](review-calibration.md) - Judge verdicts are queued for people, and a judge may gate only after agreeing with their labels.

@@ -2,7 +2,7 @@
 
 Evals, drift detection and release gates for AI agents, plus an agent harness (API-mode and agentic agents,
 model router with fallback, knowledge bases, MCP), with agent security built in.
-Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
+Java 25, Spring Boot 4.2, Spring AI 2.1.
 
 ![Compare view](docs/screenshots/compare.png)
 ![Agent setup](docs/screenshots/setup.png)
@@ -20,6 +20,37 @@ and shows the canary catching it and labelling it external. It then blocks a reg
 the CI gate and runs the prompt-injection pack. **The model behavior in the demo is simulated**; the guard,
 tools, database, scoring, statistics and attribution are real. Point the same configs at a real agent
 (HTTP target) for real numbers.
+
+## Set up on a new machine
+
+1. Install **JDK 25** (Temurin or OpenJDK) and **Git**. Node is optional: the build downloads its own Node for the UI
+   (Node 22.22+ only if you work in `ui/` directly). **Postgres 16+** or **Docker** only if you want the Postgres tests or
+   `docker compose`.
+2. Clone and build:
+   ```bash
+   git clone https://github.com/iFrugal/all-about-agents.git && cd all-about-agents
+   ./mvnw -Dgpg.skip=true install          # everything, with all tests (H2); -DskipUi builds without the UI
+   ```
+3. Run it: `java -jar agents-server/target/all-about-agents.jar serve` (UI and API on http://127.0.0.1:8787), or
+   `./scripts/demo.sh /tmp/agents-demo` for the offline demo.
+4. Secrets go in the environment or in a gitignored `.env` (for `docker compose`), never in a file you commit.
+   Set only what you use:
+
+   | Variable | For |
+   | --- | --- |
+   | `AGENTS_API_TOKEN` | Bootstrap admin token for the API and UI |
+   | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` (or `AZURE_OPENAI_AUTH=entra`), `AZURE_OPENAI_DEPLOYMENTS` | Azure OpenAI |
+   | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | OpenAI, Anthropic |
+   | `AGENTS_DB_URL`, `AGENTS_DB_USER`, `AGENTS_DB_PASSWORD` | Postgres instead of the embedded H2 file |
+   | `POSTGRES_PASSWORD` | `docker compose up` |
+   | `AGENTS_HOME` | Where `providers.yaml` and `read-easy.yaml` live (default `~/.all-about-agents`) |
+
+5. Optional checks:
+   - Real Postgres: create an empty database, then
+     `AGENTS_TEST_PG_URL=jdbc:postgresql://localhost:5432/agents_test AGENTS_TEST_PG_USER=postgres AGENTS_TEST_PG_PASSWORD=... ./mvnw -Dgpg.skip=true -pl agents-store-jdbc,agents-tools-read-easy,agents-server -am verify`
+   - UI: `cd ui && npm ci && npm run lint && npm run typecheck && npx vitest run`; browser tests need
+     `npx playwright install chromium` and a built jar, then `npx playwright test`.
+   - Self-check of the release gates: `./scripts/ci-self-check.sh`.
 
 ## Commands
 

@@ -1,0 +1,10 @@
+# Gitleaks settings: the default rules, plus the fake credentials that the redaction tests feed in on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials in redaction test fixtures"
+regexes = [
+  '''AKIAABCDEFGHIJKLMNOP''',
+  '''sk-ant-abcdefghijklmnopqrstuvwxyz012345''',
+]
