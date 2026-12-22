@@ -88,6 +88,7 @@ const pages: RouteObject[] = [
     path: 'mcp-servers',
     lazy: async () => ({ Component: (await import('./pages/admin/McpServersPage')).McpServersPage }),
   },
+  { path: 'secrets', lazy: async () => ({ Component: (await import('./pages/admin/SecretsPage')).SecretsPage }) },
   { path: 'keys', lazy: async () => ({ Component: (await import('./pages/admin/KeysPage')).KeysPage }) },
   { path: 'audit', lazy: async () => ({ Component: (await import('./pages/admin/AuditPage')).AuditPage }) },
   { path: '*', element: <NotFound /> },

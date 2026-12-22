@@ -64,7 +64,8 @@ public class OpenApiConfig {
             Map.entry("ReleaseChange", List.of("version")),
             Map.entry("InvokeTurn", List.of("role", "content")),
             Map.entry("McpRegistration", List.of("url")),
-            Map.entry("McpApproval", List.of("tools")));
+            Map.entry("McpApproval", List.of("tools")),
+            Map.entry("SecretValue", List.of("value")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -89,7 +90,7 @@ public class OpenApiConfig {
             "ApprovalView.runId", "ApprovalView.agent", "ApprovalView.arguments", "ApprovalView.reason", "ApprovalView.requestedBy",
             "ApprovalView.decidedBy", "ApprovalView.decidedAt", "ApprovalView.note",
             "Releases.liveVersion", "ReleaseView.experimentId", "ReleaseView.note", "ReleaseView.createdAt",
-            "PublishResult.release", "McpToolView.reason", "McpServerView.updatedAt");
+            "PublishResult.release", "McpToolView.reason", "McpServerView.updatedAt", "SecretRow.updatedAt");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(

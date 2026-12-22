@@ -7,6 +7,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -191,6 +192,8 @@ const env = {
   STUB_KEY: 'not-a-secret',
   // The MCP stand-in runs on this machine.
   AGENTS_MCP_ALLOW_PRIVATE_NETWORKS: 'true',
+  // A throwaway key for this run only.
+  AGENTS_SECRETS_KEY: randomBytes(32).toString('base64'),
 };
 const cli = (...args) => execFileSync('java', ['-jar', jar, ...args], { cwd: root, env, stdio: 'ignore' });
 cli('demo', 'init', 'ws');

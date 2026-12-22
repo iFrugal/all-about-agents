@@ -221,14 +221,14 @@ class McpServersTest {
 
     @Test
     void addressesOutsideTheAllowlistAreRefused() throws Exception {
-        var strict = new McpServers(store, audit, false, Map.<String, String>of()::get);
+        var strict = new McpServers(store, audit, false, (t, r) -> null);
         var reg = new McpServers.Registration(url(), null, null, null, null, null);
         assertThatThrownBy(() -> strict.register("default", "admin", "local", reg)).hasMessageContaining("url refused");
         var meta = new McpServers.Registration("https://169.254.169.254/mcp", null, null, null, null, null);
         assertThatThrownBy(() -> strict.register("default", "admin", "meta", meta)).hasMessageContaining("private address");
         var plain = new McpServers.Registration("http://mcp.example.com/mcp", null, null, null, null, null);
         assertThatThrownBy(() -> strict.register("default", "admin", "plain", plain)).hasMessageContaining("https");
-        var missing = new McpServers(store, audit, true, Map.<String, String>of()::get);
+        var missing = new McpServers(store, audit, true, (t, r) -> null);
         var keyed = new McpServers.Registration(url(), Map.of("X-Crm-Key", "CRM_KEY_NOT_SET"), null, null, null, null);
         assertThatThrownBy(() -> missing.register("default", "admin", "keyed", keyed)).hasMessageContaining("CRM_KEY_NOT_SET");
     }

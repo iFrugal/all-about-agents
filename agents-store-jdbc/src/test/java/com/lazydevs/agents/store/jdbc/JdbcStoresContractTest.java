@@ -18,6 +18,7 @@ import com.lazydevs.agents.api.contract.ApiKeyStoreContract;
 import com.lazydevs.agents.api.contract.AuditStoreContract;
 import com.lazydevs.agents.api.contract.JobLockStoreContract;
 import com.lazydevs.agents.api.contract.McpServerStoreContract;
+import com.lazydevs.agents.api.contract.SecretStoreContract;
 import com.lazydevs.agents.api.contract.ReleaseStoreContract;
 import com.lazydevs.agents.api.contract.ReviewStoreContract;
 import com.lazydevs.agents.api.contract.ScheduleStoreContract;
@@ -26,6 +27,7 @@ import com.lazydevs.agents.api.store.ApiKeyStore;
 import com.lazydevs.agents.api.store.AuditStore;
 import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.McpServerStore;
+import com.lazydevs.agents.api.store.SecretStore;
 import com.lazydevs.agents.api.store.ReleaseStore;
 import com.lazydevs.agents.api.store.ReviewStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
@@ -151,5 +153,10 @@ class JdbcStoresContractTest {
             JdbcClient db = freshDatabase();
             return List.of(new JdbcJobLockStore(db), new JdbcJobLockStore(db));
         }
+    }
+
+    @Nested
+    class Secrets extends SecretStoreContract {
+        @Override protected SecretStore newStore() { return new JdbcSecretStore(freshDatabase()); }
     }
 }

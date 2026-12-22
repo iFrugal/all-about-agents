@@ -261,3 +261,18 @@ test('a tool changed on an MCP server waits for approval before agents can use i
   await expect(tools).toContainText('card number');
   await expect(page.getByRole('button', { name: 'Approve crm_find_customer' })).toHaveCount(0);
 });
+
+test('a secret is saved, listed by its reference and never shown again', async ({ page }) => {
+  await signIn(page, '/secrets');
+  await page.getByLabel('Name').fill('crm-token');
+  await page.getByLabel('Value').fill('tok-e2e-41c9d2');
+  await page.getByRole('button', { name: 'Save secret' }).click();
+  const table = page.getByRole('table', { name: 'Secrets' });
+  await expect(table).toContainText('secret://crm-token');
+  await expect(table).toContainText('Ready');
+  await expect(page.getByText('tok-e2e-41c9d2')).toHaveCount(0);
+  await expect(page.getByLabel('Value')).toHaveValue('');
+  await page.getByRole('button', { name: 'Delete crm-token' }).click();
+  await page.getByRole('button', { name: 'Delete crm-token for good' }).click();
+  await expect(page.getByText('No secrets yet')).toBeVisible();
+});

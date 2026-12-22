@@ -63,13 +63,15 @@ public class AgentRuntime {
     private final ModelRouter router;
     private final OutputSanitizer sanitizer;
     private final ApiAgentHooks hooks;
+    private final com.lazydevs.agents.server.secrets.SecretVault vault;
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
-                        ModelCatalog models, ApiAgentHooks hooks,
+                        ModelCatalog models, ApiAgentHooks hooks, com.lazydevs.agents.server.secrets.SecretVault vault,
                         @Value("${agents.harness.link-hosts:}") List<String> linkHosts) {
         this.catalog = catalog;
         this.hooks = hooks;
+        this.vault = vault;
         this.kbs = kbs;
         this.platformTools = platformTools;
         this.runs = runs;
@@ -110,7 +112,7 @@ public class AgentRuntime {
 
     AgenticAgent agentic(String tenant, AgentDefinition def, Set<String> groups, ApprovalHandler approvals) {
         List<Tool> tools = new ArrayList<>();
-        def.tools().forEach(t -> tools.add(t.toTool()));
+        def.tools().forEach(t -> tools.add(t.toTool(vault.resolver(tenant))));
         tools.addAll(platformTools(tenant, def));
         if (def.knowledgeBase() != null) {
             KbIndex kb = kbs.get(tenant, def.knowledgeBase().knowledgeBase());

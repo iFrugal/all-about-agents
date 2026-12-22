@@ -18,6 +18,7 @@ import com.lazydevs.agents.api.store.ReviewStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
 import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.McpServerStore;
+import com.lazydevs.agents.api.store.SecretStore;
 import com.lazydevs.agents.api.store.ReleaseStore;
 import com.lazydevs.agents.api.store.UsageStore;
 import com.lazydevs.agents.api.store.AgentStore;
@@ -92,6 +93,12 @@ public class JdbcStoresAutoConfiguration {
     @ConditionalOnMissingBean
     JobLockStore jobLockStore(JdbcClient jdbc) {
         return new JdbcJobLockStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    SecretStore secretStore(JdbcClient jdbc) {
+        return new JdbcSecretStore(jdbc);
     }
 
     @Bean
