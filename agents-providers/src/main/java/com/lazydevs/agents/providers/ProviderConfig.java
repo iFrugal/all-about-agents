@@ -64,7 +64,7 @@ public record ProviderConfig(String name, String type, String endpoint, String a
     }
 
     public int retries() {
-        // The router does the fallback; one SDK retry covers a dropped connection.
+        // The router does the fallback; one retry covers a dropped connection or a server error (not a 429).
         return maxRetries == null ? 1 : maxRetries;
     }
 

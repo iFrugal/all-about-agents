@@ -21,9 +21,12 @@ public final class LlmCallContext {
         return tenant == null ? op.call() : ScopedValue.where(TENANT, tenant).call(op::call);
     }
 
-    /** Carries the caller's tenant into a task that runs on another thread (executor threads do not inherit it). */
+    /** Carries the caller's tenant and {@link RateLimitWait} into a task on another thread (executor threads do not inherit them). */
     public static <T> Callable<T> propagate(Callable<T> task) {
         String tenant = tenant();
-        return tenant == null ? task : () -> ScopedValue.where(TENANT, tenant).call(task::call);
+        Callable<T> scoped = tenant == null ? task : () -> ScopedValue.where(TENANT, tenant).call(task::call);
+        if (!RateLimitWait.CURRENT.isBound()) return scoped;
+        RateLimitWait wait = RateLimitWait.CURRENT.get();
+        return () -> wait.call(scoped::call);
     }
 }

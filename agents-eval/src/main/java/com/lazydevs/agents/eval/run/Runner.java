@@ -1,6 +1,7 @@
 package com.lazydevs.agents.eval.run;
 
 import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -41,7 +42,8 @@ import com.lazydevs.agents.eval.target.TargetResponse;
 
 /**
  * Expands a dataset and trial count into jobs, runs them in parallel on virtual threads with a concurrency
- * limit, a per-call timeout and retries, then scores each trace. One failing case never stops a run.
+ * limit, a per-call timeout and retries, then scores each trace. One failing case never stops a run. Time that a
+ * target spends waiting for a rate limit does not count toward the timeout: that wait has its own bound.
  */
 public final class Runner {
 
@@ -120,14 +122,17 @@ public final class Runner {
     private Trace invoke(Target target, EvalCase c, int trial, int timeoutSeconds, int retries, ExecutorService pool) {
         String lastError = null;
         String status = Trace.ERROR;
+        TargetFailure failed = null;
         Instant start = Instant.now();
         // Attempts that failed were paid for as well.
         Usage used = Usage.ZERO;
         for (int attempt = 0; attempt <= retries; attempt++) {
             start = Instant.now();
-            Future<TargetResponse> f = pool.submit(LlmCallContext.propagate(() -> target.invoke(c, trial)));
+            failed = null;
+            RateLimitWait waits = RateLimitWait.upTo(null);
+            Future<TargetResponse> f = pool.submit(LlmCallContext.propagate(() -> waits.call(() -> target.invoke(c, trial))));
             try {
-                TargetResponse r = f.get(timeoutSeconds, TimeUnit.SECONDS);
+                TargetResponse r = get(f, timeoutSeconds, waits);
                 return new Trace(Trace.SCHEMA_VERSION, c.id(), trial, target.version(), Trace.OK, null,
                         redactor.redact(r.output()),
                         r.toolCalls().stream().map(tc -> new com.lazydevs.agents.eval.model.ToolCall(tc.name(),
@@ -145,11 +150,11 @@ public final class Runner {
                 return Trace.failure(c.id(), trial, target.version(), Trace.ERROR, "interrupted", start, used);
             } catch (ExecutionException e) {
                 status = Trace.ERROR;
-                Throwable cause = e.getCause() == null ? e : e.getCause();
-                used = used.plus(TargetFailure.usageOf(cause));
-                lastError = redactor.redact(cause instanceof TargetFailure ? cause.getMessage()
-                        : cause.getClass().getSimpleName() + ": " + cause.getMessage());
+                failed = TargetFailure.of(e.getCause() == null ? e : e.getCause());
+                used = used.plus(failed.usage());
+                lastError = redactor.redact(failed.getMessage());
             }
+            if (waits.gaveUp()) break; // It waited as long as it may. Another attempt would only start that over.
             if (attempt < retries) {
                 try {
                     Thread.sleep(200L * (attempt + 1));
@@ -159,7 +164,24 @@ public final class Runner {
                 }
             }
         }
-        return Trace.failure(c.id(), trial, target.version(), status, lastError, start, used);
+        if (failed == null) return Trace.failure(c.id(), trial, target.version(), status, lastError, start, used);
+        return new Trace(Trace.SCHEMA_VERSION, c.id(), trial, target.version(), status, lastError, null, List.of(), null, failed.model(),
+                used, start, Instant.now(), failed.spans().stream().map(this::redact).toList(), List.of());
+    }
+
+    /** The response, within the timeout plus the time the target spent waiting for rate limits. */
+    private static TargetResponse get(Future<TargetResponse> f, int timeoutSeconds, RateLimitWait waits)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        long started = System.nanoTime();
+        while (true) {
+            long left = TimeUnit.SECONDS.toNanos(timeoutSeconds) + waits.spent().toNanos() - (System.nanoTime() - started);
+            if (left <= 0) throw new TimeoutException();
+            try {
+                return f.get(Math.max(left, 10_000_000), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException e) {
+                // It may have waited in the meantime: look again.
+            }
+        }
     }
 
     private Span redact(Span s) {

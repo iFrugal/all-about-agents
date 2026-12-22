@@ -199,6 +199,51 @@ class ProviderRegistryTest {
     }
 
     @Test
+    void a429IsNotRetriedInsideTheCallButAServerErrorIs() throws Exception {
+        var claude = new ProviderConfig("claude", ProviderConfig.ANTHROPIC, url(), "LOCAL_KEY", null, null, null, null, null, null);
+        var anthropic = new ProviderRegistry(new ProviderProperties(List.of(claude)), Map.of("LOCAL_KEY", "k-local")::get);
+        var req = new ModelRequest(List.of(ChatMessage.user("hi")), List.of(), null, null, 10);
+        reply = "{\"error\":{\"message\":\"try later\",\"type\":\"some_error\"}}";
+        for (var client : List.of(client(local(), "local:m"), client(anthropic, "claude:m"))) {
+            for (int s : new int[] {429, 500}) {
+                status = s;
+                for (boolean streaming : new boolean[] {false, true}) {
+                    seen.clear();
+                    var e = org.assertj.core.api.Assertions.catchThrowableOfType(ModelException.class,
+                            () -> { if (streaming) client.stream(req, t -> {}); else client.complete(req); });
+                    assertThat(e.kind()).isEqualTo(s == 429 ? ModelException.Kind.RATE_LIMITED : ModelException.Kind.UNAVAILABLE);
+                    assertThat(e.retryAfter()).isEqualTo(s == 429 ? java.time.Duration.ofSeconds(1) : null);
+                    assertThat(seen).as(client.id() + " " + s + (streaming ? " streaming" : "")).hasSize(s == 429 ? 1 : 2);
+                }
+            }
+        }
+    }
+
+    @Test
+    void retryAfterIsReadInEveryFormProvidersUse() {
+        assertThat(retryAfter("retry-after", "7")).isEqualTo(java.time.Duration.ofSeconds(7));
+        assertThat(retryAfter("retry-after", "0")).isEqualTo(java.time.Duration.ZERO);
+        assertThat(retryAfter("retry-after", "86400")).isEqualTo(java.time.Duration.ofDays(1));
+        assertThat(retryAfter("retry-after", "soon")).isNull();
+        assertThat(SpringAiModelClient.retryAfter(Map.of("retry-after-ms", List.of("250"), "retry-after", List.of("1"))::get)).isEqualTo(java.time.Duration.ofMillis(250));
+        String date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(100));
+        assertThat(retryAfter("retry-after", date)).isBetween(java.time.Duration.ofSeconds(60), java.time.Duration.ofSeconds(100));
+    }
+
+    static java.time.Duration retryAfter(String name, String value) {
+        return SpringAiModelClient.retryAfter(h -> h.equals(name) ? List.of(value) : List.of());
+    }
+
+    @Test
+    void anAccountWithoutCreditIsNotJustBusy() {
+        status = 429;
+        reply = "{\"error\":{\"message\":\"You exceeded your current quota, please check your plan and billing details.\",\"code\":\"insufficient_quota\"}}";
+        var e = org.assertj.core.api.Assertions.catchThrowableOfType(ModelException.class,
+                () -> client(local(), "local:m").complete(new ModelRequest(List.of(ChatMessage.user("hi")), List.of(), null, null, 10)));
+        assertThat(e.kind()).isEqualTo(ModelException.Kind.UNAVAILABLE);
+    }
+
+    @Test
     void anyOpenAiCompatibleServerIsConfigurationOnly() {
         var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);

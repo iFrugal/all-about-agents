@@ -11,4 +11,6 @@ tags: [flow, harness]
 4. A tool needing a person goes to the [approval flow](approval.md); the run shows `waiting_approval`.
 5. It ends `ok`, `step_limit`, `budget`, `cancelled` or `failed`; usage is metered, the trace saved (its root span holds the task, redacted, so it can be promoted to a dataset case), a `finished` event published.
 
+A run that waits for a rate limit stops waiting when it is cancelled.
+
 Clients follow `GET /agent-runs/{id}/events` (SSE, `Last-Event-ID` resumes) or poll `GET /agent-runs/{id}`.

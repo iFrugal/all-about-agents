@@ -42,7 +42,9 @@ agents:
     limits:
       # Rate limits on every LLM call (agents, fallbacks, judges, simulated users). Add per-provider and per-model
       # rules (requests and tokens per minute, calls in flight) and a per-tenant limit: see LlmLimitProperties.
+      # How long one call may wait in total when no model in its route has room, for agents and, longer, inside evals.
       max-wait: ${AGENTS_LLM_MAX_WAIT:PT10S}
+      eval-max-wait: ${AGENTS_LLM_EVAL_MAX_WAIT:PT5M}
       max-concurrent-per-provider: ${AGENTS_LLM_MAX_CONCURRENT:64}
   approvals:
     # Risky tool calls wait in the approval inbox this long, then count as denied.

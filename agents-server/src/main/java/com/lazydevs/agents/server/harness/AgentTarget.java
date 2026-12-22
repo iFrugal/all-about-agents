@@ -85,7 +85,7 @@ public final class AgentTarget implements Target {
             t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in)), groups).trace();
         }
         if (!Trace.OK.equals(t.status())) {
-            throw new TargetFailure(t.error() == null ? "agent run failed" : t.error(), t.usage());
+            throw new TargetFailure(t.error() == null ? "agent run failed" : t.error(), t.model(), t.usage(), TraceRedaction.spans(t.spans()));
         }
         return new TargetResponse(t.output(), t.toolCalls(), t.endState(), t.model(), t.usage(), TraceRedaction.spans(t.spans()), t.securityEvents());
     }

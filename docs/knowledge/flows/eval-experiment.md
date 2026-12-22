@@ -10,6 +10,13 @@ tags: [flow, eval]
 A config or dataset that cannot be read is refused with 400 before anything runs.
 The message has the file name and the line, and for a value of the wrong type the name of the field, but never the value, because it may come from the environment.
 
+# Rate limits
+The model calls of an eval (agents, judges and simulated users) wait up to `agents.llm.limits.eval-max-wait` each when their model is rate limited, because a slow eval that finishes is worth more than a fast one with errors.
+`EvalService` sets that bound and the [router](../interfaces/model-router.md) keeps it.
+Time spent waiting does not count toward the target's `timeoutSeconds`, but it is part of the latency of the case.
+A case that gave up waiting is not repeated by the target's `retries`.
+An errored case carries the reason from the agent's own trace, with the steps and tokens of the failed call (`TargetFailure`).
+
 # Usage
 Every count is made once.
 An eval run adds one run and its case runs; a call to an agent from outside an eval adds one agent call.

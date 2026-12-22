@@ -155,20 +155,38 @@ public final class SpringAiModelClient implements ModelClient {
         return m == null || m.isBlank() ? null : m;
     }
 
-    /** The Retry-After the provider sent with a 429 (seconds), from the OpenAI or Anthropic SDK's error. */
+    /** How long the provider asked to wait with a 429, from the OpenAI or Anthropic SDK's error, or null. */
     static java.time.Duration retryAfter(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            java.util.List<String> v = switch (t) {
-                case com.openai.errors.OpenAIServiceException o -> o.headers().values("retry-after");
-                case com.anthropic.errors.AnthropicServiceException a -> a.headers().values("retry-after");
-                default -> null;
-            };
-            if (v != null && !v.isEmpty()) {
-                try {
-                    return java.time.Duration.ofSeconds(Math.clamp(Long.parseLong(v.get(0).strip()), 1, 300));
-                } catch (NumberFormatException ignored) {
-                    return null; // An HTTP date: use the default pause.
+            switch (t) {
+                case com.openai.errors.OpenAIServiceException o -> {
+                    return retryAfter(o.headers()::values);
                 }
+                case com.anthropic.errors.AnthropicServiceException a -> {
+                    return retryAfter(a.headers()::values);
+                }
+                default -> { }
+            }
+        }
+        return null;
+    }
+
+    /** From "retry-after-ms" (OpenAI and Azure; more exact) or "retry-after", in seconds or as an HTTP date. */
+    static java.time.Duration retryAfter(java.util.function.Function<String, List<String>> headers) {
+        java.time.Duration d = null;
+        for (String name : List.of("retry-after-ms", "retry-after")) {
+            for (String v : headers.apply(name)) {
+                try {
+                    d = java.time.Duration.ofMillis((long) Math.ceil(Double.parseDouble(v.strip()) * (name.endsWith("-ms") ? 1 : 1000)));
+                } catch (NumberFormatException notANumber) {
+                    try {
+                        d = java.time.Duration.between(java.time.Instant.now(),
+                                java.time.ZonedDateTime.parse(v.strip(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME));
+                    } catch (java.time.DateTimeException neither) {
+                        continue;
+                    }
+                }
+                return d.isNegative() ? java.time.Duration.ZERO : d;
             }
         }
         return null;
@@ -207,7 +225,8 @@ public final class SpringAiModelClient implements ModelClient {
         String cls = e.getClass().getSimpleName().toLowerCase();
         int status = status(e);
         ModelException.Kind k;
-        if (status == 429) k = ModelException.Kind.RATE_LIMITED;
+        // A 429 for an account without credit does not pass by waiting.
+        if (status == 429) k = m.contains("insufficient_quota") || m.contains("exceeded your current quota") ? ModelException.Kind.UNAVAILABLE : ModelException.Kind.RATE_LIMITED;
         else if (status == 401 || status == 403) k = ModelException.Kind.AUTH;
         else if (status == 408) k = ModelException.Kind.TIMEOUT;
         else if (m.contains("429") || m.contains("rate limit") || m.contains("rate_limit")) k = ModelException.Kind.RATE_LIMITED;

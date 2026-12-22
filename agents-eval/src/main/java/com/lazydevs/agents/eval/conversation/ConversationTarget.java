@@ -75,9 +75,11 @@ public final class ConversationTarget implements Target {
             } catch (InterruptedException e) {
                 throw e;
             } catch (Exception e) {
-                // The turns before this one were paid for too.
-                throw new TargetFailure("turn " + turn + ": " + (e instanceof TargetFailure ? "" : e.getClass().getSimpleName() + ": ") + e.getMessage(),
-                        usage.plus(TargetFailure.usageOf(e)));
+                // The turns before this one took place and were paid for.
+                TargetFailure f = TargetFailure.of(e);
+                spans.addAll(f.spans());
+                throw new TargetFailure("turn " + turn + ": " + f.getMessage(), f.model() == ModelInfo.UNKNOWN ? model : f.model(),
+                        usage.plus(f.usage()), spans);
             }
             String reply = Json.asText(r.output());
             history.add(new Message(Message.AGENT, reply));

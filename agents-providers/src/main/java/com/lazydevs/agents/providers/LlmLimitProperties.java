@@ -14,7 +14,8 @@ import com.lazydevs.agents.runtime.limit.LimitRule;
  * agents:
  *   llm:
  *     limits:
- *       max-wait: PT10S          # how long a call may wait for room before it is refused (or falls back)
+ *       max-wait: PT10S          # how long one call may wait in total when no model in its route has room
+ *       eval-max-wait: PT5M      # the same for calls that an eval makes (agents, judges, simulated users)
  *       max-concurrent-per-provider: 64   # calls in flight to each provider, whatever the rules say (0: none)
  *       rules:
  *         - provider: azure      # the whole Azure OpenAI resource
@@ -30,10 +31,11 @@ import com.lazydevs.agents.runtime.limit.LimitRule;
  * </pre>
  */
 @ConfigurationProperties(prefix = "agents.llm.limits")
-public record LlmLimitProperties(Duration maxWait, Integer maxConcurrentPerProvider, List<LimitRule> rules, LimitRule perTenant) {
+public record LlmLimitProperties(Duration maxWait, Duration evalMaxWait, Integer maxConcurrentPerProvider, List<LimitRule> rules, LimitRule perTenant) {
     public LlmLimitProperties {
         maxConcurrentPerProvider = maxConcurrentPerProvider == null ? 64 : maxConcurrentPerProvider;
         maxWait = maxWait == null ? Duration.ofSeconds(10) : maxWait;
+        evalMaxWait = evalMaxWait == null ? Duration.ofMinutes(5) : evalMaxWait;
         rules = rules == null ? List.of() : List.copyOf(rules);
     }
 }

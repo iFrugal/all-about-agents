@@ -21,7 +21,19 @@ public interface LlmRateLimiter {
      */
     Permit acquire(String modelId, String tenant, long estimatedTokens) throws ModelException;
 
-    /** The provider answered 429: hold calls to this model until {@code retryAfter} has passed. */
+    /**
+     * Like {@link #acquire(String, String, long)} with a maximum wait of its own: zero takes a permit only if there is
+     * room now. An interrupted thread, or work that was stopped ({@code RateLimitWait}), waits no longer. A limiter that
+     * does not override this waits up to its configured maximum.
+     */
+    default Permit acquire(String modelId, String tenant, long estimatedTokens, Duration maxWait) throws ModelException {
+        return acquire(modelId, tenant, estimatedTokens);
+    }
+
+    /**
+     * The provider answered 429: hold calls to this model until {@code retryAfter} has passed, or for a short while
+     * when the provider did not say (null).
+     */
     void backoff(String modelId, Duration retryAfter);
 
     /** A granted call. Close it when the call ends, successful or not. */

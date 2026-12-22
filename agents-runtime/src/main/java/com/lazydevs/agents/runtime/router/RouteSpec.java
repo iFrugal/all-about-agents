@@ -7,7 +7,8 @@ import java.util.Set;
  * How an agent picks models. {@code rules} are checked in order; the first that matches gives the candidate
  * list, otherwise {@code fallback} is used. Candidates are tried in order: a retryable failure (rate limit,
  * timeout, outage, output that fails validation) moves to the next one. A candidate whose circuit is open after
- * repeated failures is skipped until its cooldown ends.
+ * repeated failures is skipped until its cooldown ends; a rate limit is not such a failure. When every candidate failed
+ * and some were rate limited, those are asked again after a pause (see {@link ModelRouter}).
  *
  * <p>Example: route short classification calls to a small model and everything else to a large one, each with
  * a second provider behind it.

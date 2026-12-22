@@ -1,6 +1,8 @@
 package com.lazydevs.agents.server.service;
 
 import com.lazydevs.agents.eval.limit.LlmCallContext;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
+import com.lazydevs.agents.providers.LlmLimitProperties;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -37,9 +39,10 @@ public class EvalService {
     private final List<TargetFactory> targetFactories;
     private final ReviewService reviews;
     private final Metering metering;
+    private final LlmLimitProperties limits;
 
     public EvalService(ResultStore store, JudgeGateway judge, JudgeCache cache, ScorerRegistry scorers, List<TargetFactory> targetFactories,
-                       ReviewService reviews, Metering metering) {
+                       ReviewService reviews, Metering metering, LlmLimitProperties limits) {
         this.store = store;
         this.judge = judge;
         this.cache = cache;
@@ -47,6 +50,7 @@ public class EvalService {
         this.targetFactories = List.copyOf(targetFactories);
         this.reviews = reviews;
         this.metering = metering;
+        this.limits = limits;
     }
 
     public record Prepared(ConfigLoader.Loaded loaded, Dataset dataset) {}
@@ -64,8 +68,9 @@ public class EvalService {
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
         var target = targets(tenant).create(cfg.target());
         var advisory = advisoryJudges(tenant, p);
-        ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant)
-                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory));
+        // A slow eval that finishes is worth more than a fast one with errors, so its calls wait longer for rate limits.
+        ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> RateLimitWait.upTo(limits.evalMaxWait())
+                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory)));
         store.save(tenant, r);
         metering.record(tenant, r, target.usageCounted());
         return r;
@@ -79,7 +84,7 @@ public class EvalService {
 
     /** The judge with no cache in front of it, for rechecks that must see what the model answers today. */
     public JudgeGateway uncachedJudge() {
-        return judge;
+        return r -> RateLimitWait.upTo(limits.evalMaxWait()).call(() -> judge.complete(r));
     }
 
     public List<String> injectionScorers(Prepared p) {

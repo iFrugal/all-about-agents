@@ -10,6 +10,7 @@
 * 2026-12-23 - agents-server: an agent target takes `options.groups`; the trace, `notices` of an invoke and `_meta` of an MCP call say when passages were left out for lack of an access group.
 * 2026-12-23 - agents-eval: `ApprovalHandler.answer` says why a call was denied, so the model is told that a person refused it or that nobody answered.
 * 2026-12-23 - agents-runtime: an agent or tool saved with a JSON null for its schema has no schema, so an API-mode agent without one accepts plain text.
+* 2026-12-23 - agents-runtime: a rate-limited model is waited for and asked again within a bound, longer in evals, and never opens its circuit breaker.
 * 2026-12-23 - agents-providers: prices per model are configurable; without one the cost of a call is unknown instead of 0.
 * 2026-12-23 - agents-server: usage counts each case run, agent call and token once; agent calls outside evals have their own count.
 * 2026-12-23 - agents-runtime: traces record the redacted input of the agent; promoting a trace without one is refused.

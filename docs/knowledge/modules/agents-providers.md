@@ -8,9 +8,10 @@ tags: [module, llm, providers]
 
 # Holds
 - `ProviderRegistry` and `ModelCatalog`: model ids are `provider:model`; every client is wrapped in `RateLimitedModelClient`.
-- `SpringAiModelClient`: the [ModelClient](../interfaces/model-client.md) over Spring AI chat and streaming models; maps 429, 401/403 and timeouts to `ModelException` kinds and reads `Retry-After`.
+- `SpringAiModelClient`: the [ModelClient](../interfaces/model-client.md) over Spring AI chat and streaming models; maps 429, 401/403 and timeouts to `ModelException` kinds and reads `retry-after-ms` and `Retry-After`. A 429 for an account without credit (`insufficient_quota`) counts as unavailable.
 - `SpringAiJudgeGateway`: the LLM judge on any provider.
 - `ParameterAdaptingChatModel`: wraps the OpenAI, compatible and Azure chat models; see below.
+- `RetryingChatModel`: repeats a call after a dropped connection or a server error (`maxRetries`, default 1). The retries of the provider SDKs are off, because they would also sleep on a 429 inside the call.
 - `LlmLimitProperties` (`agents.llm.limits`) and the default [LlmRateLimiter](../interfaces/llm-rate-limiter.md) bean.
 
 # Prices

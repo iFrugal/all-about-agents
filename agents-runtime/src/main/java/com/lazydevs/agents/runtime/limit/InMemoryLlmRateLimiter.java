@@ -2,13 +2,12 @@ package com.lazydevs.agents.runtime.limit;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.runtime.model.ModelException;
 
 /**
@@ -22,13 +21,20 @@ public final class InMemoryLlmRateLimiter implements LlmRateLimiter {
     /** How a refusal by this limiter starts, so it is not mistaken for a provider 429. */
     public static final String REFUSED = "rate limited before calling ";
 
+    /** How long a 429 without a Retry-After holds a model. A caller that keeps getting them waits longer by itself. */
+    private static final Duration DEFAULT_HOLD = Duration.ofSeconds(1);
+    /** A provider can ask for hours (a daily quota). Look again before that: the quota may have been raised. */
+    private static final Duration LONGEST_HOLD = Duration.ofMinutes(5);
+    private static final long STOP_CHECK_NANOS = 200_000_000;
+
     private final List<LimitRule> rules;
     private final LimitRule tenantRule;
     private final Duration maxWait;
     private final LongSupplier nanos;
-    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
-    private final Map<String, Semaphore> inFlight = new ConcurrentHashMap<>();
-    private final Map<String, Long> blockedUntil = new ConcurrentHashMap<>();
+    // Guarded by this.
+    private final Map<String, Bucket> buckets = new HashMap<>();
+    private final Map<String, Integer> inFlight = new HashMap<>();
+    private final Map<String, Long> blockedUntil = new HashMap<>();
 
     private final int perProviderConcurrent;
 
@@ -76,102 +82,107 @@ public final class InMemoryLlmRateLimiter implements LlmRateLimiter {
 
     @Override
     public Permit acquire(String modelId, String tenant, long estimatedTokens) throws ModelException {
+        return acquire(modelId, tenant, estimatedTokens, maxWait);
+    }
+
+    /**
+     * Takes everything the call needs at once or, while anything is short, nothing: a call that waits for one limit
+     * never holds a slot or budget that calls to other models, or of other tenants, could use.
+     */
+    @Override
+    public Permit acquire(String modelId, String tenant, long estimatedTokens, Duration maxWait) throws ModelException {
         List<Scope> scopes = scopes(modelId, tenant);
-        long deadline = nanos.getAsLong() + maxWait.toNanos();
-        Long blocked = blockedUntil.get(modelId);
-        if (blocked != null && blocked - nanos.getAsLong() > 0) {
-            if (blocked - deadline > 0) throw limited(modelId, "the provider asked to wait (429)");
-            sleep(blocked - nanos.getAsLong());
-        }
-        if (scopes.isEmpty()) return NO_OP;
-
-        // Calls in flight first, so a call that waits for a slot does not hold rate budget.
-        List<Semaphore> held = new ArrayList<>();
-        try {
-            for (Scope s : scopes) {
-                if (s.rule().concurrent() == 0) continue;
-                Semaphore sem = inFlight.computeIfAbsent(s.key(), k -> new Semaphore(s.rule().concurrent(), true));
-                long left = deadline - nanos.getAsLong();
-                if (!sem.tryAcquire(Math.max(0, left), TimeUnit.NANOSECONDS)) {
-                    throw limited(modelId, "too many calls in flight (" + describe(s) + ")");
+        RateLimitWait work = RateLimitWait.current();
+        synchronized (this) {
+            List<Bucket> applies = buckets(scopes);
+            long deadline = nanos.getAsLong() + maxWait.toNanos();
+            while (true) {
+                long now = nanos.getAsLong();
+                Shortage s = shortage(modelId, scopes, applies, estimatedTokens, now);
+                if (s == null) break;
+                long left = deadline - now;
+                if (left <= 0 || s.nanos() > left) throw limited(modelId, s);
+                if (work.stopped()) throw limited(modelId, new Shortage("stopped while waiting", 0));
+                try {
+                    // Woken when a call ends. Otherwise looks again when there should be room, and now and then for a stop.
+                    long nap = Math.min(Math.min(left, s.nanos() > 0 ? s.nanos() : left), STOP_CHECK_NANOS);
+                    wait(nap / 1_000_000 + 1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
-                held.add(sem);
             }
-            List<Bucket> taken = take(modelId, scopes, estimatedTokens, deadline);
-            return new Permit() {
-                private boolean closed;
-
-                @Override
-                public void used(long tokens) {
-                    for (Bucket b : taken) b.settle(tokens - estimatedTokens);
-                }
-
-                @Override
-                public synchronized void close() {
-                    if (closed) return;
-                    closed = true;
-                    held.forEach(Semaphore::release);
-                }
-            };
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            held.forEach(Semaphore::release);
-            throw limited(modelId, "interrupted while waiting");
-        } catch (ModelException | RuntimeException e) {
-            held.forEach(Semaphore::release);
-            throw e;
+            for (Bucket b : applies) b.take(b.isTokens() ? estimatedTokens : 1);
+            List<String> held = scopes.stream().filter(s -> s.rule().concurrent() > 0).map(Scope::key).toList();
+            held.forEach(k -> inFlight.merge(k, 1, Integer::sum));
+            return permit(applies.stream().filter(Bucket::isTokens).toList(), held, estimatedTokens);
         }
     }
 
-    private List<Bucket> take(String modelId, List<Scope> scopes, long tokens, long deadline) throws ModelException, InterruptedException {
-        List<Bucket> applies = new ArrayList<>();
-        for (Scope s : scopes) {
-            if (s.rule().rpm() > 0) applies.add(buckets.computeIfAbsent(s.key() + "#rpm", k -> new Bucket(s.rule().rpm(), describe(s) + " requests/min")));
-            if (s.rule().tpm() > 0) applies.add(buckets.computeIfAbsent(s.key() + "#tpm", k -> new Bucket(s.rule().tpm(), describe(s) + " tokens/min")));
-        }
-        while (true) {
-            long now = nanos.getAsLong();
-            long wait = 0;
-            Bucket short_ = null;
-            synchronized (this) {
-                for (Bucket b : applies) {
-                    long w = b.waitFor(b.isTokens() ? tokens : 1, now);
-                    if (w > wait) {
-                        wait = w;
-                        short_ = b;
-                    }
-                }
-                if (wait == 0) {
-                    for (Bucket b : applies) b.take(b.isTokens() ? tokens : 1);
-                    return applies.stream().filter(Bucket::isTokens).toList();
+    private Permit permit(List<Bucket> taken, List<String> held, long estimatedTokens) {
+        return new Permit() {
+            private boolean closed;
+
+            @Override
+            public void used(long tokens) {
+                for (Bucket b : taken) b.settle(tokens - estimatedTokens);
+            }
+
+            @Override
+            public void close() {
+                synchronized (InMemoryLlmRateLimiter.this) {
+                    if (closed) return;
+                    closed = true;
+                    held.forEach(k -> inFlight.merge(k, -1, Integer::sum));
+                    InMemoryLlmRateLimiter.this.notifyAll();
                 }
             }
-            if (now + wait - deadline > 0) throw limited(modelId, "over the limit of " + short_.label);
-            sleep(wait);
+        };
+    }
+
+    private List<Bucket> buckets(List<Scope> scopes) {
+        List<Bucket> out = new ArrayList<>();
+        for (Scope s : scopes) {
+            if (s.rule().rpm() > 0) out.add(buckets.computeIfAbsent(s.key() + "#rpm", k -> new Bucket(s.rule().rpm(), describe(s) + " requests/min")));
+            if (s.rule().tpm() > 0) out.add(buckets.computeIfAbsent(s.key() + "#tpm", k -> new Bucket(s.rule().tpm(), describe(s) + " tokens/min")));
         }
+        return out;
+    }
+
+    /** What a call cannot have yet, and for how long: 0 when that is not known, because it depends on other calls. */
+    private record Shortage(String why, long nanos) {}
+
+    /** The longest shortage, or null when the call can go now. */
+    private Shortage shortage(String modelId, List<Scope> scopes, List<Bucket> applies, long tokens, long now) {
+        long blocked = blockedUntil.getOrDefault(modelId, now) - now;
+        Shortage longest = blocked > 0 ? new Shortage("the provider asked to wait (429)", blocked) : null;
+        for (Bucket b : applies) {
+            long w = b.waitFor(b.isTokens() ? tokens : 1, now);
+            if (w > 0 && (longest == null || w > longest.nanos())) longest = new Shortage("over the limit of " + b.label, w);
+        }
+        if (longest != null) return longest;
+        for (Scope s : scopes) {
+            if (s.rule().concurrent() > 0 && inFlight.getOrDefault(s.key(), 0) >= s.rule().concurrent()) {
+                return new Shortage("too many calls in flight (" + describe(s) + ")", 0);
+            }
+        }
+        return null;
     }
 
     @Override
     public void backoff(String modelId, Duration retryAfter) {
-        long until = nanos.getAsLong() + (retryAfter == null ? Duration.ofSeconds(5) : retryAfter).toNanos();
-        blockedUntil.merge(modelId, until, Math::max);
+        Duration hold = retryAfter == null ? DEFAULT_HOLD : retryAfter.compareTo(LONGEST_HOLD) > 0 ? LONGEST_HOLD : retryAfter;
+        synchronized (this) {
+            blockedUntil.merge(modelId, nanos.getAsLong() + hold.toNanos(), Math::max);
+        }
     }
 
     private static String describe(Scope s) {
         return s.key().startsWith("t:") ? "tenant " + s.key().substring(2) : s.key().substring(2);
     }
 
-    private static ModelException limited(String modelId, String why) {
-        return new ModelException(ModelException.Kind.RATE_LIMITED, REFUSED + modelId + ": " + why + "; try again later");
-    }
-
-    private static void sleep(long nanos) throws ModelException {
-        try {
-            TimeUnit.NANOSECONDS.sleep(Math.max(0, nanos));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ModelException(ModelException.Kind.RATE_LIMITED, "interrupted while waiting for a rate limit");
-        }
+    private static ModelException limited(String modelId, Shortage s) {
+        return new ModelException(ModelException.Kind.RATE_LIMITED, REFUSED + modelId + ": " + s.why() + "; try again later",
+                s.nanos() > 0 ? Duration.ofNanos(s.nanos()) : null);
     }
 
     /** A token bucket refilling {@code perMinute} a minute. Guarded by the limiter's lock, except settle. */
