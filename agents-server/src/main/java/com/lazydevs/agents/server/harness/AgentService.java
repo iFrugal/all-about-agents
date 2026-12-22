@@ -77,6 +77,10 @@ public class AgentService {
         return runtime.invoke(tenant, actor, name, version, req, sink);
     }
 
+    public ApiAgent.Result invokeNow(String tenant, String name, String version, ApiAgent.Request req) {
+        return runtime.invokeNow(tenant, name, version, req);
+    }
+
     public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
         return runtime.runNow(tenant, name, version, task);
     }

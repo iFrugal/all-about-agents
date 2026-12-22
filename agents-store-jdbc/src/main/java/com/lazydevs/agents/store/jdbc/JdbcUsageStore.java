@@ -12,7 +12,7 @@ import com.lazydevs.agents.api.store.UsageStore;
 
 public class JdbcUsageStore implements UsageStore {
 
-    private static final String COLS = "usage_day, runs, case_runs, input_tokens, output_tokens, cost_usd";
+    private static final String COLS = "usage_day, runs, case_runs, agent_calls, input_tokens, output_tokens, cost_usd";
 
     private final JdbcClient jdbc;
 
@@ -21,21 +21,24 @@ public class JdbcUsageStore implements UsageStore {
     }
 
     @Override
-    public void add(String tenant, LocalDate day, int runs, int caseRuns, long inputTokens, long outputTokens, double costUsd) {
-        if (increment(tenant, day, runs, caseRuns, inputTokens, outputTokens, costUsd)) return;
+    public void add(String tenant, Day d) {
+        if (increment(tenant, d)) return;
         try {
-            jdbc.sql("insert into usage_daily (tenant_id, " + COLS + ") values (?, ?, ?, ?, ?, ?, ?)")
-                    .params(tenant, Date.valueOf(day), runs, caseRuns, inputTokens, outputTokens, costUsd).update();
+            jdbc.sql("insert into usage_daily (tenant_id, " + COLS + ") values (?, ?, ?, ?, ?, ?, ?, ?)")
+                    .params(tenant, Date.valueOf(d.usageDay()), d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(),
+                            d.costUsd()).update();
         } catch (DuplicateKeyException e) {
             // Another call (or server) created the day first: add to it.
-            increment(tenant, day, runs, caseRuns, inputTokens, outputTokens, costUsd);
+            increment(tenant, d);
         }
     }
 
-    private boolean increment(String tenant, LocalDate day, int runs, int caseRuns, long in, long out, double cost) {
-        return jdbc.sql("update usage_daily set runs = runs + ?, case_runs = case_runs + ?, input_tokens = input_tokens + ?, "
-                        + "output_tokens = output_tokens + ?, cost_usd = cost_usd + ? where tenant_id = ? and usage_day = ?")
-                .params(runs, caseRuns, in, out, cost, tenant, Date.valueOf(day)).update() > 0;
+    private boolean increment(String tenant, Day d) {
+        return jdbc.sql("update usage_daily set runs = runs + ?, case_runs = case_runs + ?, agent_calls = agent_calls + ?, "
+                        + "input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_usd = cost_usd + ? "
+                        + "where tenant_id = ? and usage_day = ?")
+                .params(d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(), d.costUsd(), tenant, Date.valueOf(d.usageDay()))
+                .update() > 0;
     }
 
     @Override

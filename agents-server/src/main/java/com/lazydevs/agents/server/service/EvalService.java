@@ -67,7 +67,7 @@ public class EvalService {
         ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant)
                 .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory));
         store.save(tenant, r);
-        metering.record(tenant, r);
+        metering.record(tenant, r, target.usageCounted());
         return r;
     }
 

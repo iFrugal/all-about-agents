@@ -14,7 +14,7 @@ tags: [interface, persistence]
 | `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus` |
 | `ApprovalStore` | Approval requests: pending, approved, denied, expired, cancelled |
 | `KnowledgeBaseStore` | Knowledge base definitions |
-| `UsageStore` | Daily usage per tenant (runs, case runs, tokens, cost) |
+| `UsageStore` | Daily usage per tenant (eval runs, case runs, agent calls outside evals, tokens, cost) |
 | `AuditStore` | Hash-chained platform audit, one chain per tenant |
 | `ApiKeyStore` | Hashed API keys with roles |
 | `ReviewStore` | Review items, labels, judge calibrations |

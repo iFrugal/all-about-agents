@@ -35,6 +35,12 @@ public final class AgentTarget implements Target {
         return agents.find(tenant, name, version).map(d -> d.name() + "@" + d.version()).orElse(name + "@unknown");
     }
 
+    /** {@link AgentRuntime} counts every call, also failed and repeated ones that no result shows. */
+    @Override
+    public boolean usageCounted() {
+        return true;
+    }
+
     @Override
     public TargetResponse invoke(EvalCase c, int trial) {
         var def = agents.find(tenant, name, version).orElseThrow(() -> new IllegalArgumentException("no agent " + name));
@@ -43,7 +49,7 @@ public final class AgentTarget implements Target {
         if (AgentDefinition.API.equals(def.kind())) {
             var req = in.isString() ? new ApiAgent.Request(null, null, in.asString(), null)
                     : new ApiAgent.Request(in.path("instructions").asString(null), in.get("data"), in.path("prompt").asString(""), null);
-            t = agents.invoke(tenant, "eval", name, def.version(), req).trace();
+            t = agents.invokeNow(tenant, name, def.version(), req).trace();
         } else {
             t = agents.runNow(tenant, name, def.version(), in.isString() ? in.asString() : in.path("task").asString(Json.asText(in))).trace();
         }

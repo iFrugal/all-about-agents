@@ -6,6 +6,7 @@ import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.target.Target;
 import com.lazydevs.agents.eval.target.TargetResponse;
+import com.lazydevs.agents.server.harness.AgentRuntime;
 
 /**
  * Target type "traces": scores traces that were already produced (imported over OpenTelemetry or sampled
@@ -28,9 +29,19 @@ public final class ImportedTraceTarget implements Target {
         return spec.version() == null ? "imported-traces" : spec.version();
     }
 
+    private String source() {
+        return spec.options() == null ? "otel" : spec.options().path("source").asString("otel");
+    }
+
+    /** Traces of the platform's own agents were counted when the agent was called. */
+    @Override
+    public boolean usageCounted() {
+        return source().startsWith(AgentRuntime.TRACE_SOURCE);
+    }
+
     @Override
     public TargetResponse invoke(EvalCase c, int trial) {
-        String source = spec.options() == null ? "otel" : spec.options().path("source").asString("otel");
+        String source = source();
         Trace t = store.latest(tenant, source, c.id())
                 .orElseThrow(() -> new IllegalStateException("no imported trace for case " + c.id() + " from " + source));
         if (!t.ok()) {

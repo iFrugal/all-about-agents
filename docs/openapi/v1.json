@@ -3974,6 +3974,10 @@
       },
       "UsageDay" : {
         "properties" : {
+          "agentCalls" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "caseRuns" : {
             "type" : "integer",
             "format" : "int32"
@@ -3999,7 +4003,7 @@
             "format" : "date"
           }
         },
-        "required" : [ "caseRuns", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
+        "required" : [ "agentCalls", "caseRuns", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
       },
       "UsageLimits" : {
         "properties" : {

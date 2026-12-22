@@ -24,11 +24,18 @@ import tools.jackson.databind.JsonNode;
 public final class ConversationTarget implements Target {
 
     private final String version;
+    private final boolean usageCounted;
     private final ConversationalAgent agent;
     private final UserSimulator user;
 
     public ConversationTarget(String version, ConversationalAgent agent, UserSimulator user) {
+        this(version, false, agent, user);
+    }
+
+    /** @param usageCounted the {@link Target#usageCounted} of the agent behind the conversation */
+    public ConversationTarget(String version, boolean usageCounted, ConversationalAgent agent, UserSimulator user) {
         this.version = version;
+        this.usageCounted = usageCounted;
         this.agent = agent;
         this.user = user;
     }
@@ -36,6 +43,11 @@ public final class ConversationTarget implements Target {
     @Override
     public String version() {
         return version;
+    }
+
+    @Override
+    public boolean usageCounted() {
+        return usageCounted;
     }
 
     @Override

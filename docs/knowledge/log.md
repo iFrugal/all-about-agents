@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - agents-server: usage counts each case run, agent call and token once; agent calls outside evals have their own count.
 * 2026-12-23 - agents-runtime: traces record the redacted input of the agent; promoting a trace without one is refused.
 * 2026-12-23 - agents-eval: errored case runs are left out of drift detection and counted; too many of them make the check inconclusive.
 * 2026-12-23 - agents-eval: a drift report has a verdict; only a significant drop is an alert, and a significant rise is an improvement.

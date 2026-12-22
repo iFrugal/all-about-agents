@@ -1489,6 +1489,8 @@ export interface components {
         };
         UsageDay: {
             /** Format: int32 */
+            agentCalls: number;
+            /** Format: int32 */
             caseRuns: number;
             /** Format: double */
             costUsd: number;

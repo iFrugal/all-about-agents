@@ -49,6 +49,9 @@ import com.lazydevs.agents.runtime.run.RunExecutor;
 @Service
 public class AgentRuntime {
 
+    /** Prefix of the trace source of the platform's own agents; the agent's name follows. */
+    public static final String TRACE_SOURCE = "agent-";
+
     private final AgentCatalog catalog;
     private final KnowledgeBaseService kbs;
     private final PlatformTools platformTools;
@@ -91,12 +94,23 @@ public class AgentRuntime {
     /** API mode, streaming the model's text (secrets removed) to {@code sink} while it is generated. */
     public ApiAgent.Result invoke(String tenant, String actor, String name, String version, ApiAgent.Request req,
                                   com.lazydevs.agents.runtime.model.DeltaSink sink) {
-        AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
         metering.check(tenant, 1);
+        return invoke(tenant, name, version, req, sink, false);
+    }
+
+    /** API mode for evals: the run was checked against the daily quota as a whole and counts its own case runs. */
+    public ApiAgent.Result invokeNow(String tenant, String name, String version, ApiAgent.Request req) {
+        metering.check(tenant, 0);
+        return invoke(tenant, name, version, req, null, true);
+    }
+
+    private ApiAgent.Result invoke(String tenant, String name, String version, ApiAgent.Request req,
+                                   com.lazydevs.agents.runtime.model.DeltaSink sink, boolean inEval) {
+        AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.API);
         var res = ScopedValue.where(LlmCallContext.TENANT, tenant)
                 .call(() -> new ApiAgent(def.api(), router, kb -> kbs.get(tenant, kb), sanitizer).invoke(req, sink));
-        metering.recordAgentCall(tenant, res.trace().usage());
-        traces.save(tenant, "agent-" + name, res.trace().caseId(), res.trace(), null);
+        metering.recordAgentCall(tenant, res.trace().usage(), inEval);
+        traces.save(tenant, TRACE_SOURCE + name, res.trace().caseId(), res.trace(), null);
         return res;
     }
 
@@ -136,13 +150,13 @@ public class AgentRuntime {
         return out;
     }
 
-    /** Runs synchronously (used by evals). */
+    /** An agentic run for evals: synchronous, and metered like {@link #invokeNow}. */
     public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
         AgentDefinition def = catalog.require(tenant, name, version, AgentDefinition.AGENTIC);
-        metering.check(tenant, 1);
+        metering.check(tenant, 0);
         var agent = agentic(tenant, def, Set.of());
         var run = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> agent.run(task, new Cancellation()));
-        metering.recordAgentCall(tenant, run.trace().usage());
+        metering.recordAgentCall(tenant, run.trace().usage(), true);
         return run;
     }
 
@@ -169,8 +183,8 @@ public class AgentRuntime {
                         .call(() -> agent.run(task, cancellation, Set.of(), new LiveRun(events, id)));
                 status = run.status();
                 answer = run.answer();
-                metering.recordAgentCall(tenant, run.trace().usage());
-                traceId = traces.save(tenant, "agent-" + name, id, run.trace(), null);
+                metering.recordAgentCall(tenant, run.trace().usage(), false);
+                traceId = traces.save(tenant, TRACE_SOURCE + name, id, run.trace(), null);
             } catch (RuntimeException e) {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
             } finally {

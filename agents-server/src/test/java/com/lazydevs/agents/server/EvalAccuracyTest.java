@@ -52,7 +52,7 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:accuracy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "agents.api.token=test-admin-token-123456",
-        "agents.limits.case-runs-per-day=2000",
+        "agents.limits.case-runs-per-day=200",
         "agents.canary.tick-ms=3600000"})
 class EvalAccuracyTest {
 
@@ -348,5 +348,77 @@ class EvalAccuracyTest {
         assertThat(r.statusCode()).as(r.body()).isEqualTo(400);
         assertThat(r.body()).contains("did not record its input");
         assertThat(ws.resolve("datasets/older.jsonl")).doesNotExist();
+    }
+
+    @Test
+    void anEvalOnAnAgentIsCountedOnce() throws Exception {
+        model("test:metered", i -> "good");
+        String key = tenant("metered", "test:metered");
+        run(key, "plain-ten");
+        JsonNode day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("runs").asInt()).isEqualTo(1);
+        assertThat(day.path("caseRuns").asInt()).isEqualTo(10);
+        assertThat(day.path("inputTokens").asInt()).isEqualTo(100);
+        assertThat(day.path("outputTokens").asInt()).isEqualTo(20);
+        assertThat(day.path("agentCalls").asInt(-1)).isZero();
+
+        // A call from a product is an agent call, not an eval run.
+        ok("POST", "/agents/echo/invoke", key, "{\"prompt\":\"hello\"}");
+        day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("runs").asInt()).isEqualTo(1);
+        assertThat(day.path("caseRuns").asInt()).isEqualTo(10);
+        assertThat(day.path("agentCalls").asInt()).isEqualTo(1);
+        assertThat(day.path("inputTokens").asInt()).isEqualTo(110);
+    }
+
+    @Test
+    void usageOfOtherTargetsIsCountedOnceToo() throws Exception {
+        model("test:others", i -> "good");
+        String key = tenant("others", "test:others");
+        // An agent behind HTTP reports its own tokens; nothing else on the platform has seen them.
+        Files.writeString(ws.resolve("http.yaml"), """
+                name: http
+                dataset: datasets/ten.jsonl
+                target:
+                  type: http
+                  url: http://127.0.0.1:%d/v1/chat/completions
+                  request: {model: theirs, question: "{{input}}"}
+                  response: {output: /choices/0/message/content, inputTokens: /usage/prompt_tokens, outputTokens: /usage/completion_tokens}
+                scorers:
+                  - {name: says, type: contains}
+                """.formatted(provider.getAddress().getPort()));
+        assertThat(run(key, "http").at("/summary/passed").asInt()).isEqualTo(10);
+        JsonNode day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("runs").asInt()).isEqualTo(1);
+        assertThat(day.path("caseRuns").asInt()).isEqualTo(10);
+        assertThat(day.path("inputTokens").asInt()).isEqualTo(10_000);
+        assertThat(day.path("outputTokens").asInt()).isEqualTo(5_000);
+
+        // Scoring a stored trace of an agent call: the call was counted when it was made.
+        String call = ok("POST", "/agents/echo/invoke", key, "{\"prompt\":\"hello\"}").path("requestId").asString();
+        Files.writeString(ws.resolve("datasets/stored.jsonl"), "{\"id\":\"" + call + "\",\"input\":\"hello\",\"expectations\":{\"says\":[\"good\"]}}\n");
+        Files.writeString(ws.resolve("stored.yaml"), """
+                name: stored
+                dataset: datasets/stored.jsonl
+                target: {type: traces, options: {source: agent-echo}}
+                scorers:
+                  - {name: says, type: contains}
+                """);
+        assertThat(run(key, "stored").at("/summary/passed").asInt()).isEqualTo(1);
+        day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("runs").asInt()).isEqualTo(2);
+        assertThat(day.path("caseRuns").asInt()).isEqualTo(11);
+        assertThat(day.path("agentCalls").asInt()).isEqualTo(1);
+        assertThat(day.path("inputTokens").asInt()).isEqualTo(10_010);
+    }
+
+    @Test
+    void theDailyLimitIsReachedAtItsValueAndNotAtHalf() throws Exception {
+        model("test:quota", i -> "good");
+        String key = tenant("quota", "test:quota");
+        // The limit is 200 a day: five runs of 40 cases fit, and nothing after them does.
+        for (int i = 0; i < 5; i++) assertThat(run(key, "plain-forty").at("/summary/passed").asInt()).isEqualTo(40);
+        assertThat(call("POST", "/agents/echo/invoke", key, "{\"prompt\":\"one more\"}").statusCode()).isEqualTo(429);
+        assertThat(call("POST", "/gate", key, "{\"config\":\"plain-ten.yaml\"}").statusCode()).isEqualTo(429);
     }
 }
