@@ -5,7 +5,8 @@ import java.util.Map;
 
 /**
  * One case and trial after scoring. {@code outcome} separates a failed score from an error, which is no verdict at all:
- * the agent failed or timed out, or a scorer that counts could not check the answer.
+ * the agent failed or timed out, or a scorer that counts could not check the answer. The {@code weightedScore} of an error
+ * covers only the scorers that did give a verdict, and is 0 when none did: show the error, not the number.
  */
 public record CaseResult(String caseId, int trial, List<String> tags, String outcome, double weightedScore,
                          String gateFailed, Map<String, ScoreResult> scores, Trace trace) {

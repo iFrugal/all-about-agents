@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>Gates run first, then cheap scorers, then expensive ones. When a gate fails, expensive scorers are
  * skipped (no judge spend on a case that already failed). The case score is the weighted mean of the scorers
- * that ran. A case passes when no gate failed and the weighted score meets the pass threshold. An agent
+ * that gave a verdict; one that failed is left out. A case passes when no gate failed and the weighted score meets the pass threshold. An agent
  * error or timeout is recorded as an error, separate from a failed score, and so is a case that a scorer could not
  * check: a broken scorer says nothing about the agent's answer. Advisory scorers never change the outcome.
  */
@@ -99,7 +99,7 @@ public final class CaseScorer {
         double den = 0;
         for (ScorerSpec spec : specs) {
             ScoreResult r = results.get(spec.effectiveName());
-            if (r != null && r.counted() && !advisory.contains(spec.effectiveName())) {
+            if (r != null && r.counted() && !r.errored() && !advisory.contains(spec.effectiveName())) {
                 num += spec.effectiveWeight() * r.value();
                 den += spec.effectiveWeight();
             }

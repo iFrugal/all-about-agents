@@ -108,6 +108,16 @@ describe('an eval run whose scorer failed', () => {
     expect(screen.queryByText('0%')).toBeNull();
   });
 
+  it('has no score for a case without a verdict', async () => {
+    show('/evals/exp_1', '/evals/:id', <RunPage />, {
+      '/api/v1/experiments/{id}': run,
+      '/api/v1/experiments/{id}/results': [{ ...errored, outcome: 'error', weightedScore: 0 }],
+    });
+    const table = await screen.findByRole('table', { name: 'Cases' });
+    expect(within(table).getByRole('row', { name: /c1/ })).not.toHaveTextContent('%');
+    expect(within(table).getAllByText('Error')).toHaveLength(2);
+  });
+
   it('is marked in the list of runs', () => {
     render(
       <MemoryRouter>

@@ -52,7 +52,8 @@ public final class ConsoleReport {
             if (!filter.test(c)) {
                 continue;
             }
-            b.append(String.format("%-26s %-5d %-7s %-6.2f", trim(c.caseId(), 26), c.trial(), c.outcome(), c.weightedScore()));
+            b.append(String.format("%-26s %-5d %-7s %-6s", trim(c.caseId(), 26), c.trial(), c.outcome(),
+                    c.errored() ? "error" : String.format("%.2f", c.weightedScore())));
             String reason = c.trace().error() == null ? "" : c.trace().error();
             for (String s : scorers) {
                 ScoreResult v = c.scores().get(s);

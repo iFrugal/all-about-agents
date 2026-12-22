@@ -204,6 +204,7 @@ public class ReviewService {
         var ctx = new ScorerContext(uncached, cfg.judgeOrDefault());
         List<Agreement.Pair> pairs = new ArrayList<>();
         int flips = 0;
+        int errors = 0;
         Map<String, ExperimentResult> exps = new HashMap<>();
         for (Labeled l : labeled(tenant, key)) {
             ExperimentResult r = exps.computeIfAbsent(l.item().experimentId(), id -> results.find(tenant, id).orElse(null));
@@ -216,7 +217,8 @@ public class ReviewService {
                 continue;
             }
             ScoreResult now = scorer.score(c, cr.get().trace(), c.expectation(scorerName, spec.type()), spec.config(), ctx);
-            if (ScoreResult.ERROR.equals(now.label())) {
+            if (now.errored()) {
+                errors++;
                 continue;
             }
             if (now.passed() != l.item().judgePass()) {
@@ -224,7 +226,7 @@ public class ReviewService {
             }
             pairs.add(new Agreement.Pair(now.passed(), l.humanPass()));
         }
-        var detail = Json.object().put("verdictFlips", flips);
+        var detail = Json.object().put("verdictFlips", flips).put("errors", errors);
         latest(tenant, key).ifPresent(prev -> detail.put("previousKappa", prev.kappa()));
         return store(tenant, actor, key, Agreement.of(pairs), "recheck", detail);
     }

@@ -222,6 +222,26 @@ class EngineAndDriftTest {
     }
 
     @Test
+    void aScorerThatFailedIsLeftOutOfTheCaseScoreAndIsShownAsAnError() {
+        com.lazydevs.agents.eval.judge.JudgeGateway down = req -> {
+            throw new IllegalStateException("judge is down");
+        };
+        var specs = List.of(new com.lazydevs.agents.eval.config.ScorerSpec("answer", "exact", 1.0, null, null),
+                new com.lazydevs.agents.eval.config.ScorerSpec("judge", "llm_judge", 3.0, null, Json.parse("{\"rubric\":\"is it right?\"}")));
+        var ctx = new ScorerContext(down, new JudgeSpec("p", "m", null, null));
+        var scorer = new CaseScorer(ScorerRegistry.withBuiltins(), specs, 0.7, ctx);
+        var right = scorer.score(new EvalCase("a", Json.text("q"), Map.of("answer", Json.text("yes")), List.of()), TestData.trace(Json.text("yes"), List.of(), null));
+        assertThat(right.outcome()).isEqualTo(CaseResult.ERROR);
+        assertThat(right.weightedScore()).isEqualTo(1.0);
+
+        var run = outcomes("r", 1, 0, 0);
+        var shown = new ExperimentResult(run.id(), run.name(), run.startedAt(), run.finishedAt(), run.stamp(), run.trials(), run.passThreshold(),
+                run.experimentThreshold(), List.of(right), Summaries.of(List.of(right)));
+        String line = com.lazydevs.agents.eval.report.ConsoleReport.results(shown, r -> true).lines().skip(1).findFirst().orElseThrow();
+        assertThat(line).contains("judge is down").containsPattern("error +error ").doesNotContain("0.00", "1.00");
+    }
+
+    @Test
     void configSecretsComeFromEnvAndAreRedacted() {
         SecretRedactor red = new SecretRedactor();
         var loader = new ConfigLoader(k -> k.equals("AGENT_TOKEN") ? "tok-1234567890abcdef" : null, red);
