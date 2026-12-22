@@ -153,6 +153,8 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   edit) or rejects each one on the Suggested cases page, and only approved cases are appended, tagged `synthetic`.
 - **Judge ensembles**: an `llm_judge` scorer with `judges: [...]` asks several judge models and combines them
   (`combine: majority`, `mean` or `all`), recording each verdict and how far they agreed.
+  A judge that fails has no vote and no score. When fewer than half answer, or when `all` can no longer be shown to
+  hold, the score is an error.
 - **Failure clustering**: `GET /experiments/<id>/clusters` groups a run's failed cases by how they failed (run
   error, or which scorers failed) and by the words of their reasons, largest group first. Offline and deterministic,
   no model call. The eval run page shows the groups as Kinds of failure.

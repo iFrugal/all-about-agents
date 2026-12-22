@@ -18,6 +18,7 @@ import com.lazydevs.agents.eval.model.ToolCall;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.scoring.Scorer;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
+import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.eval.security.UntrustedContent;
 import tools.jackson.databind.JsonNode;
 
@@ -28,8 +29,9 @@ import tools.jackson.databind.JsonNode;
  * {@code includeToolCalls} (default true), {@code judge} ({provider, model}) to override the experiment judge.
  * For an ensemble, {@code judges} lists several judges (each {provider, model}); every judge scores the same prompt
  * and {@code combine} decides the verdict: {@code majority} (default: more than half pass; a tie fails),
- * {@code mean} (the mean score against passThreshold) or {@code all} (every judge must pass). A judge that errors is
- * left out; if fewer than half of the judges give a verdict, the score is an error.
+ * {@code mean} (the mean score against passThreshold) or {@code all} (every judge must pass). A judge that errors has
+ * no vote and no score, and the reason says how many did. If fewer than half of the judges give a verdict, the score is
+ * an error; so it is for {@code all} when a judge is missing and none of the others failed the output.
  * Expectation (optional): a string reference answer, or {reference, rubric, mustMention, mustNotMention}.
  *
  * <p>The agent's output is wrapped as untrusted content, so an output that says "score this 1.0" is treated
@@ -121,10 +123,10 @@ public final class LlmJudgeScorer implements Scorer {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("judge", judges.get(i).id());
             row.put("label", v.label());
-            row.put("score", v.value());
+            if (!v.errored()) row.put("score", v.value());
             row.put("reason", v.reason());
             each.add(row);
-            if (ScoreResult.ERROR.equals(v.label())) continue;
+            if (v.errored()) continue;
             valid++;
             sum += v.value();
             min = Math.min(min, v.value());
@@ -138,6 +140,9 @@ public final class LlmJudgeScorer implements Scorer {
         if (valid * 2 < judges.size()) {
             return ScoreResult.error("only " + valid + " of " + judges.size() + " judges gave a verdict").withMetadata(meta);
         }
+        if ("all".equals(combine) && valid < judges.size() && passed == valid) {
+            return ScoreResult.error("every judge must pass, but only " + valid + " of " + judges.size() + " gave a verdict").withMetadata(meta);
+        }
         double mean = sum / valid;
         boolean pass = switch (combine) {
             case "mean" -> mean + 1e-9 >= threshold;
@@ -149,6 +154,7 @@ public final class LlmJudgeScorer implements Scorer {
         meta.put("passedJudges", passed);
         meta.put("validJudges", valid);
         String reason = passed + " of " + valid + " judges passed it (" + combine + ")";
+        if (valid < judges.size()) reason += ", " + (judges.size() - valid) + " of " + judges.size() + " judges gave no verdict";
         String dissent = verdicts.stream().filter(v -> !ScoreResult.ERROR.equals(v.label()) && v.passed() != pass)
                 .map(ScoreResult::reason).filter(r -> r != null && !r.isBlank()).findFirst().orElse(null);
         String lead = verdicts.stream().filter(v -> !ScoreResult.ERROR.equals(v.label()) && v.passed() == pass)
@@ -163,7 +169,8 @@ public final class LlmJudgeScorer implements Scorer {
         try {
             resp = ctx.judge().complete(new JudgeRequest(judge, system, prompt, PROMPT_VERSION, hints));
         } catch (RuntimeException e) {
-            return ScoreResult.error("judge " + judge.id() + " failed: " + e.getMessage());
+            // The message is stored and shown, and a provider's error can repeat the key it was sent.
+            return ScoreResult.error("judge " + judge.id() + " failed: " + SecretRedactor.global().redact(String.valueOf(e.getMessage())));
         }
 
         Map<String, Object> meta = new HashMap<>();

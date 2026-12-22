@@ -82,7 +82,7 @@ class RateLimitedEvalTest {
             int status = 200;
             if ("down".equals(model)) {
                 status = 500;
-            } else if ("busy".equals(model) || "exhausted".equals(model) || !windows.computeIfAbsent(model, m -> new Window()).admit()) {
+            } else if ("busy".equals(model) || "exhausted".equals(model) || "exhausted-j".equals(model) || !windows.computeIfAbsent(model, m -> new Window()).admit()) {
                 status = 429;
             }
             String body;
@@ -95,7 +95,7 @@ class RateLimitedEvalTest {
                         .formatted(model, Json.write(Json.text(text)));
             } else if (status == 429) {
                 refused.computeIfAbsent(model, m -> new AtomicInteger()).incrementAndGet();
-                x.getResponseHeaders().add("Retry-After", "exhausted".equals(model) ? "120" : "1");
+                x.getResponseHeaders().add("Retry-After", model.startsWith("exhausted") ? "120" : "1");
                 body = "{\"error\":{\"code\":\"429\",\"message\":\"Requests have exceeded request rate limit of your current pricing tier.\"}}";
             } else {
                 body = "{\"error\":{\"message\":\"The server had an error\"}}";
@@ -213,6 +213,25 @@ class RateLimitedEvalTest {
         assertThat(r.at("/summary/scorerErrors").size()).as(r.toString()).isZero();
         assertThat(refused.get("windowed-both").get()).isPositive();
         assertThat(answered.get("windowed-both").get()).isEqualTo(24);
+    }
+
+    @Test
+    void everyJudgeOfAnEnsembleWaitsAndOneThatGivesUpIsAnError() throws Exception {
+        config("ensemble", "twelve", "{type: agent, retries: 0, options: {agent: worker}}", """
+                  - {name: pair, type: llm_judge, config: {rubric: "Is it clear?", judges: [{provider: local, model: windowed-a}, {provider: local, model: windowed-b}]}}
+                  - {name: most, type: llm_judge, config: {rubric: "Is it right?", judges: [{provider: local, model: windowed-a}, {provider: local, model: windowed-b}, {provider: local, model: exhausted-j}]}}
+                  - {name: few, type: llm_judge, config: {rubric: "Is it kind?", judges: [{provider: local, model: windowed-a}, {provider: local, model: exhausted-j}, {provider: local, model: down}]}}
+                """);
+        String key = tenant("ensemble", "local:windowed-worker");
+        JsonNode r = run(key, "ensemble");
+        assertThat(r.at("/summary/errors").asInt()).as(results(key, r).toString()).isZero();
+        assertThat(refused.get("windowed-a").get()).isPositive();
+        assertThat(answered.get("windowed-b").get()).isEqualTo(24);
+        // Only the ensemble with too few verdicts failed, and it is counted per case.
+        assertThat(r.at("/summary/scorerErrors").propertyNames()).containsExactly("few");
+        assertThat(r.at("/summary/scorerErrors/few/errors").asInt()).isEqualTo(12);
+        assertThat(r.at("/summary/scorerMeans/pair").asDouble()).isEqualTo(1.0);
+        assertThat(r.at("/summary/scorerMeans/most").asDouble()).as("no score of 0 for the judge that gave up").isEqualTo(1.0);
     }
 
     @Test

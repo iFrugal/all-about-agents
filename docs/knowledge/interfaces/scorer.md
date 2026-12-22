@@ -19,5 +19,8 @@ Either way `Summary.scorerErrors` records per scorer how many case runs it faile
 `llm_judge` takes `judges: [{provider, model}, ...]` and `combine: majority | mean | all` (default `majority`; a tie fails).
 Each judge scores the same prompt, and the score records each judge's verdict and the agreement.
 A judge that fails, also one that stayed rate limited, is left out: it is neither a vote nor a score of 0.
+The verdict then comes from the judges that answered, and its reason says how many did not.
 When fewer than half of the judges answer, the score is an error.
+With `all` it is also an error when a judge is missing and none of the others failed the output, because not every judge passed it.
+Every judge waits for rate limits on its own, each up to `agents.llm.limits.eval-max-wait` in an eval.
 Calibration keys an ensemble by all its judge ids, so changing a member asks for a fresh calibration.

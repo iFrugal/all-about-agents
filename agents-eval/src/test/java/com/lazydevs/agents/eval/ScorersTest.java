@@ -194,4 +194,35 @@ class ScorersTest {
         assertThat(mostlyBroken.label()).isEqualTo(ScoreResult.ERROR);
         assertThat(mostlyBroken.reason()).isEqualTo("only 1 of 3 judges gave a verdict");
     }
+
+    @Test
+    void aJudgeThatFailedIsNeitherAVoteNorAScore() {
+        com.lazydevs.agents.eval.judge.JudgeGateway scripted = req -> switch (req.judge().model()) {
+            case "good" -> new com.lazydevs.agents.eval.judge.JudgeResponse("{\"reasoning\":\"Right.\",\"score\":0.9}", "a", false);
+            case "bad" -> new com.lazydevs.agents.eval.judge.JudgeResponse("{\"reasoning\":\"Wrong.\",\"score\":0.1}", "b", false);
+            default -> throw new IllegalStateException("rate limited, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123");
+        };
+        var sctx = new ScorerContext(scripted, JudgeSpec.OFFLINE);
+        var t = TestData.trace(Json.text("Refund issued."), List.of(), null);
+        java.util.function.BiFunction<String, List<String>, ScoreResult> score = (combine, models) -> {
+            var config = Json.object().put("rubric", "Right?").put("combine", combine);
+            var judges = config.putArray("judges");
+            models.forEach(m -> judges.addObject().put("provider", "p").put("model", m));
+            return reg.get("llm_judge").score(TestData.evalCase("x", "llm_judge", Json.object()), t, null, config, sctx);
+        };
+        // The mean covers the judges that answered, and the reason says that one did not.
+        var mean = score.apply("mean", List.of("good", "good", "limited"));
+        assertThat(mean.passed()).isTrue();
+        assertThat(mean.value()).isEqualTo(0.9);
+        assertThat(mean.reason()).contains("1 of 3 judges gave no verdict");
+        // "all" cannot be met while a judge is missing, but one that says no settles it.
+        assertThat(score.apply("all", List.of("good", "good", "limited")).label()).isEqualTo(ScoreResult.ERROR);
+        assertThat(score.apply("all", List.of("good", "bad", "limited")).label()).isEqualTo(ScoreResult.FAIL);
+        // The member that failed is an error without a score, and its message does not repeat a key.
+        String each = Json.write(mean.metadata().get("judges"));
+        assertThat(Json.parse(each).get(2).path("label").asString()).isEqualTo("error");
+        assertThat(Json.parse(each).get(2).has("score")).isFalse();
+        assertThat(each).doesNotContain("abcdefghijklmnop");
+        assertThat(score.apply("majority", List.of("limited")).reason()).contains("rate limited").doesNotContain("abcdefghijklmnop");
+    }
 }
