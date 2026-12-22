@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.runtime.agentic.RunStatus;
+
 import com.lazydevs.agents.api.agent.AgentDefinition;
 import com.lazydevs.agents.providers.ModelCatalog;
 
@@ -156,7 +158,8 @@ public class AgentRuntime {
         events.publish(id, "started", Json.object().put("agent", agentRef));
         audit.record(tenant, actor, "agent.run", agentRef, Json.object().put("run", id));
         executor.submit(id, cancellation -> {
-            String status = "failed", answer = null, traceId = null;
+            RunStatus status = RunStatus.FAILED;
+            String answer = null, traceId = null;
             try {
                 // Approvals wait in the inbox, unless a custom ApprovalHandler bean replaced the default.
                 ApprovalHandler handler = approvals == ApprovalHandler.DENY_ALL
@@ -172,7 +175,7 @@ public class AgentRuntime {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
             } finally {
                 runs.finished(id, status, answer, traceId);
-                events.publish(id, RunEvents.FINISHED, Json.object().put("status", status).put("answer", answer).put("traceId", traceId));
+                events.publish(id, RunEvents.FINISHED, Json.object().put("status", status.value()).put("answer", answer).put("traceId", traceId));
             }
         });
         return id;

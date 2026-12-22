@@ -12,6 +12,11 @@ which the release workflow requires before it will publish that version.
 - LLM rate limits from configuration: requests and tokens per minute per provider, model and tenant, calls in flight,
   and the provider's 429 Retry-After, for every model call including judges and simulated users.
 - Web requests run on virtual threads, with an explicit database pool size.
+- All SQL is behind store interfaces with contract tests (usage, audit, API keys, review, schedules and alerts,
+  retention); the server no longer touches JDBC, and an architecture test enforces it. The audit chain is now
+  protected against forks by a unique index, so concurrent writers on several servers keep one chain per tenant.
+- Canary schedules run for every tenant, not only the default one.
+- Run statuses are typed (`RunStatus`); the API still sends the same lower-case values.
 - Tests run on real Postgres when `AGENTS_TEST_PG_URL` is set, and CI runs them on Postgres 16 and 17.
 - Fixed: two queries failed on Postgres (untyped null parameters) while passing on H2: listing traces by source and
   listing review items by status.

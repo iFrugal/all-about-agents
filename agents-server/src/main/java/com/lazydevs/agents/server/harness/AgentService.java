@@ -30,7 +30,7 @@ public class AgentService {
     public record RunState(String id, String agent, String status, String answer, String traceId,
                            java.sql.Timestamp createdAt, java.sql.Timestamp finishedAt) {
         static RunState of(AgentRunStore.RunState s) {
-            return new RunState(s.id(), s.agent(), s.status(), s.answer(), s.traceId(), s.createdAt(), s.finishedAt());
+            return new RunState(s.id(), s.agent(), s.status().value(), s.answer(), s.traceId(), s.createdAt(), s.finishedAt());
         }
     }
 

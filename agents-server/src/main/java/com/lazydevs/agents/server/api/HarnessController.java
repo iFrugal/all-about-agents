@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.api;
 
+import com.lazydevs.agents.runtime.agentic.RunStatus;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -152,7 +154,7 @@ public class HarnessController {
         Principal p = Principal.of(req).require(Role.EDITOR);
         if (body.task() == null || body.task().isBlank()) throw new IllegalArgumentException("task is required");
         String id = agents.start(p.tenant(), p.actor(), name, body.version(), body.task(), body.groups() == null ? Set.of() : body.groups());
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(new RunStarted(id, "running"));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(new RunStarted(id, RunStatus.RUNNING.value()));
     }
 
     public record RunStarted(String runId, String status) {}

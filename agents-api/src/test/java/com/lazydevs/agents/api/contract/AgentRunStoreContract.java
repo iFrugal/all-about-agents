@@ -1,5 +1,7 @@
 package com.lazydevs.agents.api.contract;
 
+import com.lazydevs.agents.runtime.agentic.RunStatus;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -15,16 +17,16 @@ public abstract class AgentRunStoreContract {
     void tracksStatusUntilFinished() {
         AgentRunStore s = newStore();
         s.started("r1", "t1", "helper@1", "alice");
-        assertThat(s.find("t1", "r1").orElseThrow().status()).isEqualTo("running");
-        s.status("r1", "waiting_approval");
-        assertThat(s.find("t1", "r1").orElseThrow().status()).isEqualTo("waiting_approval");
-        s.status("r1", "running");
-        s.finished("r1", "ok", "done", "tr_1");
+        assertThat(s.find("t1", "r1").orElseThrow().status()).isEqualTo(RunStatus.RUNNING);
+        s.status("r1", RunStatus.WAITING_APPROVAL);
+        assertThat(s.find("t1", "r1").orElseThrow().status()).isEqualTo(RunStatus.WAITING_APPROVAL);
+        s.status("r1", RunStatus.RUNNING);
+        s.finished("r1", RunStatus.OK, "done", "tr_1");
         var done = s.find("t1", "r1").orElseThrow();
-        assertThat(done.status()).isEqualTo("ok");
+        assertThat(done.status()).isEqualTo(RunStatus.OK);
         assertThat(done.finishedAt()).isNotNull();
-        s.status("r1", "running");
-        assertThat(s.find("t1", "r1").orElseThrow().status()).as("a finished run keeps its result").isEqualTo("ok");
+        s.status("r1", RunStatus.RUNNING);
+        assertThat(s.find("t1", "r1").orElseThrow().status()).as("a finished run keeps its result").isEqualTo(RunStatus.OK);
     }
 
     @Test

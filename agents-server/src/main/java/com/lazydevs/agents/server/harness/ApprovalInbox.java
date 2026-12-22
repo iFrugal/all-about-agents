@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.harness;
 
+import com.lazydevs.agents.runtime.agentic.RunStatus;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,8 +41,6 @@ import com.lazydevs.agents.server.tenancy.PlatformAudit;
 @Service
 public class ApprovalInbox {
 
-    public static final String WAITING = "waiting_approval";
-    public static final String RUNNING = "running";
     private static final int MAX_ARGUMENTS = 8000;
 
     private final ApprovalStore store;
@@ -98,7 +98,7 @@ public class ApprovalInbox {
         CompletableFuture<Status> decided = new CompletableFuture<>();
         waiting.put(id, decided);
         store.create(a);
-        runs.status(runId, WAITING);
+        runs.status(runId, RunStatus.WAITING_APPROVAL);
         audit.record(tenant, "agent:" + agent, "approval.requested", id, Json.object().put("run", runId).put("tool", r.tool()));
         events.publish(runId, "approval_requested", Json.object().put("approvalId", id).put("tool", r.tool())
                 .put("sideEffect", a.sideEffect()).put("reason", r.reason()).put("arguments", args).put("expiresAt", a.expiresAt().toString()));
@@ -112,7 +112,7 @@ public class ApprovalInbox {
             return false;
         } finally {
             waiting.remove(id);
-            runs.status(runId, RUNNING);
+            runs.status(runId, RunStatus.RUNNING);
             events.publish(runId, "approval_decided", Json.object().put("approvalId", id).put("status", outcome.value()));
         }
     }

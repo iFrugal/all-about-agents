@@ -19,6 +19,7 @@ import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.runtime.agentic.AgentSpec;
 import com.lazydevs.agents.runtime.agentic.AgenticAgent;
+import com.lazydevs.agents.runtime.agentic.RunStatus;
 import com.lazydevs.agents.runtime.agentic.Cancellation;
 import com.lazydevs.agents.runtime.agentic.RunListener;
 import com.lazydevs.agents.runtime.api.ApiAgent;
@@ -138,12 +139,12 @@ class StreamingAndLimitsTest {
             @Override public void modelDone(String m, int calls) { events.add("model " + m + " " + calls); }
             @Override public void toolCall(String tool, tools.jackson.databind.JsonNode args) { events.add("call " + tool); }
             @Override public void toolResult(String tool, boolean ok, String decision) { events.add("result " + tool + " " + decision); }
-            @Override public void finished(String status, String answer) { events.add("finished " + status); }
+            @Override public void finished(RunStatus status, String answer) { events.add("finished " + status.value()); }
         };
         var run = new AgenticAgent(new AgentSpec("a", "1", "x", RouteSpec.of("m"), null, List.of(KbTool.NAME), null, 4, null, null, null),
                 new ModelRouter(Map.of("m", model)), () -> HarnessTest.toolbox(HarnessTest.kb(), new ArrayList<>()), HarnessTest.SANITIZER)
                 .run("refunds?", new Cancellation(), Set.of(), listener);
-        assertThat(run.status()).isEqualTo(AgenticAgent.OK);
+        assertThat(run.status()).isEqualTo(RunStatus.OK);
         assertThat(events).containsSubsequence("step 1", "model m 1", "call kb_search", "result kb_search allowed", "step 2",
                 "model m 0", "finished ok");
         assertThat(String.join("", events.stream().filter(e -> e.startsWith("text ")).map(e -> e.substring(5)).toList()))

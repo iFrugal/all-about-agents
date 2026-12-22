@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.tenancy;
 
+import com.lazydevs.agents.api.store.ApiKeyStore;
+
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -7,7 +9,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 import com.lazydevs.agents.eval.json.Json;
@@ -21,11 +22,11 @@ public class ApiKeyService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final JdbcClient jdbc;
+    private final ApiKeyStore keys;
     private final PlatformAudit audit;
 
-    public ApiKeyService(JdbcClient jdbc, PlatformAudit audit) {
-        this.jdbc = jdbc;
+    public ApiKeyService(ApiKeyStore keys, PlatformAudit audit) {
+        this.keys = keys;
         this.audit = audit;
     }
 
@@ -39,8 +40,7 @@ public class ApiKeyService {
         RANDOM.nextBytes(b);
         String key = "aag_" + HexFormat.of().formatHex(b);
         String id = "key_" + HexFormat.of().formatHex(b, 0, 6);
-        jdbc.sql("insert into api_keys (id, tenant_id, name, role, key_hash, prefix) values (?, ?, ?, ?, ?, ?)")
-                .params(id, tenant, name, role.name(), Json.sha256(key), key.substring(0, 10)).update();
+        keys.create(id, tenant, name, role.name(), Json.sha256(key), key.substring(0, 10));
         audit.record(tenant, actor, "api_key.create", id, Json.object().put("name", name).put("role", role.name()));
         return new Created(id, key);
     }
@@ -49,18 +49,13 @@ public class ApiKeyService {
         if (key == null || !key.startsWith("aag_") || key.length() > 100) {
             return Optional.empty();
         }
-        var row = jdbc.sql("select id, tenant_id, role, name from api_keys where key_hash = ? and revoked_at is null")
-                .param(Json.sha256(key))
-                .query((rs, i) -> new Principal(rs.getString(2), Role.valueOf(rs.getString(3)), rs.getString(1), rs.getString(4)))
-                .optional();
-        row.ifPresent(p -> jdbc.sql("update api_keys set last_used_at = ? where id = ?").params(Timestamp.from(Instant.now()), p.keyId()).update());
+        var row = keys.findActive(Json.sha256(key)).map(k -> new Principal(k.tenant(), Role.valueOf(k.role()), k.id(), k.name()));
+        row.ifPresent(p -> keys.touch(p.keyId(), Instant.now()));
         return row;
     }
 
     public void revoke(String tenant, String id, String actor) {
-        int n = jdbc.sql("update api_keys set revoked_at = ? where tenant_id = ? and id = ? and revoked_at is null")
-                .params(Timestamp.from(Instant.now()), tenant, id).update();
-        if (n == 0) {
+        if (!keys.revoke(tenant, id, Instant.now())) {
             throw new IllegalArgumentException("no active key " + id);
         }
         audit.record(tenant, actor, "api_key.revoke", id, null);
@@ -70,7 +65,7 @@ public class ApiKeyService {
     public record KeyRow(String id, String name, Role role, String prefix, Timestamp createdAt, Timestamp revokedAt, Timestamp lastUsedAt) {}
 
     public List<KeyRow> list(String tenant) {
-        return jdbc.sql("select id, name, role, prefix, created_at, revoked_at, last_used_at from api_keys where tenant_id = ? order by created_at")
-                .param(tenant).query(KeyRow.class).list();
+        return keys.list(tenant).stream()
+                .map(k -> new KeyRow(k.id(), k.name(), Role.valueOf(k.role()), k.prefix(), k.createdAt(), k.revokedAt(), k.lastUsedAt())).toList();
     }
 }

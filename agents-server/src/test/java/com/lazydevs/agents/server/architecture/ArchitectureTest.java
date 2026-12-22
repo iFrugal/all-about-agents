@@ -39,21 +39,10 @@ class ArchitectureTest {
             .and().haveNameNotMatching("com\\.lazydevs\\.agents\\.server\\.cli\\.DemoCommand(\\$.*)?")
             .should().dependOnClassesThat().resideInAPackage("com.lazydevs.agents.demo..");
 
-    /**
-     * New code reaches the database only through a store interface. The classes listed here predate that rule and
-     * still hold SQL; they move behind store interfaces when they are next reworked.
-     */
+    /** Services reach the database only through store interfaces; SQL lives in the JDBC store module. */
     @ArchTest
     static final ArchRule sqlOnlyInStores = noClasses().that().resideInAPackage("com.lazydevs.agents.server..")
-            .and().resideOutsideOfPackage("..store.jdbc..")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.tenancy.ApiKeyService")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.tenancy.PlatformAudit")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.platform.Metering")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.platform.Retention")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.review.ReviewService")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.canary.AlertSink")
-            .and().doNotHaveFullyQualifiedName("com.lazydevs.agents.server.canary.CanaryService")
-            .should().dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.simple.JdbcClient");
+            .should().dependOnClassesThat().resideInAPackage("org.springframework.jdbc..");
 
     @ArchTest
     static final ArchRule servicesUseStoreInterfacesNotJdbcClasses = noClasses().that().resideInAPackage("com.lazydevs.agents.server..")

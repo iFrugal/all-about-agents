@@ -1,5 +1,7 @@
 package com.lazydevs.agents.server.review;
 
+import com.lazydevs.agents.api.store.ReviewStore;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,7 +11,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,8 +39,8 @@ import com.lazydevs.agents.eval.scoring.builtin.LlmJudgeScorer;
 @Service
 public class ReviewService {
 
-    public static final String OPEN = "open";
-    public static final String LABELED = "labeled";
+    public static final String OPEN = ReviewStore.Status.OPEN.value();
+    public static final String LABELED = ReviewStore.Status.LABELED.value();
 
     public record Item(String id, String experimentId, String caseId, int trial, String scorer, String judgeKey,
                        boolean judgePass, Double judgeValue, String reason, String status, String reasoning) {}
@@ -47,18 +48,18 @@ public class ReviewService {
     public record Calibration(String judgeKey, int n, double accuracy, double kappa, boolean canGate, String kind,
                               java.sql.Timestamp createdAt) {}
 
-    private final JdbcClient jdbc;
+    private final ReviewStore store;
     private final ResultStore results;
     private final PlatformAudit audit;
     private final double threshold;
     private final int minItems;
     private final boolean require;
 
-    public ReviewService(JdbcClient jdbc, ResultStore results, PlatformAudit audit,
+    public ReviewService(ReviewStore store, ResultStore results, PlatformAudit audit,
                          @Value("${agents.calibration.kappa-threshold:0.7}") double threshold,
                          @Value("${agents.calibration.min-items:30}") int minItems,
                          @Value("${agents.calibration.required:true}") boolean require) {
-        this.jdbc = jdbc;
+        this.store = store;
         this.results = results;
         this.audit = audit;
         this.threshold = threshold;
@@ -106,14 +107,10 @@ public class ReviewService {
                 if (reason == null) {
                     continue;
                 }
-                int n = jdbc.sql("""
-                        insert into review_items (id, tenant_id, experiment_id, case_id, trial, scorer, judge_key, judge_pass, judge_value, reason)
-                        select ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from review_items
-                          where tenant_id = ? and experiment_id = ? and case_id = ? and trial = ? and scorer = ?)""")
-                        .params(newId("rv_"), tenant, experimentId, c.caseId(), c.trial(), e.getKey(), e.getValue(), s.passed(), s.value(), reason,
-                                tenant, experimentId, c.caseId(), c.trial(), e.getKey())
-                        .update();
-                added += n;
+                if (store.enqueue(tenant, new ReviewStore.Item(newId("rv_"), experimentId, c.caseId(), c.trial(), e.getKey(), e.getValue(),
+                        s.passed(), s.value(), reason, ReviewStore.Status.OPEN))) {
+                    added++;
+                }
             }
         }
         audit.record(tenant, actor, "review.enqueue", experimentId, Json.object().put("added", added));
@@ -128,14 +125,13 @@ public class ReviewService {
     }
 
     public List<Item> queue(String tenant, String status, int limit) {
-        return jdbc.sql("""
-                select id, experiment_id, case_id, trial, scorer, judge_key, judge_pass, judge_value, reason, status
-                from review_items where tenant_id = ? and (cast(? as varchar) is null or status = ?) order by created_at, id limit ?""")
-                .params(tenant, status, status, limit)
-                .query((rs, i) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5),
-                        rs.getString(6), rs.getBoolean(7), rs.getObject(8) == null ? null : rs.getDouble(8), rs.getString(9),
-                        rs.getString(10), null))
-                .list();
+        ReviewStore.Status st = status == null ? null : ReviewStore.Status.of(status);
+        return store.list(tenant, st, limit).stream().map(ReviewService::of).toList();
+    }
+
+    private static Item of(ReviewStore.Item i) {
+        return new Item(i.id(), i.experimentId(), i.caseId(), i.trial(), i.scorer(), i.judgeKey(), i.judgePass(), i.judgeValue(), i.reason(),
+                i.status().value(), null);
     }
 
     /** One item with what a reviewer needs: the judge's reasoning and the trace. */
@@ -146,11 +142,10 @@ public class ReviewService {
                          tools.jackson.databind.JsonNode endState, List<Label> labels) {}
 
     public Optional<Detail> detail(String tenant, String id) {
-        return queue(tenant, null, 100_000).stream().filter(i -> i.id().equals(id)).findFirst().map(i -> {
+        return store.find(tenant, id).map(ReviewService::of).map(i -> {
             CaseResult c = results.find(tenant, i.experimentId()).flatMap(r -> r.results().stream()
                     .filter(x -> x.caseId().equals(i.caseId()) && x.trial() == i.trial()).findFirst()).orElse(null);
-            var labels = jdbc.sql("select actor, human_pass, comment, created_at from labels where tenant_id = ? and item_id = ? order by created_at")
-                    .params(tenant, id).query(Label.class).list();
+            var labels = store.labels(tenant, id).stream().map(l -> new Label(l.actor(), l.humanPass(), l.comment(), l.createdAt())).toList();
             return c == null ? new Detail(i, null, null, null, List.of(), null, labels)
                     : new Detail(i, c.scores().get(i.scorer()), asked(c), c.trace().output(), c.trace().toolCalls(), c.trace().endState(), labels);
         });
@@ -161,17 +156,11 @@ public class ReviewService {
     }
 
     /** Records a reviewer's verdict. One label per reviewer per item; labeling again replaces it. */
-    @Transactional
     public void label(String tenant, String actor, String itemId, boolean humanPass, String comment) {
-        int exists = jdbc.sql("select count(*) from review_items where tenant_id = ? and id = ?").params(tenant, itemId).query(Integer.class).single();
-        if (exists == 0) {
+        String c = comment == null ? null : comment.length() > 4000 ? comment.substring(0, 4000) : comment;
+        if (!store.label(tenant, itemId, newId("lb_"), actor, humanPass, c)) {
             throw new IllegalArgumentException("no review item " + itemId);
         }
-        String c = comment == null ? null : comment.length() > 4000 ? comment.substring(0, 4000) : comment;
-        jdbc.sql("delete from labels where tenant_id = ? and item_id = ? and actor = ?").params(tenant, itemId, actor).update();
-        jdbc.sql("insert into labels (id, tenant_id, item_id, actor, human_pass, comment) values (?, ?, ?, ?, ?, ?)")
-                .params(newId("lb_"), tenant, itemId, actor, humanPass, c).update();
-        jdbc.sql("update review_items set status = ? where tenant_id = ? and id = ?").params(LABELED, tenant, itemId).update();
         audit.record(tenant, actor, "label.put", itemId, Json.object().put("pass", humanPass));
     }
 
@@ -182,12 +171,9 @@ public class ReviewService {
     /** Labeled items for a judge; with several reviewers, the majority label (ties count as fail). */
     List<Labeled> labeled(String tenant, String judgeKey) {
         Map<String, int[]> votes = new HashMap<>();
-        jdbc.sql("select l.item_id, l.human_pass from labels l join review_items r on r.id = l.item_id and r.tenant_id = l.tenant_id where l.tenant_id = ? and r.judge_key = ?")
-                .params(tenant, judgeKey).query((rs, i) -> {
-                    int[] v = votes.computeIfAbsent(rs.getString(1), x -> new int[2]);
-                    v[rs.getBoolean(2) ? 0 : 1]++;
-                    return null;
-                }).list();
+        for (var l : store.labelsForJudge(tenant, judgeKey)) {
+            votes.computeIfAbsent(l.getKey(), x -> new int[2])[l.getValue() ? 0 : 1]++;
+        }
         List<Labeled> out = new ArrayList<>();
         for (Item i : queue(tenant, LABELED, 100_000)) {
             int[] v = votes.get(i.id());
@@ -248,20 +234,21 @@ public class ReviewService {
         var d = detail == null ? Json.object() : detail;
         d.put("bothPass", a.bothPass()).put("bothFail", a.bothFail()).put("judgePassHumanFail", a.judgePassHumanFail())
                 .put("judgeFailHumanPass", a.judgeFailHumanPass()).put("threshold", threshold).put("minItems", minItems);
-        jdbc.sql("insert into calibrations (id, tenant_id, judge_key, n, accuracy, kappa, can_gate, kind, detail_json) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(newId("cal_"), tenant, key, a.n(), a.accuracy(), a.kappa(), ok, kind, Json.write(d)).update();
+        store.saveCalibration(tenant, newId("cal_"), new ReviewStore.Calibration(key, a.n(), a.accuracy(), a.kappa(), ok, kind, Json.write(d), null));
         audit.record(tenant, actor, "calibration." + kind, key, Json.object().put("n", a.n()).put("kappa", a.kappa()).put("canGate", ok));
         return new Calibration(key, a.n(), a.accuracy(), a.kappa(), ok, kind, null);
     }
 
     public Optional<Calibration> latest(String tenant, String judgeKey) {
-        return jdbc.sql("select judge_key, n, accuracy, kappa, can_gate, kind, created_at from calibrations where tenant_id = ? and judge_key = ? order by created_at desc, id desc limit 1")
-                .params(tenant, judgeKey).query(Calibration.class).optional();
+        return store.latestCalibration(tenant, judgeKey).map(ReviewService::of);
     }
 
     public List<Calibration> calibrations(String tenant) {
-        return jdbc.sql("select judge_key, n, accuracy, kappa, can_gate, kind, created_at from calibrations where tenant_id = ? order by created_at desc limit 200")
-                .param(tenant).query(Calibration.class).list();
+        return store.calibrations(tenant, 200).stream().map(ReviewService::of).toList();
+    }
+
+    private static Calibration of(ReviewStore.Calibration c) {
+        return new Calibration(c.judgeKey(), c.n(), c.accuracy(), c.kappa(), c.canGate(), c.kind(), c.createdAt());
     }
 
     /**

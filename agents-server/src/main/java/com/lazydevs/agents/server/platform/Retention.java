@@ -1,16 +1,13 @@
 package com.lazydevs.agents.server.platform;
 
-import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import com.lazydevs.agents.api.store.RetentionStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 
 /**
@@ -22,14 +19,14 @@ import com.lazydevs.agents.server.tenancy.PlatformAudit;
 @Service
 public class Retention {
 
-    private final JdbcClient jdbc;
+    private final RetentionStore store;
     private final PlatformAudit audit;
     private final int traceDays;
     private final int experimentDays;
 
-    public Retention(JdbcClient jdbc, PlatformAudit audit, @Value("${agents.retention.trace-days:30}") int traceDays,
+    public Retention(RetentionStore store, PlatformAudit audit, @Value("${agents.retention.trace-days:30}") int traceDays,
                      @Value("${agents.retention.experiment-days:0}") int experimentDays) {
-        this.jdbc = jdbc;
+        this.store = store;
         this.audit = audit;
         this.traceDays = traceDays;
         this.experimentDays = experimentDays;
@@ -39,35 +36,23 @@ public class Retention {
 
     /** What a purge would delete now, without deleting it. */
     public Plan plan(String tenant, Instant now) {
-        int t = traceDays <= 0 ? 0 : jdbc.sql("select count(*) from traces where tenant_id = ? and received_at < ?")
-                .params(tenant, ts(now, traceDays)).query(Integer.class).single();
-        int e = experimentDays <= 0 ? 0 : jdbc.sql("select count(*) from experiments e where " + EXPERIMENT_FILTER)
-                .params(tenant, ts(now, experimentDays)).query(Integer.class).single();
+        int t = traceDays <= 0 ? 0 : store.countTraces(tenant, cut(now, traceDays));
+        int e = experimentDays <= 0 ? 0 : store.countExperiments(tenant, cut(now, experimentDays));
         return new Plan(tenant, t, e);
     }
 
-    private static final String EXPERIMENT_FILTER = """
-            e.tenant_id = ? and e.created_at < ?
-              and not exists (select 1 from baselines b where b.tenant_id = e.tenant_id and b.experiment_id = e.id)
-              and not exists (select 1 from review_items r join labels l on l.item_id = r.id
-                              where r.tenant_id = e.tenant_id and r.experiment_id = e.id)""";
-
-    @Transactional
     public Plan purge(String tenant, String actor, Instant now) {
-        int t = traceDays <= 0 ? 0 : jdbc.sql("delete from traces where tenant_id = ? and received_at < ?")
-                .params(tenant, ts(now, traceDays)).update();
-        int e = 0;
-        if (experimentDays > 0) {
-            Timestamp cut = ts(now, experimentDays);
-            jdbc.sql("delete from review_items r where r.tenant_id = ? and r.experiment_id in (select e.id from experiments e where "
-                    + EXPERIMENT_FILTER + ")").params(tenant, tenant, cut).update();
-            e = jdbc.sql("delete from experiments e where " + EXPERIMENT_FILTER).params(tenant, cut).update();
-        }
+        int t = traceDays <= 0 ? 0 : store.purgeTraces(tenant, cut(now, traceDays));
+        int e = experimentDays <= 0 ? 0 : store.purgeExperiments(tenant, cut(now, experimentDays));
         if (t + e > 0) {
             audit.record(tenant, actor, "retention.purge", tenant,
                     com.lazydevs.agents.eval.json.Json.object().put("traces", t).put("experiments", e));
         }
         return new Plan(tenant, t, e);
+    }
+
+    private static Instant cut(Instant now, int days) {
+        return now.minus(java.time.Duration.ofDays(days));
     }
 
     /** Daily at 03:15 server time, in the server process only. */
@@ -79,7 +64,7 @@ public class Retention {
     }
 
     List<String> tenants() {
-        return jdbc.sql("select distinct tenant_id from experiments union select distinct tenant_id from traces").query(String.class).list();
+        return store.tenants();
     }
 
     /** Days to keep data; 0 means keep forever. */
@@ -87,9 +72,5 @@ public class Retention {
 
     public Settings settings() {
         return new Settings(traceDays, experimentDays);
-    }
-
-    private static Timestamp ts(Instant now, int days) {
-        return Timestamp.from(now.minus(Duration.ofDays(days)));
     }
 }

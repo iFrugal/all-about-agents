@@ -32,13 +32,7 @@ import tools.jackson.databind.JsonNode;
  */
 public final class AgenticAgent {
 
-    public static final String OK = "ok";
-    public static final String STEP_LIMIT = "step_limit";
-    public static final String BUDGET = "budget";
-    public static final String CANCELLED = "cancelled";
-    public static final String FAILED = "failed";
-
-    public record Run(String status, String answer, Trace trace) {}
+    public record Run(RunStatus status, String answer, Trace trace) {}
 
     private final AgentSpec spec;
     private final ModelRouter router;
@@ -85,14 +79,14 @@ public final class AgenticAgent {
                 + "If a tool call is refused, do not try to get around the refusal; explain what you could not do.";
         List<ChatMessage> messages = new ArrayList<>(List.of(ChatMessage.system(system), ChatMessage.user(task)));
 
-        String status = STEP_LIMIT;
+        RunStatus status = RunStatus.STEP_LIMIT;
         String answer = null;
         String error = null;
         for (int step = 1; step <= spec.maxStepsOrDefault(); step++) {
-            if (cancel.cancelled()) { status = CANCELLED; break; }
+            if (cancel.cancelled()) { status = RunStatus.CANCELLED; break; }
             var u = rec.usage();
             if (u.inputTokens() + u.outputTokens() >= spec.maxTokensOrDefault() || u.costUsd() >= spec.maxCostOrDefault()) {
-                status = BUDGET;
+                status = RunStatus.BUDGET;
                 error = "budget reached: " + (u.inputTokens() + u.outputTokens()) + " tokens, $" + String.format("%.4f", u.costUsd());
                 break;
             }
@@ -106,7 +100,7 @@ public final class AgenticAgent {
                 stream.flush();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
-                status = FAILED;
+                status = RunStatus.FAILED;
                 error = e.getMessage();
                 break;
             }
@@ -116,7 +110,7 @@ public final class AgenticAgent {
                 var clean = sanitizer.sanitize(r.reply().text());
                 rec.events(clean.events());
                 answer = clean.text();
-                status = OK;
+                status = RunStatus.OK;
                 break;
             }
             messages.add(ChatMessage.assistant(r.reply().text(), r.reply().toolCalls()));
@@ -137,8 +131,8 @@ public final class AgenticAgent {
         }
         rec.events(ctx.events());
         listener.finished(status, answer);
-        String traceStatus = OK.equals(status) ? Trace.OK : Trace.ERROR;
-        Trace t = rec.build(traceStatus, OK.equals(status) ? null : (error == null ? status : error),
+        String traceStatus = status == RunStatus.OK ? Trace.OK : Trace.ERROR;
+        Trace t = rec.build(traceStatus, status == RunStatus.OK ? null : (error == null ? status.value() : error),
                 answer == null ? null : Json.text(answer), ctx.toolCalls(), null);
         return new Run(status, answer, t);
     }

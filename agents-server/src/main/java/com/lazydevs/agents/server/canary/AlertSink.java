@@ -1,13 +1,13 @@
 package com.lazydevs.agents.server.canary;
 
 import com.lazydevs.agents.api.alert.AlertChannel;
+import com.lazydevs.agents.api.store.ScheduleStore;
 
 import java.util.List;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.eval.drift.DriftDetector;
@@ -22,11 +22,11 @@ public class AlertSink {
 
     private static final Logger log = LoggerFactory.getLogger(AlertSink.class);
 
-    private final JdbcClient jdbc;
+    private final ScheduleStore store;
     private final List<AlertChannel> channels;
 
-    public AlertSink(JdbcClient jdbc, List<AlertChannel> channels) {
-        this.jdbc = jdbc;
+    public AlertSink(ScheduleStore store, List<AlertChannel> channels) {
+        this.store = store;
         this.channels = List.copyOf(channels);
     }
 
@@ -39,9 +39,8 @@ public class AlertSink {
         detail.put("currentRate", r.currentRate());
         var flipped = detail.putArray("flippedCases");
         DriftDetector.flipped(r).forEach(flipped::add);
-        jdbc.sql("insert into alerts (id, tenant_id, schedule_name, experiment_id, baseline_id, label, headline, detail_json) values (?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(id, tenant, schedule, experimentId, baselineId, r.attribution().label().name(), r.headline(), Json.write(detail))
-                .update();
+        store.saveAlert(new ScheduleStore.Alert(id, tenant, schedule, experimentId, baselineId, r.attribution().label().name(), r.headline(),
+                Json.write(detail), null));
         var alert = new AlertChannel.Alert(id, tenant, schedule, experimentId, r.attribution().label().name(), r.headline(), webhook);
         for (AlertChannel c : channels) {
             try {
@@ -58,7 +57,7 @@ public class AlertSink {
                            java.sql.Timestamp createdAt) {}
 
     public List<AlertRow> recent(String tenant, int limit) {
-        return jdbc.sql("select id, schedule_name, experiment_id, baseline_id, label, headline, created_at from alerts where tenant_id = ? order by created_at desc limit ?")
-                .params(tenant, limit).query(AlertRow.class).list();
+        return store.alerts(tenant, limit).stream()
+                .map(a -> new AlertRow(a.id(), a.scheduleName(), a.experimentId(), a.baselineId(), a.label(), a.headline(), a.createdAt())).toList();
     }
 }

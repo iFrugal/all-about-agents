@@ -9,8 +9,20 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Nested;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.lazydevs.agents.api.contract.AgentRunStoreContract;
+import com.lazydevs.agents.api.contract.ApiKeyStoreContract;
+import com.lazydevs.agents.api.contract.AuditStoreContract;
+import com.lazydevs.agents.api.contract.ReviewStoreContract;
+import com.lazydevs.agents.api.contract.ScheduleStoreContract;
+import com.lazydevs.agents.api.contract.UsageStoreContract;
+import com.lazydevs.agents.api.store.ApiKeyStore;
+import com.lazydevs.agents.api.store.AuditStore;
+import com.lazydevs.agents.api.store.ReviewStore;
+import com.lazydevs.agents.api.store.ScheduleStore;
+import com.lazydevs.agents.api.store.UsageStore;
 import com.lazydevs.agents.api.contract.ApprovalStoreContract;
 import com.lazydevs.agents.api.contract.ResultStoreContract;
 import com.lazydevs.agents.api.contract.TraceStoreContract;
@@ -28,9 +40,17 @@ class JdbcStoresContractTest {
     static final String PG_URL = System.getenv("AGENTS_TEST_PG_URL");
 
     static JdbcClient freshDatabase() {
+        return JdbcClient.create(freshDataSource());
+    }
+
+    static DataSource freshDataSource() {
         DataSource ds = PG_URL == null || PG_URL.isBlank() ? h2() : postgres();
         Flyway.configure().dataSource(ds).load().migrate();
-        return JdbcClient.create(ds);
+        return ds;
+    }
+
+    static TransactionTemplate tx(DataSource ds) {
+        return new TransactionTemplate(new DataSourceTransactionManager(ds));
     }
 
     static DataSource h2() {
@@ -75,5 +95,36 @@ class JdbcStoresContractTest {
     @Nested
     class Runs extends AgentRunStoreContract {
         @Override protected AgentRunStore newStore() { return new JdbcAgentRunStore(freshDatabase()); }
+    }
+
+    @Nested
+    class Usage extends UsageStoreContract {
+        @Override protected UsageStore newStore() { return new JdbcUsageStore(freshDatabase()); }
+    }
+
+    @Nested
+    class Audit extends AuditStoreContract {
+        @Override protected AuditStore newStore() { return new JdbcAuditStore(freshDatabase()); }
+    }
+
+    @Nested
+    class ApiKeys extends ApiKeyStoreContract {
+        @Override protected ApiKeyStore newStore() { return new JdbcApiKeyStore(freshDatabase()); }
+    }
+
+    @Nested
+    class Reviews extends ReviewStoreContract {
+        @Override protected ReviewStore newStore() {
+            DataSource ds = freshDataSource();
+            return new JdbcReviewStore(JdbcClient.create(ds), tx(ds));
+        }
+    }
+
+    @Nested
+    class Schedules extends ScheduleStoreContract {
+        @Override protected ScheduleStore newStore() {
+            DataSource ds = freshDataSource();
+            return new JdbcScheduleStore(JdbcClient.create(ds), tx(ds));
+        }
     }
 }

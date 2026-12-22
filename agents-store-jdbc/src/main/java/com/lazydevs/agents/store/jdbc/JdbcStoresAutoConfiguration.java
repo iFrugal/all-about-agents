@@ -6,9 +6,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.lazydevs.agents.api.store.AgentRunStore;
+import com.lazydevs.agents.api.store.ApiKeyStore;
 import com.lazydevs.agents.api.store.ApprovalStore;
+import com.lazydevs.agents.api.store.AuditStore;
+import com.lazydevs.agents.api.store.RetentionStore;
+import com.lazydevs.agents.api.store.ReviewStore;
+import com.lazydevs.agents.api.store.ScheduleStore;
+import com.lazydevs.agents.api.store.UsageStore;
 import com.lazydevs.agents.api.store.AgentStore;
 import com.lazydevs.agents.api.store.KnowledgeBaseStore;
 import com.lazydevs.agents.api.store.ResultStore;
@@ -63,5 +71,41 @@ public class JdbcStoresAutoConfiguration {
     @ConditionalOnMissingBean
     ApprovalStore approvalStore(JdbcClient jdbc) {
         return new JdbcApprovalStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    UsageStore usageStore(JdbcClient jdbc) {
+        return new JdbcUsageStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    AuditStore auditStore(JdbcClient jdbc) {
+        return new JdbcAuditStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ApiKeyStore apiKeyStore(JdbcClient jdbc) {
+        return new JdbcApiKeyStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ReviewStore reviewStore(JdbcClient jdbc, PlatformTransactionManager txm) {
+        return new JdbcReviewStore(jdbc, new TransactionTemplate(txm));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ScheduleStore scheduleStore(JdbcClient jdbc, PlatformTransactionManager txm) {
+        return new JdbcScheduleStore(jdbc, new TransactionTemplate(txm));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    RetentionStore retentionStore(JdbcClient jdbc, PlatformTransactionManager txm) {
+        return new JdbcRetentionStore(jdbc, new TransactionTemplate(txm));
     }
 }

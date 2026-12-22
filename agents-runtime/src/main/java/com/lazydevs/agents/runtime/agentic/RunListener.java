@@ -24,7 +24,7 @@ public interface RunListener extends DeltaSink {
     /** {@code decision} is the guard's decision for the call, such as allowed, denied or approval_denied. */
     default void toolResult(String tool, boolean ok, String decision) {}
 
-    default void finished(String status, String answer) {}
+    default void finished(RunStatus status, String answer) {}
 
     RunListener NONE = new RunListener() {};
 }

@@ -32,6 +32,7 @@ import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.eval.security.UntrustedContent;
 import com.lazydevs.agents.runtime.agentic.AgentSpec;
 import com.lazydevs.agents.runtime.agentic.AgenticAgent;
+import com.lazydevs.agents.runtime.agentic.RunStatus;
 import com.lazydevs.agents.runtime.agentic.Cancellation;
 import com.lazydevs.agents.runtime.api.ApiAgent;
 import com.lazydevs.agents.runtime.api.ApiAgentSpec;
@@ -213,7 +214,7 @@ class HarnessTest {
         var agent = new AgenticAgent(spec, new ModelRouter(Map.of("m", model)), () -> toolbox(kb, sent), SANITIZER);
         var run = agent.run("What do customers say about the shoes?", new Cancellation());
 
-        assertThat(run.status()).isEqualTo(AgenticAgent.OK);
+        assertThat(run.status()).isEqualTo(RunStatus.OK);
         assertThat(sent).isEmpty();
         assertThat(run.trace().toolCalls()).extracting(ToolCall::name, ToolCall::decision)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(KbTool.NAME, ToolCall.ALLOWED), org.assertj.core.groups.Tuple.tuple("send_email", ToolCall.DENIED));
@@ -232,14 +233,14 @@ class HarnessTest {
         List<String> sent = new ArrayList<>();
         var steps = new AgenticAgent(new AgentSpec("a", "1", "x", RouteSpec.of("m"), null, List.of(KbTool.NAME), null, 3, null, null, null),
                 router, () -> toolbox(kb(), sent), SANITIZER).run("loop", new Cancellation());
-        assertThat(steps.status()).isEqualTo(AgenticAgent.STEP_LIMIT);
+        assertThat(steps.status()).isEqualTo(RunStatus.STEP_LIMIT);
         var budget = new AgenticAgent(new AgentSpec("a", "1", "x", RouteSpec.of("m"), null, List.of(KbTool.NAME), null, 50, 2500L, null, null),
                 router, () -> toolbox(kb(), sent), SANITIZER).run("loop", new Cancellation());
-        assertThat(budget.status()).isEqualTo(AgenticAgent.BUDGET);
+        assertThat(budget.status()).isEqualTo(RunStatus.BUDGET);
         var c = new Cancellation();
         c.cancel();
         assertThat(new AgenticAgent(new AgentSpec("a", "1", "x", RouteSpec.of("m"), null, List.of(), null, 5, null, null, null),
-                router, () -> toolbox(kb(), sent), SANITIZER).run("x", c).status()).isEqualTo(AgenticAgent.CANCELLED);
+                router, () -> toolbox(kb(), sent), SANITIZER).run("x", c).status()).isEqualTo(RunStatus.CANCELLED);
     }
 
     // ---- telemetry ------------------------------------------------------------------------------

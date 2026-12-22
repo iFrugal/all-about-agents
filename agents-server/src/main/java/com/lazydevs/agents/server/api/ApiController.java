@@ -157,6 +157,15 @@ public class ApiController {
     public record EvalRunRequest(String config, String baseline) {}
 
     /** {@code status} is running, done or failed. */
+    /** Status of an eval run job, sent as the lower-case name. */
+    enum JobStatus {
+        RUNNING, DONE, FAILED;
+
+        String value() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
     public record RunJob(String id, String status, String tenant, String experimentId, Double passRate, String error) {}
 
     public record GateVerdict(boolean pass, String experimentId, List<String> reasons) {}
@@ -168,15 +177,15 @@ public class ApiController {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var prepared = eval.prepare(workspace.resolve(body.config()));
         String jobId = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        RunJob job = new RunJob(jobId, "running", p.tenant(), null, null, null);
+        RunJob job = new RunJob(jobId, JobStatus.RUNNING.value(), p.tenant(), null, null, null);
         jobs.put(jobId, job);
         audit.record(p.tenant(), p.actor(), "run.start", body.config(), null);
         Thread.ofVirtual().start(() -> {
             try {
                 ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
-                jobs.put(jobId, new RunJob(jobId, "done", p.tenant(), r.id(), r.summary().passRate(), null));
+                jobs.put(jobId, new RunJob(jobId, JobStatus.DONE.value(), p.tenant(), r.id(), r.summary().passRate(), null));
             } catch (RuntimeException e) {
-                jobs.put(jobId, new RunJob(jobId, "failed", p.tenant(), null, null, SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
+                jobs.put(jobId, new RunJob(jobId, JobStatus.FAILED.value(), p.tenant(), null, null, SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
             }
         });
         return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + jobId).body(job);
