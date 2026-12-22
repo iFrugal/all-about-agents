@@ -77,7 +77,13 @@ public class PublishService {
         try {
             r = eval.run(tenant, pinned, Runner.Listener.NONE);
         } catch (RuntimeException e) {
-            audit.record(tenant, actor, "agent.publish.failed", agent, start.deepCopy().put("error", CheckRunner.reason(e)));
+            // An interrupted thread gets no database connection, and this has to be recorded all the same.
+            boolean interrupted = Thread.interrupted();
+            try {
+                audit.record(tenant, actor, "agent.publish.failed", agent, start.deepCopy().put("error", CheckRunner.reason(e)));
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
+            }
             throw e;
         }
         var verdict = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(pinned));
