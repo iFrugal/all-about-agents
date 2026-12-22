@@ -126,8 +126,10 @@
           </compilerArgs>
         </configuration>
       </plugin>
-      <!-- ifrugal-parent puts TestNG on every module's classpath, and these suites are JUnit 5. Declaring both
-           providers explicitly (as all-about-persistence does) makes Surefire run each framework's tests. -->
+      <!-- ifrugal-parent puts TestNG on every module's classpath, and these suites are JUnit 5, so the JUnit Platform
+           provider is pinned explicitly. all-about-persistence also declares surefire-testng because it mixes both
+           frameworks; with no TestNG tests here that second pass only overwrote the JUnit reports with empty ones.
+           Add it back if a TestNG test is ever written. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
@@ -135,11 +137,6 @@
           <dependency>
             <groupId>org.apache.maven.surefire</groupId>
             <artifactId>surefire-junit-platform</artifactId>
-            <version>${maven-surefire-plugin.version}</version>
-          </dependency>
-          <dependency>
-            <groupId>org.apache.maven.surefire</groupId>
-            <artifactId>surefire-testng</artifactId>
             <version>${maven-surefire-plugin.version}</version>
           </dependency>
         </dependencies>
