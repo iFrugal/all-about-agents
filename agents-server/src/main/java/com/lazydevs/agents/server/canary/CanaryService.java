@@ -61,16 +61,18 @@ public class CanaryService {
     /** How the last check ended: a drift verdict, FAILED, or STARTED while it runs (or when its server stopped before the end). */
     public enum CheckOutcome { STARTED, FAILED, NONE, DROPPED, IMPROVED, INCONCLUSIVE }
 
-    /** What a person decides about a schedule. */
+    /** Stands for the part of a webhook's address that is not shown. */
+    private static final String HIDDEN = "***";
+
+    /**
+     * What a person decides about a schedule. A {@code webhookUrl} that is null, or the masked form that {@link #list}
+     * returns, keeps the stored one; an empty one removes it.
+     */
     public record Settings(String name, String configPath, String baseline, String cron, String webhookUrl, boolean enabled) {}
 
-    /** {@code lastError} is set when the last check failed; {@code nextRunAt} is null when the schedule is off. */
+    /** {@code webhookUrl} is masked, because it is often a credential. {@code lastError} is set when the last check failed; {@code nextRunAt} is null when the schedule is off. */
     public record Schedule(String name, String configPath, String baseline, String cron, String webhookUrl, boolean enabled,
-                           Timestamp lastRunAt, CheckOutcome lastOutcome, String lastError, Timestamp nextRunAt) {
-        Settings settings() {
-            return new Settings(name, configPath, baseline, cron, webhookUrl, enabled);
-        }
-    }
+                           Timestamp lastRunAt, CheckOutcome lastOutcome, String lastError, Timestamp nextRunAt) {}
 
     public record Outcome(ExperimentResult result, DriftDetector.Report report, String alertId) {}
 
@@ -136,12 +138,33 @@ public class CanaryService {
         if ((!turnedOff || !s.baseline().equals(old.get().baseline())) && store.baseline(tenant, s.baseline()).isEmpty()) {
             throw new IllegalArgumentException("there is no baseline named '" + s.baseline() + "'. Set it on an eval run first");
         }
-        if (s.webhookUrl() != null && !s.webhookUrl().isBlank() && (!turnedOff || !s.webhookUrl().equals(old.get().webhookUrl()))) {
-            alerts.checkWebhook(s.webhookUrl());
-        }
+        String stored = old.map(ScheduleStore.Schedule::webhookUrl).orElse(null);
+        String webhook = webhook(s.webhookUrl(), stored);
+        if (webhook != null && (!turnedOff || !webhook.equals(stored))) alerts.checkWebhook(webhook);
         boolean fromNow = old.isEmpty() || (s.enabled() && !old.get().enabled()) || !s.cron().equals(old.get().cron());
-        schedules.put(new ScheduleStore.Schedule(tenant, s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(),
+        schedules.put(new ScheduleStore.Schedule(tenant, s.name(), s.configPath(), s.baseline(), s.cron(), webhook, s.enabled(),
                 fromNow ? Timestamp.from(clock.instant()) : old.get().countsFrom(), null, null, null));
+    }
+
+    private static String webhook(String sent, String stored) {
+        if (sent == null || (stored != null && sent.strip().equals(masked(stored)))) return stored;
+        if (sent.isBlank()) return null;
+        if (sent.strip().endsWith(HIDDEN)) throw new IllegalArgumentException("part of this webhook is hidden. Enter its full address");
+        return sent.strip();
+    }
+
+    /** Scheme and host of a webhook. Its path and query often hold a secret, and so may anything else in it. */
+    static String masked(String webhook) {
+        if (webhook == null || webhook.isBlank()) return null;
+        try {
+            var u = java.net.URI.create(webhook.strip());
+            if (u.getScheme() != null && u.getHost() != null) {
+                return u.getScheme() + "://" + u.getHost() + (u.getPort() < 0 ? "" : ":" + u.getPort()) + "/" + HIDDEN;
+            }
+        } catch (IllegalArgumentException e) {
+            // Not a URL: another channel's own kind of address.
+        }
+        return HIDDEN;
     }
 
     public List<Schedule> list(String tenant) {
@@ -153,14 +176,15 @@ public class CanaryService {
     }
 
     /** Runs a check now, whatever its cron says, and records how it ended. */
-    public Outcome runNow(String tenant, Schedule s) throws IOException {
+    public Outcome runNow(String tenant, String name) throws IOException {
+        ScheduleStore.Schedule s = find(tenant, name).orElseThrow(() -> new IllegalArgumentException("there is no check named '" + name + "'"));
         String key = key(tenant, s.name());
         if (!here.add(key)) throw new AlreadyRunning(s.name());
         try {
             JobLockStore.Lease lease = lock(key).orElseThrow(() -> new AlreadyRunning(s.name()));
             try {
                 schedules.started(tenant, s.name(), clock.instant());
-                return check(tenant, s.settings());
+                return check(s);
             } finally {
                 unlock(lease);
             }
@@ -169,7 +193,8 @@ public class CanaryService {
         }
     }
 
-    private Outcome check(String tenant, Settings s) throws IOException {
+    private Outcome check(ScheduleStore.Schedule s) throws IOException {
+        String tenant = s.tenant();
         try {
             String baselineId = store.baseline(tenant, s.baseline())
                     .orElseThrow(() -> new IllegalArgumentException("there is no baseline named '" + s.baseline() + "'"));
@@ -201,7 +226,7 @@ public class CanaryService {
 
     private Schedule of(ScheduleStore.Schedule s) {
         Instant next = s.enabled() ? next(s) : null;
-        return new Schedule(s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(), s.lastRunAt(),
+        return new Schedule(s.name(), s.configPath(), s.baseline(), s.cron(), masked(s.webhookUrl()), s.enabled(), s.lastRunAt(),
                 s.lastOutcome() == null ? null : CheckOutcome.valueOf(s.lastOutcome()), s.lastError(), next == null ? null : Timestamp.from(next));
     }
 
@@ -248,7 +273,7 @@ public class CanaryService {
                 try {
                     // Another server may have taken this cron time, or someone turned the schedule off while it waited.
                     if (schedules.claim(s.tenant(), s.name(), due, clock.instant())) {
-                        check(s.tenant(), new Settings(s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled()));
+                        check(s);
                     }
                 } finally {
                     unlock(lease.get());

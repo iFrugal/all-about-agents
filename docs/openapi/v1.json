@@ -2392,7 +2392,7 @@
             "description" : "Error"
           }
         },
-        "summary" : "List scheduled canaries"
+        "summary" : "List scheduled canaries. Of a webhook, only the scheme and host are shown"
       }
     },
     "/api/v1/schedules/{name}" : {

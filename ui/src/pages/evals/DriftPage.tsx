@@ -254,7 +254,7 @@ function ScheduleForm({ initial, onClose }: { initial: Schedule | null; onClose:
       ok(
         api.PUT('/api/v1/schedules/{name}', {
           params: { path: { name: name.trim() } },
-          body: { configPath, baseline, cron, webhookUrl: webhookUrl.trim() || null, enabled },
+          body: { configPath, baseline, cron, webhookUrl: webhookUrl.trim(), enabled },
         }),
       ),
     onSuccess: async () => {
@@ -336,7 +336,11 @@ function ScheduleForm({ initial, onClose }: { initial: Schedule | null; onClose:
             value={webhookUrl}
             onChange={setWebhook}
             placeholder="https://hooks.example.com/alerts"
-            hint="Gets a POST with each alert. The server only sends to hosts listed in AGENTS_ALERT_HOSTS."
+            hint={
+              initial?.webhookUrl && webhookUrl === initial.webhookUrl
+                ? 'The rest of the address is hidden. Leave it to keep the webhook, clear it to remove it, or enter a new address.'
+                : 'Gets a POST with each alert. The server only sends to hosts listed in AGENTS_ALERT_HOSTS.'
+            }
           />
         </div>
         <Toggle label="On" checked={enabled} onChange={setEnabled} />

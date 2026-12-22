@@ -265,6 +265,37 @@ class CanaryScheduleTest {
     }
 
     @Test
+    void theWebhookAddressIsMaskedForEveryoneAndKeptUnlessItIsReplacedOrCleared() throws Exception {
+        String url = "https://hooks.example.com:8443/services/" + WEBHOOK_SECRET + "?token=" + WEBHOOK_SECRET, mask = "https://hooks.example.com:8443/***";
+        schedules.put(new ScheduleStore.Schedule(tenant, "nightly", "one.yaml", "main", DAILY, url, true, Timestamp.from(time.now), null, null, null));
+        assertThat(api.call("GET", "/schedules", null).body()).doesNotContain(WEBHOOK_SECRET);
+        assertThat(schedule("nightly").path("webhookUrl").asString()).isEqualTo(mask);
+
+        // Without one, and with the masked form sent back, the stored one stays. Its host is not on the allowlist, so the check is off here.
+        String body = "{\"configPath\":\"one.yaml\",\"baseline\":\"main\",\"cron\":\"" + DAILY + "\",\"enabled\":false%s}";
+        for (String sent : List.of("", ",\"webhookUrl\":null", ",\"webhookUrl\":\"" + mask + "\"")) {
+            ok("PUT", "/schedules/nightly", body.formatted(sent));
+            assertThat(stored("nightly")).as(sent).isEqualTo(url);
+        }
+        // A changed masked form is no address, and neither is one for a schedule that has none.
+        for (String sent : List.of("https://hooks.example.com/***", "https://evil.example.com/***")) {
+            var r = api.call("PUT", "/schedules/nightly", body.formatted(",\"webhookUrl\":\"" + sent + "\""));
+            assertThat(r.statusCode()).isEqualTo(400);
+            assertThat(r.body()).contains("full address").doesNotContain(WEBHOOK_SECRET);
+        }
+        assertThat(api.call("PUT", "/schedules/new", body.formatted(",\"webhookUrl\":\"" + mask + "\"")).statusCode()).isEqualTo(400);
+        assertThat(stored("nightly")).isEqualTo(url);
+
+        ok("PUT", "/schedules/nightly", body.formatted(",\"webhookUrl\":\"\""));
+        assertThat(stored("nightly")).isNull();
+        assertThat(schedule("nightly").path("webhookUrl").isNull()).isTrue();
+    }
+
+    String stored(String name) {
+        return schedules.list(tenant).stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow().webhookUrl();
+    }
+
+    @Test
     void runNowIsAuditedAndRecordsItsOutcome() throws Exception {
         ok("PUT", "/schedules/hand", "{\"configPath\":\"one.yaml\",\"baseline\":\"main\",\"cron\":\"" + DAILY + "\"}");
         ok("POST", "/schedules/hand/run", null);
@@ -308,7 +339,7 @@ class CanaryScheduleTest {
         for (Thread t : canary.startDue()) t.join(Duration.ofSeconds(30));
         assertThat(slowCalls.get()).isEqualTo(1);
         var slow = canary.list(tenant).getFirst();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> canary.runNow(tenant, slow)).isInstanceOf(CanaryService.AlreadyRunning.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> canary.runNow(tenant, slow.name())).isInstanceOf(CanaryService.AlreadyRunning.class);
         release.countDown();
         for (Thread t : threads) t.join(Duration.ofSeconds(30));
         assertThat(schedule("a-slow").path("lastOutcome").asString()).isEqualTo("NONE");
@@ -347,7 +378,7 @@ class CanaryScheduleTest {
         for (Thread t : other.startDue()) t.join(Duration.ofSeconds(30));
         assertThat(calls.get()).isEqualTo(1);
         var running = other.list(tenant).getFirst();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running)).isInstanceOf(CanaryService.AlreadyRunning.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running.name())).isInstanceOf(CanaryService.AlreadyRunning.class);
         assertThat(schedule("minutely").path("lastOutcome").asString()).isEqualTo("STARTED");
 
         // Its time was not used up: it runs as soon as the first check has ended.

@@ -373,7 +373,7 @@ public class ApiController {
 
     // ---- canaries and alerts ------------------------------------------------------------------------
 
-    @Operation(summary = "List scheduled canaries")
+    @Operation(summary = "List scheduled canaries. Of a webhook, only the scheme and host are shown")
     @GetMapping("/schedules")
     public List<CanaryService.Schedule> listSchedules(HttpServletRequest req) {
         return canaries.list(Principal.of(req).require(Role.VIEWER).tenant());
@@ -388,13 +388,14 @@ public class ApiController {
         }
         boolean enabled = s.enabled() == null || s.enabled();
         canaries.upsert(p.tenant(), new CanaryService.Settings(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), enabled));
-        // A webhook's URL is its credential, so the audit log only says that there is one.
+        // A webhook's URL is its credential, so the audit log only says that one was sent.
         audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline())
                 .put("cron", s.cron()).put("webhook", s.webhookUrl() != null && !s.webhookUrl().isBlank()).put("enabled", enabled));
         return new ScheduleSaved(name);
     }
 
-    /** {@code cron} is a six-field Spring cron expression in UTC; {@code enabled} defaults to true. */
+    /** {@code cron} is a six-field Spring cron expression in UTC; {@code enabled} defaults to true. A {@code webhookUrl} that is
+     * missing or masked, as GET /schedules returns it, keeps the stored one; an empty one removes it. */
     public record ScheduleRequest(String configPath, String baseline, String cron, String webhookUrl, Boolean enabled) {}
 
     public record ScheduleSaved(String schedule) {}
@@ -409,7 +410,7 @@ public class ApiController {
         var s = canaries.list(p.tenant()).stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         audit.record(p.tenant(), p.actor(), "schedule.run", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline()));
-        var o = canaries.runNow(p.tenant(), s);
+        var o = canaries.runNow(p.tenant(), name);
         return new CanaryOutcome(o.result().id(), o.report().verdict(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
                 o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
     }

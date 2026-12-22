@@ -1,5 +1,7 @@
 # Log
 
+* 2026-12-23 - `GET /schedules` masks webhook addresses; a save keeps the stored one unless it sends a new one or an empty one.
+* 2026-12-23 - A scorer that failed is left out of the case score instead of counting as 0.
 * 2026-12-23 - An API-mode call that breaks after a paid model call, for example in a hook, keeps its trace and counts its tokens.
 * 2026-12-23 - Live scoring: calls and checks that failed are counted as errors with their reason (V25), apart from bad answers, and calls made by evals are not sampled.
 * 2026-12-23 - Every secret in the vault is redacted from the moment it is set, on every server, whether or not a tool has used it.

@@ -17,7 +17,7 @@ public class ScheduleCommand implements Callable<Integer> {
     @Option(names = "--config", description = "Canary config, relative to the workspace") String config;
     @Option(names = "--baseline") String baseline;
     @Option(names = "--cron", defaultValue = "0 0 6 * * *", description = "Spring cron (sec min hour day month weekday), default daily 06:00 UTC") String cron;
-    @Option(names = "--webhook") String webhook;
+    @Option(names = "--webhook", description = "Gets each alert; without it a stored one is kept, and an empty one removes it") String webhook;
     @Option(names = "--tenant", defaultValue = ResultStore.DEFAULT_TENANT, hidden = true) String tenant;
 
     private final CanaryService canaries;

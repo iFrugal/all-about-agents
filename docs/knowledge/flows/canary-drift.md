@@ -28,6 +28,9 @@ A server that is stopped gives its locks back, and the lock of one that died run
 A schedule is refused on save when its config or its baseline does not exist, or when its webhook could not receive an alert.
 One that is only being turned off is saved in any case.
 
+A webhook's address often contains a secret, so `GET /schedules` shows everyone only its scheme and host, as `https://hooks.example.com/***`.
+A save without `webhookUrl`, or with that masked form, keeps the stored address, and an empty string removes it.
+
 # Delivery
 `AlertChannel.deliver` says how a delivery went, and the alert shows it: `SENT`, `REFUSED` (not allowed), `FAILED`, or `NONE` when the schedule has no webhook.
 With several channels, the alert shows the worst result.

@@ -292,6 +292,49 @@ describe('the drift page', () => {
   });
 });
 
+describe('the webhook of a scheduled check', () => {
+  const masked = 'https://hooks.example.com/***';
+  const edit = async () => {
+    const put = vi.spyOn(api, 'PUT').mockResolvedValue({ data: {}, response: new Response('{}') } as never);
+    show('/drift', '/drift', <DriftPage />, {
+      '/api/v1/schedules': [
+        {
+          name: 'nightly',
+          configPath: 't.yaml',
+          baseline: 'prod',
+          cron: '0 0 6 * * *',
+          webhookUrl: masked,
+          enabled: true,
+          lastRunAt: null,
+          lastOutcome: null,
+          lastError: null,
+          nextRunAt: null,
+        } satisfies Schedule,
+      ],
+      '/api/v1/configs': [{ path: 't.yaml', name: 't' }],
+      '/api/v1/baselines': [{ name: 'prod', experimentId: 'exp_1' }],
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit nightly' }));
+    const sent = () => (put.mock.calls[0]?.[1] as unknown as { body: { webhookUrl: string } }).body.webhookUrl;
+    return { field: await screen.findByLabelText(/Webhook for alerts/), sent };
+  };
+
+  it('is shown masked, and is sent back as it is when nobody changes it', async () => {
+    const { field, sent } = await edit();
+    expect(field).toHaveValue(masked);
+    expect(screen.getByText(/The rest of the address is hidden/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save check' }));
+    expect(sent()).toBe(masked);
+  });
+
+  it('is removed when the field is emptied', async () => {
+    const { field, sent } = await edit();
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole('button', { name: 'Save check' }));
+    expect(sent()).toBe('');
+  });
+});
+
 describe('a scheduled check run by hand', () => {
   const schedule: Schedule = {
     name: 'nightly',

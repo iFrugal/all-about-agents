@@ -869,7 +869,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List scheduled canaries */
+        /** List scheduled canaries. Of a webhook, only the scheme and host are shown */
         get: operations["listSchedules"];
         put?: never;
         post?: never;

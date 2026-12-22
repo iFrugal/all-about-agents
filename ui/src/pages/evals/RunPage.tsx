@@ -244,7 +244,11 @@ function Cases({ id }: { id: string }) {
                       ),
                     },
                     { head: 'Trial', num: true, cell: (c) => c.trial },
-                    { head: 'Score', num: true, cell: (c) => (lower(c.outcome) === 'error' ? 'Error' : pct(c.weightedScore, 0)) },
+                    {
+                      head: 'Score',
+                      num: true,
+                      cell: (c) => (lower(c.outcome) === 'error' ? 'Error' : pct(c.weightedScore, 0)),
+                    },
                     { head: 'Result', cell: (c) => <Outcome c={c} /> },
                   ]}
                 />
