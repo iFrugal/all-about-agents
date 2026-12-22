@@ -5,12 +5,14 @@ import { api, ok } from '../api/client';
 import { q } from '../api/queries';
 import type { ConfigRow, ExperimentRow } from '../api/types';
 import { useSession } from '../app/session';
-import { pct, when } from '../lib/format';
+import { pct, plural, when } from '../lib/format';
 import { Button, Card, Chip, ErrorNotice, Notice, Table } from './ui';
 
-export const PassChip = ({ passed }: { passed: boolean }) => (
-  <Chip tone={passed ? 'ok' : 'bad'}>{passed ? 'Passed' : 'Below the bar'}</Chip>
-);
+/** A run that passed while a scorer failed is not a clean pass: something it was meant to check was not checked. */
+export function PassChip({ passed, scorerErrors }: { passed: boolean; scorerErrors: number }) {
+  if (!passed) return <Chip tone="bad">Below the bar</Chip>;
+  return scorerErrors ? <Chip tone="warn">Passed, not fully checked</Chip> : <Chip tone="ok">Passed</Chip>;
+}
 
 export function RunsTable({ rows, caption, oneSuite }: { rows: ExperimentRow[]; caption: string; oneSuite?: boolean }) {
   return (
@@ -30,7 +32,7 @@ export function RunsTable({ rows, caption, oneSuite }: { rows: ExperimentRow[]; 
         ...(oneSuite ? [] : [{ head: 'Suite', cell: (r: ExperimentRow) => r.name }]),
         { head: 'Agent version', cell: (r) => <span className="mono">{r.agentVersion ?? 'Not recorded'}</span> },
         { head: 'Passed', num: true, cell: (r) => pct(r.passRate) },
-        { head: 'Result', cell: (r) => <PassChip passed={r.passed} /> },
+        { head: 'Result', cell: (r) => <PassChip passed={r.passed} scorerErrors={r.scorerErrors} /> },
       ]}
     />
   );
@@ -112,12 +114,15 @@ function JobStatus({ id, path }: { id: string; path: string }) {
         {job.data?.error}
       </Notice>
     );
-  if (status === 'done')
+  if (status === 'done') {
+    const broken = job.data?.scorerErrors ?? 0;
     return (
-      <Notice tone="ok" title={`${path} finished: ${pct(job.data?.passRate)} passed`}>
+      <Notice tone={broken ? 'warn' : 'ok'} title={`${path} finished: ${pct(job.data?.passRate)} passed`}>
+        {broken ? <p>Scorers failed {plural(broken, 'time')}, so the run was not fully checked.</p> : null}
         <Link to={`/evals/${job.data?.experimentId}`}>Open the result</Link>
       </Notice>
     );
+  }
   return (
     <p role="status" className="hint">
       Running {path}. You can leave this page; the result appears in the list of runs.

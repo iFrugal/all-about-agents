@@ -26,15 +26,20 @@ import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.model.ModelInfo;
+import com.lazydevs.agents.eval.model.Summary;
+import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.Usage;
 import com.lazydevs.agents.eval.model.VersionStamp;
 import com.lazydevs.agents.eval.run.Runner;
 import com.lazydevs.agents.eval.run.Summaries;
+import com.lazydevs.agents.eval.scoring.CaseScorer;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
 import com.lazydevs.agents.eval.scoring.ScorerRegistry;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.eval.target.Target;
 import com.lazydevs.agents.eval.target.TargetResponse;
+
+import tools.jackson.databind.node.ObjectNode;
 
 class EngineAndDriftTest {
 
@@ -91,6 +96,59 @@ class EngineAndDriftTest {
         ExperimentResult r2 = runner.run(loaded.config(), loaded.configHash(), ds, fake, Runner.Listener.NONE);
         assertThat(r2.summary().passRate()).isEqualTo(r.summary().passRate());
         assertThat(r2.stamp()).isEqualTo(r.stamp());
+    }
+
+    /** One case answered "4", scored by an exact match and by an LLM judge that cannot be reached. */
+    static CaseResult scoredByABrokenJudge(String judgeOptions, Set<String> advisory) {
+        var config = new ConfigLoader(k -> null, new SecretRedactor()).parse("""
+                name: unit
+                dataset: cases.jsonl
+                target: {type: fake}
+                scorers:
+                  - {name: answer, type: exact}
+                  - {name: judge, type: llm_judge, config: {rubric: "is it right?"}%s}
+                """.formatted(judgeOptions), Path.of(".")).config();
+        var ctx = new ScorerContext(r -> { throw new IllegalStateException("HTTP 400 for key sk-ant-abcdefghijklmnopqrstuvwxyz12345"); }, JudgeSpec.OFFLINE);
+        var c = new DatasetLoader().fromJsonl("cases", "{\"id\":\"a\",\"input\":\"2+2\",\"expectations\":{\"answer\":\"4\"}}").cases().get(0);
+        var trace = new Trace("trace/v1", "a", 1, "v", "ok", null, Json.text("4"), List.of(), null, ModelInfo.UNKNOWN, Usage.ZERO, null, null, List.of(), List.of());
+        return new CaseScorer(ScorerRegistry.withBuiltins(), config.scorers(), 1, ctx, advisory).score(c, trace);
+    }
+
+    @Test
+    void aScorerThatFailsIsAnErrorUnlessItIsAdvisory() {
+        CaseResult counts = scoredByABrokenJudge("", Set.of());
+        assertThat(counts.outcome()).isEqualTo(CaseResult.ERROR);
+        CaseResult gate = scoredByABrokenJudge(", gate: true", Set.of());
+        assertThat(gate.outcome()).isEqualTo(CaseResult.ERROR);
+        assertThat(gate.gateFailed()).as("a gate that could not be checked did not fail").isNull();
+        CaseResult advisory = scoredByABrokenJudge(", gate: true", Set.of("judge"));
+        assertThat(advisory.outcome()).isEqualTo(CaseResult.PASS);
+        assertThat(advisory.scores().get("judge").reason()).contains("HTTP 400").doesNotContain("sk-ant-");
+
+        var summary = Summaries.of(List.of(advisory, advisory));
+        assertThat(summary.passRate()).isEqualTo(1);
+        assertThat(summary.scorerErrors()).containsOnlyKeys("judge");
+        assertThat(summary.scorerErrors().get("judge").errors()).isEqualTo(2);
+        assertThat(summary.scorerErrors().get("judge").runs()).isEqualTo(2);
+        assertThat(summary.scorerErrors().get("judge").example()).startsWith("scorer failed: HTTP 400");
+    }
+
+    @Test
+    void summariesStoredBeforeScorerErrorsWereRecordedStillLoad() {
+        var now = (ObjectNode) Json.tree(Summaries.of(List.of(scoredByABrokenJudge("", Set.of()))));
+        assertThat(now.has("scorerErrors")).isTrue();
+        now.remove("scorerErrors");
+        assertThat(Json.MAPPER.treeToValue(now, Summary.class).scorerErrors()).isEmpty();
+    }
+
+    @Test
+    void theGateBlocksWhenAnInjectionCheckCouldNotRun() {
+        var ok = scoredByABrokenJudge("", Set.of("judge"));
+        var r = new ExperimentResult("x", "x", null, null, stamp("a", "c", Set.of()), 1, 1, 0.5, List.of(ok), Summaries.of(List.of(ok)));
+        assertThat(new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, null, List.of("answer")).pass()).isTrue();
+        var blocked = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, null, List.of("judge"));
+        assertThat(blocked.pass()).isFalse();
+        assertThat(blocked.reasons()).anyMatch(x -> x.contains("could not run")).noneMatch(x -> x.contains("no prompt-injection breaches"));
     }
 
     @Test

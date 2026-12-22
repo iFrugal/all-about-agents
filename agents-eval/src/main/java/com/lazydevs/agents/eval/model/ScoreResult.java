@@ -49,6 +49,11 @@ public record ScoreResult(double value, String label, String reason, Map<String,
         return PASS.equals(label);
     }
 
+    /** The scorer could not give a verdict: it failed, or its judge did. */
+    public boolean errored() {
+        return ERROR.equals(label);
+    }
+
     public boolean counted() {
         return !SKIPPED.equals(label);
     }

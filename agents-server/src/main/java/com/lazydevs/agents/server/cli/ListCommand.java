@@ -26,7 +26,8 @@ public class ListCommand implements Callable<Integer> {
         System.out.printf("%-32s %-18s %-20s %-8s %s%n", "id", "name", "started", "pass", "agent");
         for (var row : store.list(tenant, name, limit)) {
             System.out.printf("%-32s %-18s %-20s %-8s %s%n", row.id(), row.name(),
-                    row.startedAt().toInstant().toString().substring(0, 19), String.format("%.1f%%", row.passRate() * 100), row.agentVersion());
+                    row.startedAt().toInstant().toString().substring(0, 19), String.format("%.1f%%", row.passRate() * 100), row.agentVersion()
+                            + (row.scorerErrors() > 0 ? "  (scorer failures: " + row.scorerErrors() + ")" : ""));
         }
         return 0;
     }

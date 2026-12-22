@@ -1,0 +1,212 @@
+package com.lazydevs.agents.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.IntFunction;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.judge.JudgeGateway;
+import com.lazydevs.agents.eval.judge.OfflineJudge;
+import com.lazydevs.agents.eval.model.Usage;
+import com.lazydevs.agents.providers.ModelCatalog;
+import com.lazydevs.agents.runtime.model.ModelException;
+import com.lazydevs.agents.runtime.model.ModelReply;
+import com.lazydevs.agents.runtime.model.ScriptedModel;
+import com.sun.net.httpserver.HttpServer;
+
+import tools.jackson.databind.JsonNode;
+
+/**
+ * What a run, a comparison, a promoted trace and the usage report say must be true: broken scorers and errored cases
+ * are reported, an improvement is not a drop, a promoted case can run again, and each call is counted once. Everything
+ * goes through the HTTP API, with scripted models, a judge that can be broken, and a local stand-in for a provider.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.datasource.url=jdbc:h2:mem:accuracy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "agents.api.token=test-admin-token-123456",
+        "agents.limits.case-runs-per-day=200",
+        "agents.canary.tick-ms=3600000"})
+class EvalAccuracyTest {
+
+    static final String ADMIN = "test-admin-token-123456";
+    static final String SECRET = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123";
+    static Path ws;
+    static HttpServer provider;
+
+    /** The model "broken" fails on every call, the way a judge deployment that rejects a parameter does. */
+    @TestConfiguration
+    static class Judges {
+        @Bean @Primary JudgeGateway breakableJudge() {
+            var offline = new OfflineJudge();
+            return r -> {
+                if ("broken".equals(r.judge().model())) {
+                    throw new IllegalStateException("HTTP 400: temperature is not supported, key " + SECRET);
+                }
+                return offline.complete(r);
+            };
+        }
+    }
+
+    @BeforeAll
+    static void start() throws Exception {
+        ws = Files.createTempDirectory("agents-accuracy");
+        Files.createDirectories(ws.resolve("datasets"));
+        dataset("ten", 10);
+        dataset("forty", 40);
+        config("plain-ten", "ten", "");
+        config("plain-forty", "forty", "");
+        config("broken-judge", "ten", "  - {name: summary, type: llm_judge, config: {rubric: \"Is it clear?\"}}\n");
+        config("broken-scorer", "ten", "  - {name: shape, type: json_schema}\n");
+        config("promoted", "promoted", "  - {name: shape, type: json_schema, config: {schema: {type: string}}}\n");
+        provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/v1/chat/completions", x -> {
+            String model = Json.parse(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).path("model").asString();
+            byte[] body = """
+                    {"id":"c1","object":"chat.completion","created":1,"model":"%s","choices":[{"index":0,"finish_reason":"stop",
+                     "message":{"role":"assistant","content":"\\"good\\""}}],"usage":{"prompt_tokens":1000,"completion_tokens":500,"total_tokens":1500}}"""
+                    .formatted(model).getBytes(StandardCharsets.UTF_8);
+            x.getResponseHeaders().add("Content-Type", "application/json");
+            x.sendResponseHeaders(200, body.length);
+            x.getResponseBody().write(body);
+            x.close();
+        });
+        provider.start();
+    }
+
+    @AfterAll
+    static void stop() {
+        provider.stop(0);
+    }
+
+    static void dataset(String name, int n) throws Exception {
+        var b = new StringBuilder();
+        for (int i = 0; i < n; i++) b.append("{\"id\":\"c").append(i).append("\",\"input\":\"question #").append(i).append("#\",\"expectations\":{\"says\":[\"good\"]}}\n");
+        Files.writeString(ws.resolve("datasets/" + name + ".jsonl"), b);
+    }
+
+    static void config(String name, String dataset, String moreScorers) throws Exception {
+        Files.writeString(ws.resolve(name + ".yaml"), """
+                name: %s
+                dataset: datasets/%s.jsonl
+                experimentThreshold: 0.5
+                target: {type: agent, retries: 0, options: {agent: echo}}
+                judge: {provider: test, model: broken}
+                scorers:
+                  - {name: says, type: contains}
+                """.formatted(name, dataset) + moreScorers);
+    }
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) {
+        TestDb.use(r, "accuracy");
+        r.add("agents.workspace", () -> ws.toString());
+        r.add("agents.home", () -> ws.resolve(".all-about-agents").toString());
+        // The provider is the local stand-in above, so any variable that is set will do as its key.
+        r.add("agents.providers[0].name", () -> "local");
+        r.add("agents.providers[0].type", () -> "openai-compatible");
+        r.add("agents.providers[0].endpoint", () -> "http://127.0.0.1:" + provider.getAddress().getPort() + "/v1");
+        r.add("agents.providers[0].apiKeyEnv", () -> "PATH");
+    }
+
+    @LocalServerPort int port;
+    @Autowired ModelCatalog catalog;
+    final HttpClient http = HttpClient.newHttpClient();
+
+    HttpResponse<String> call(String method, String path, String token, String body) throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path)).header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(60)).header("Authorization", "Bearer " + token);
+        b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    JsonNode ok(String method, String path, String token, String body) throws Exception {
+        var r = call(method, path, token, body);
+        assertThat(r.statusCode()).as(method + " " + path + ": " + r.body()).isLessThan(300);
+        return Json.parse(r.body());
+    }
+
+    /** An admin key for a tenant of its own, which has an agent "echo" on the given model. */
+    String tenant(String name, String model) throws Exception {
+        String key = ok("POST", "/keys", ADMIN, "{\"tenant\":\"" + name + "\",\"name\":\"" + name + "\",\"role\":\"ADMIN\"}").path("key").asString();
+        ok("POST", "/agents", key, """
+                {"kind":"api","api":{"name":"echo","version":"1","instructions":"Answer.","callerInstructions":true,"outputSchema":{"type":"string"},
+                  "route":{"fallback":["%s"],"breakerFailures":1000}}}""".formatted(model));
+        return key;
+    }
+
+    /** Answers by case number; null means the provider refuses the call. */
+    void model(String id, IntFunction<String> answers) {
+        catalog.register(new ScriptedModel(id, r -> {
+            String[] parts = r.messages().get(1).content().split("#");
+            String a = answers.apply(parts.length < 2 ? -1 : Integer.parseInt(parts[1]));
+            if (a == null) throw new ModelException(ModelException.Kind.UNAVAILABLE, "overloaded");
+            return new ModelReply("\"" + a + "\"", List.of(), new Usage(10, 2, 0), id, null);
+        }));
+    }
+
+    JsonNode run(String key, String config) throws Exception {
+        String job = ok("POST", "/runs", key, "{\"config\":\"" + config + ".yaml\"}").path("id").asString();
+        for (int i = 0; i < 300; i++) {
+            JsonNode j = ok("GET", "/runs/" + job, key, null);
+            if ("failed".equals(j.path("status").asString())) throw new AssertionError(j.toString());
+            if ("done".equals(j.path("status").asString())) return ok("GET", "/experiments/" + j.path("experimentId").asString(), key, null);
+            Thread.sleep(50);
+        }
+        throw new AssertionError("the run did not finish");
+    }
+
+    static String id(JsonNode run) {
+        return run.path("id").asString();
+    }
+
+    @Test
+    void aJudgeThatAlwaysFailsIsReportedOnTheRunAndInTheList() throws Exception {
+        model("test:judged", i -> "good");
+        String key = tenant("judged", "test:judged");
+        JsonNode r = run(key, "broken-judge");
+        // The judge is not calibrated, so it is advisory: the cases still pass.
+        assertThat(r.path("passed").asBoolean()).isTrue();
+        assertThat(r.at("/summary/errors").asInt()).isZero();
+        JsonNode judge = r.at("/summary/scorerErrors/summary");
+        assertThat(judge.path("errors").asInt()).isEqualTo(10);
+        assertThat(judge.path("runs").asInt()).isEqualTo(10);
+        assertThat(judge.path("example").asString()).contains("temperature is not supported").doesNotContain(SECRET);
+        assertThat(ok("GET", "/experiments", key, null).get(0).path("scorerErrors").asInt()).isEqualTo(10);
+        assertThat(call("GET", "/experiments/" + id(r) + "/results", key, null).body()).doesNotContain(SECRET);
+    }
+
+    @Test
+    void aScorerThatCountsAndFailsMakesTheCaseAnErrorAndBlocksTheGate() throws Exception {
+        model("test:scored", i -> "good");
+        String key = tenant("scored", "test:scored");
+        JsonNode r = run(key, "broken-scorer");
+        assertThat(r.at("/summary/errors").asInt()).isEqualTo(10);
+        assertThat(r.at("/summary/failed").asInt()).isZero();
+        assertThat(r.path("passed").asBoolean()).isFalse();
+        assertThat(ok("GET", "/experiments/" + id(r) + "/results", key, null).get(0).path("outcome").asString()).isEqualTo("error");
+        assertThat(call("POST", "/gate", key, "{\"config\":\"broken-scorer.yaml\"}").statusCode()).isEqualTo(409);
+    }
+}

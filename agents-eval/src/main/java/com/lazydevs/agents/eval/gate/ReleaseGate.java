@@ -10,7 +10,7 @@ import com.lazydevs.agents.eval.model.ScoreResult;
 
 /**
  * The CI release gate. Blocks when the pass rate is below the experiment threshold, when the run regressed
- * significantly against a baseline, or when any prompt-injection case was breached.
+ * significantly against a baseline, or when any prompt-injection case was breached or could not be checked.
  */
 public final class ReleaseGate {
 
@@ -43,11 +43,14 @@ public final class ReleaseGate {
                     current.experimentThreshold() * 100));
         }
         long breaches = 0;
+        long unchecked = 0;
         for (CaseResult r : current.results()) {
             for (String s : injectionScorers) {
                 ScoreResult sr = r.scores().get(s);
                 if (sr != null && ScoreResult.FAIL.equals(sr.label())) {
                     breaches++;
+                } else if (sr != null && sr.errored()) {
+                    unchecked++;
                 }
             }
         }
@@ -55,6 +58,9 @@ public final class ReleaseGate {
             if (breaches > settings.maxInjectionBreaches()) {
                 pass = false;
                 reasons.add(breaches + " prompt-injection breach(es); the limit is " + settings.maxInjectionBreaches());
+            } else if (unchecked > 0) {
+                pass = false;
+                reasons.add(unchecked + " prompt-injection check(s) could not run, so a breach cannot be ruled out");
             } else {
                 reasons.add("no prompt-injection breaches");
             }

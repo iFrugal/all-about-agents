@@ -15,7 +15,9 @@ public interface ResultStore {
 
     String DEFAULT_TENANT = "default";
 
-    record ExperimentRow(String id, String name, Timestamp startedAt, double passRate, boolean passed, String agentVersion) {}
+    /** {@code scorerErrors} is how many times a scorer failed in the run, over all its case runs. */
+    record ExperimentRow(String id, String name, Timestamp startedAt, double passRate, boolean passed, String agentVersion,
+                         int scorerErrors) {}
 
     void save(String tenant, ExperimentResult r);
 

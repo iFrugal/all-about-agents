@@ -26,6 +26,8 @@ public final class ConsoleReport {
         for (Map.Entry<String, Double> e : s.scorerMeans().entrySet()) {
             b.append(String.format("  %-14s mean %.3f%n", e.getKey(), e.getValue()));
         }
+        s.scorerErrors().forEach((k, v) -> b.append(String.format("  WARNING: scorer %s failed on %d of %d case runs, e.g. %s%n",
+                k, v.errors(), v.runs(), Json.abbreviate(String.valueOf(v.example()).replace('\n', ' ')))));
         if (!s.tagPassRates().isEmpty()) {
             b.append("  slices: ");
             s.tagPassRates().forEach((k, v) -> b.append(k).append(' ').append(ReliabilityReport.pct(v)).append("  "));

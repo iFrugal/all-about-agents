@@ -39,7 +39,11 @@ export function RunPage() {
           : null
       }
       crumbs={crumbs}
-      status={run.data ? <PassChip passed={run.data.passed} /> : null}
+      status={
+        run.data ? (
+          <PassChip passed={run.data.passed} scorerErrors={Object.keys(run.data.summary.scorerErrors).length} />
+        ) : null
+      }
       actions={run.data ? <Actions run={run.data} /> : null}
     >
       <Loaded query={run} what="this eval run">
@@ -98,6 +102,16 @@ function Detail({ run }: { run: ExperimentDetail }) {
           { label: 'Mean time', value: duration(s.meanLatencyMs), note: `${money(s.totalCostUsd)} in total` },
         ]}
       />
+      {Object.entries(s.scorerErrors).map(([name, e]) => (
+        <Notice
+          key={name}
+          tone="warn"
+          title={`The scorer ${name} failed on ${count(e.errors)} of ${plural(e.runs, run.trials > 1 ? 'case run' : 'case')}`}
+        >
+          <p>It gave no score there, so this run does not say how the agent does on it.</p>
+          {e.example ? <p className="wrap">For example: {e.example}</p> : null}
+        </Notice>
+      ))}
       {s.securityEvents ? (
         <Notice tone="warn" title={plural(s.securityEvents, 'security event')}>
           The guard blocked or flagged something during this run. Open the failed cases to see what.
@@ -235,6 +249,9 @@ function Outcome({ c }: { c: CaseResult }) {
   return <Chip tone="bad">{lower(c.outcome) === 'error' ? 'Error' : 'Failed'}</Chip>;
 }
 
+/** Labels of a score that carry no value. Showing 0% would read as a wrong answer. */
+const SCORELESS: Record<string, string> = { error: 'Could not score', skipped: 'Skipped' };
+
 function CaseCard({ c }: { c: CaseResult }) {
   return (
     <Card
@@ -246,7 +263,7 @@ function CaseCard({ c }: { c: CaseResult }) {
           <li key={name}>
             <div>
               <strong>{name}</strong>
-              <span className="num">{pct(score.value, 0)}</span>
+              <span className="num">{SCORELESS[lower(score.label)] ?? pct(score.value, 0)}</span>
             </div>
             {score.reason ? <p>{score.reason}</p> : null}
           </li>

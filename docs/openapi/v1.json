@@ -2858,12 +2858,16 @@
           "passed" : {
             "type" : "boolean"
           },
+          "scorerErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "startedAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time"
           }
         },
-        "required" : [ "agentVersion", "id", "name", "passRate", "passed", "startedAt" ]
+        "required" : [ "agentVersion", "id", "name", "passRate", "passed", "scorerErrors", "startedAt" ]
       },
       "GateVerdict" : {
         "properties" : {
@@ -3489,6 +3493,10 @@
             "type" : [ "number", "null" ],
             "format" : "double"
           },
+          "scorerErrors" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
           "status" : {
             "type" : "string"
           },
@@ -3496,7 +3504,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "error", "experimentId", "id", "passRate", "status", "tenant" ]
+        "required" : [ "error", "experimentId", "id", "passRate", "scorerErrors", "status", "tenant" ]
       },
       "RunStarted" : {
         "properties" : {
@@ -3627,6 +3635,22 @@
         },
         "required" : [ "label", "metadata", "reason", "value" ]
       },
+      "ScorerErrors" : {
+        "properties" : {
+          "errors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "example" : {
+            "type" : [ "string", "null" ]
+          },
+          "runs" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "errors", "example", "runs" ]
+      },
       "ScorerRow" : {
         "properties" : {
           "gate" : {
@@ -3749,6 +3773,12 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "scorerErrors" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/ScorerErrors"
+            }
+          },
           "scorerMeans" : {
             "type" : "object",
             "additionalProperties" : {
@@ -3776,7 +3806,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
+        "required" : [ "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerErrors", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
       },
       "ToolCall" : {
         "properties" : {

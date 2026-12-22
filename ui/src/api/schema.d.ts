@@ -1064,6 +1064,8 @@ export interface components {
             /** Format: double */
             passRate: number;
             passed: boolean;
+            /** Format: int32 */
+            scorerErrors: number;
             /** Format: date-time */
             startedAt: string | null;
         };
@@ -1292,6 +1294,8 @@ export interface components {
             id: string;
             /** Format: double */
             passRate: number | null;
+            /** Format: int32 */
+            scorerErrors: number | null;
             status: string;
             tenant: string;
         };
@@ -1343,6 +1347,13 @@ export interface components {
             reason: string | null;
             /** Format: double */
             value: number;
+        };
+        ScorerErrors: {
+            /** Format: int32 */
+            errors: number;
+            example: string | null;
+            /** Format: int32 */
+            runs: number;
         };
         ScorerRow: {
             gate: boolean;
@@ -1396,6 +1407,9 @@ export interface components {
             passRateCiLow: number;
             /** Format: int32 */
             passed: number;
+            scorerErrors: {
+                [key: string]: components["schemas"]["ScorerErrors"];
+            };
             scorerMeans: {
                 [key: string]: number;
             };

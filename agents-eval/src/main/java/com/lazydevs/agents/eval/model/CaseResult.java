@@ -4,7 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One case and trial after scoring. {@code outcome} separates an agent error from a failed score.
+ * One case and trial after scoring. {@code outcome} separates a failed score from an error, which is no verdict at all:
+ * the agent failed or timed out, or a scorer that counts could not check the answer.
  */
 public record CaseResult(String caseId, int trial, List<String> tags, String outcome, double weightedScore,
                          String gateFailed, Map<String, ScoreResult> scores, Trace trace) {
