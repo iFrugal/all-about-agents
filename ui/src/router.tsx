@@ -84,6 +84,10 @@ const pages: RouteObject[] = [
   { path: 'traces', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracesPage }) },
   { path: 'traces/:id', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracePage }) },
   { path: 'usage', lazy: async () => ({ Component: (await import('./pages/admin/UsagePage')).UsagePage }) },
+  {
+    path: 'mcp-servers',
+    lazy: async () => ({ Component: (await import('./pages/admin/McpServersPage')).McpServersPage }),
+  },
   { path: 'keys', lazy: async () => ({ Component: (await import('./pages/admin/KeysPage')).KeysPage }) },
   { path: 'audit', lazy: async () => ({ Component: (await import('./pages/admin/AuditPage')).AuditPage }) },
   { path: '*', element: <NotFound /> },

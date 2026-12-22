@@ -288,7 +288,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Approve a tool call. The run continues with it */
-        post: operations["approve"];
+        post: operations["approve_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -597,6 +597,76 @@ export interface paths {
         put?: never;
         /** MCP endpoint (Streamable HTTP): API-mode agents as tools */
         post: operations["mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List MCP servers and their tools */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one MCP server and its tools */
+        get: operations["get"];
+        /** Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty) */
+        put: operations["put"];
+        post?: never;
+        /** Remove an MCP server. Agents that list its tools stop working until they are changed */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offer pending tools to agents. Blocked tools cannot be approved */
+        post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List the server's tools again. New and changed tools wait for approval; removed ones go */
+        post: operations["refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1256,6 +1326,53 @@ export interface components {
         Labeled: {
             item: string;
             pass: boolean;
+        };
+        McpApproval: {
+            tools: string[];
+        };
+        McpRefreshView: {
+            added: string[];
+            changed: string[];
+            removed: string[];
+            server: components["schemas"]["McpServerView"];
+        };
+        McpRegistration: {
+            headersFromEnv?: {
+                [key: string]: string;
+            } | null;
+            /** Format: int32 */
+            maxCallsPerRun?: number | null;
+            requiresApproval?: boolean | null;
+            /** @enum {string|null} */
+            sideEffect?: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE" | null;
+            tools?: string[] | null;
+            url: string;
+        };
+        McpServerView: {
+            headersFromEnv: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
+            maxCallsPerRun: number;
+            name: string;
+            requiresApproval: boolean;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            tools: components["schemas"]["McpToolView"][];
+            updatedAt: string | null;
+            updatedBy: string;
+            url: string;
+        };
+        McpToolView: {
+            description: string;
+            /** @description Any JSON value */
+            inputSchema: unknown;
+            name: string;
+            reason: string | null;
+            remoteName: string;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            status: string;
         };
         Me: {
             name: string;
@@ -2278,7 +2395,7 @@ export interface operations {
             };
         };
     };
-    approve: {
+    approve_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2950,6 +3067,196 @@ export interface operations {
                 };
                 content: {
                     "*/*": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpRegistration"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpApproval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpRefreshView"];
                 };
             };
             /** @description Error */

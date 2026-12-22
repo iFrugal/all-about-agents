@@ -13,6 +13,7 @@ import {
   Menu,
   Plug,
   Rocket,
+  Server,
   Route as RouteIcon,
   ScrollText,
   SlidersHorizontal,
@@ -54,6 +55,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/agents', label: 'Agents', icon: Bot, end: true },
       { to: '/knowledge', label: 'Knowledge', icon: BookOpen },
       { to: '/providers', label: 'Model providers', icon: Plug, role: 'EDITOR' },
+      { to: '/mcp-servers', label: 'MCP servers', icon: Server },
     ],
   },
   {

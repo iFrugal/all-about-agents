@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- External MCP servers as tool sources (Streamable HTTP): saved tool lists, approval of new and changed tools,
+  blocking of poisoned descriptions, egress checks, and an MCP servers page. New `McpServerStore` (migration V11).
+- Tests on Postgres release idle connections, so the whole server suite fits under the default connection limit.
 - API mode: provider failures return 429, 503 or 502 with a `failure` field instead of 422; native structured
   output and reasoning effort reach OpenAI, Azure OpenAI and Anthropic; a raw prompt mode sends prompts exactly as
   written; callers can send earlier turns; `ApiAgentHook` beans run before and after the model call.

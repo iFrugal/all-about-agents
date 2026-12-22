@@ -20,5 +20,9 @@ final class TestDb {
         r.add("spring.datasource.username", () -> System.getenv().getOrDefault("AGENTS_TEST_PG_USER", ""));
         r.add("spring.datasource.password", () -> System.getenv().getOrDefault("AGENTS_TEST_PG_PASSWORD", ""));
         r.add("spring.flyway.schemas", () -> schema);
+        // Spring keeps each test class's context, and its pool, open. Idle connections are let go so that the
+        // cached contexts together stay under Postgres's connection limit.
+        r.add("spring.datasource.hikari.minimum-idle", () -> "0");
+        r.add("spring.datasource.hikari.idle-timeout", () -> "10000");
     }
 }

@@ -30,6 +30,7 @@ After changing a REST endpoint or its records, regenerate the API description an
   `JdbcStoresContractTest` runs it on H2 and Postgres.
 - Every implementation is a `@ConditionalOnMissingBean` default, so a user's bean of the same interface replaces it.
 - Flyway migrations are append-only (`agents-store-jdbc/src/main/resources/db/migration`); never edit a released one.
+  Two branches are in flight: `feature/platform-gaps` uses V10 to V19 and `fix/eval-accuracy` uses V20 and up; combine them before upgrading a real database.
 
 ## Security defaults (do not weaken)
 

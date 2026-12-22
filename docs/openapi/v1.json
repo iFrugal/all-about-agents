@@ -828,7 +828,7 @@
     },
     "/api/v1/approvals/{id}/approve" : {
       "post" : {
-        "operationId" : "approve",
+        "operationId" : "approve_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -1666,6 +1666,226 @@
           }
         },
         "summary" : "MCP endpoint (Streamable HTTP): API-mode agents as tools"
+      }
+    },
+    "/api/v1/mcp-servers" : {
+      "get" : {
+        "operationId" : "list",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/McpServerView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List MCP servers and their tools"
+      }
+    },
+    "/api/v1/mcp-servers/{name}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Remove an MCP server. Agents that list its tools stop working until they are changed"
+      },
+      "get" : {
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Get one MCP server and its tools"
+      },
+      "put" : {
+        "operationId" : "put",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/McpRegistration"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty)"
+      }
+    },
+    "/api/v1/mcp-servers/{name}/approve" : {
+      "post" : {
+        "operationId" : "approve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/McpApproval"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Offer pending tools to agents. Blocked tools cannot be approved"
+      }
+    },
+    "/api/v1/mcp-servers/{name}/refresh" : {
+      "post" : {
+        "operationId" : "refresh",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpRefreshView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the server's tools again. New and changed tools wait for approval; removed ones go"
       }
     },
     "/api/v1/me" : {
@@ -3422,6 +3642,141 @@
           }
         },
         "required" : [ "item", "pass" ]
+      },
+      "McpApproval" : {
+        "properties" : {
+          "tools" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "tools" ]
+      },
+      "McpRefreshView" : {
+        "properties" : {
+          "added" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "changed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "removed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "server" : {
+            "$ref" : "#/components/schemas/McpServerView"
+          }
+        },
+        "required" : [ "added", "changed", "removed", "server" ]
+      },
+      "McpRegistration" : {
+        "properties" : {
+          "headersFromEnv" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "maxCallsPerRun" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "requiresApproval" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "sideEffect" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE", null ]
+          },
+          "tools" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "url" ]
+      },
+      "McpServerView" : {
+        "properties" : {
+          "headersFromEnv" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "maxCallsPerRun" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requiresApproval" : {
+            "type" : "boolean"
+          },
+          "sideEffect" : {
+            "type" : "string",
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE" ]
+          },
+          "tools" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/McpToolView"
+            }
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "headersFromEnv", "maxCallsPerRun", "name", "requiresApproval", "sideEffect", "tools", "updatedAt", "updatedBy", "url" ]
+      },
+      "McpToolView" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "inputSchema" : {
+            "description" : "Any JSON value"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "remoteName" : {
+            "type" : "string"
+          },
+          "sideEffect" : {
+            "type" : "string",
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE" ]
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "description", "inputSchema", "name", "reason", "remoteName", "sideEffect", "status" ]
       },
       "Me" : {
         "properties" : {

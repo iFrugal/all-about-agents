@@ -15,12 +15,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.lazydevs.agents.api.contract.AgentRunStoreContract;
 import com.lazydevs.agents.api.contract.ApiKeyStoreContract;
 import com.lazydevs.agents.api.contract.AuditStoreContract;
+import com.lazydevs.agents.api.contract.McpServerStoreContract;
 import com.lazydevs.agents.api.contract.ReleaseStoreContract;
 import com.lazydevs.agents.api.contract.ReviewStoreContract;
 import com.lazydevs.agents.api.contract.ScheduleStoreContract;
 import com.lazydevs.agents.api.contract.UsageStoreContract;
 import com.lazydevs.agents.api.store.ApiKeyStore;
 import com.lazydevs.agents.api.store.AuditStore;
+import com.lazydevs.agents.api.store.McpServerStore;
 import com.lazydevs.agents.api.store.ReleaseStore;
 import com.lazydevs.agents.api.store.ReviewStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
@@ -133,5 +135,10 @@ class JdbcStoresContractTest {
     @Nested
     class Releases extends ReleaseStoreContract {
         @Override protected ReleaseStore newStore() { return new JdbcReleaseStore(freshDatabase()); }
+    }
+
+    @Nested
+    class McpServers extends McpServerStoreContract {
+        @Override protected McpServerStore newStore() { return new JdbcMcpServerStore(freshDatabase()); }
     }
 }

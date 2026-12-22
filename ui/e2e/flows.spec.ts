@@ -244,3 +244,20 @@ test('the gate blocks a failing version, then an admin forces it live and the hi
   await expect(history).toContainText('Forced, gate skipped');
   await expect(history).toContainText('Known claim-2 data issue');
 });
+
+test('a tool changed on an MCP server waits for approval before agents can use it again', async ({ page, request }) => {
+  await signIn(page, '/mcp-servers');
+  const tools = page.getByRole('table', { name: 'Tools of crm' });
+  await expect(tools).toContainText('Blocked');
+  await expect(tools).toContainText('tries to instruct the model');
+  await expect(page.getByRole('button', { name: 'Approve crm_poison' })).toHaveCount(0);
+
+  const port = Number(process.env.E2E_PORT ?? 18787) + 2;
+  expect((await request.post(`http://127.0.0.1:${port}/mcp-change`)).status()).toBe(204);
+  await page.getByRole('button', { name: 'Check for changes' }).click();
+  await expect(page.getByText('The server has changed')).toBeVisible();
+  await expect(tools).toContainText('Waiting for approval');
+  await page.getByRole('button', { name: 'Approve crm_find_customer' }).click();
+  await expect(tools).toContainText('card number');
+  await expect(page.getByRole('button', { name: 'Approve crm_find_customer' })).toHaveCount(0);
+});

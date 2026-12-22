@@ -41,6 +41,7 @@ const PAGES: [string, (find: (path: string) => Promise<Row[]>) => Promise<string
   ['traces', () => '/traces'],
   ['trace', async (find) => `/traces/${(await find('/traces?source=agent-returns-helper'))[0]?.id}`],
   ['usage', () => '/usage'],
+  ['MCP servers', () => '/mcp-servers'],
   ['keys', () => '/keys'],
   ['audit', () => '/audit'],
   ['not found', () => '/no/such/page'],

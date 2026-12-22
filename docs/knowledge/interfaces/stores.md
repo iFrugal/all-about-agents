@@ -20,6 +20,7 @@ tags: [interface, persistence]
 | `ReviewStore` | Review items, labels, judge calibrations |
 | `ScheduleStore` | Canary schedules and drift alerts |
 | `ReleaseStore` | Agent release history; the newest entry is the live version |
+| `McpServerStore` | Remote MCP servers and their approved tool lists |
 | `RetentionStore` | Counting and purging old traces and experiments |
 
 Contracts live in [agents-api](../modules/agents-api.md)'s test-jar; implementations in [agents-store-jdbc](../modules/agents-store-jdbc.md). See [stores behind interfaces](../decisions/stores-behind-interfaces.md).

@@ -118,6 +118,15 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   the live one (`?version=` picks another). `/rollback` returns to an earlier published version, `/force-publish`
   (admin, reason required) skips the gate. `GET /agents/<name>/releases` shows the history; everything is audited.
   `AGENTS_PUBLISH_REQUIRED=true` refuses calls to an agent with nothing published. The web UI has a Releases page.
+- **External MCP servers**: `PUT /mcp-servers/<name>` with `{url, headersFromEnv, sideEffect, requiresApproval,
+  maxCallsPerRun, tools}` (admin) connects over Streamable HTTP, lists the server's tools and saves them; agents list
+  them as `<name>_<tool>`. Agents see only approved tools, exactly as approved: `POST /mcp-servers/<name>/refresh`
+  marks new and changed tools pending until `/approve`, so a server that changes a tool later cannot change what the
+  model is told. A tool whose name or description tries to instruct the model, or hides invisible characters, is
+  blocked. Calls go through the tool guard, results are untrusted, every request passes the egress guard (HTTPS,
+  allowlisted host, no private or metadata addresses; `AGENTS_MCP_ALLOW_PRIVATE_NETWORKS=true` only for local
+  testing), and header values come from environment variables. Tools the server marks destructive need approval.
+  The web UI has an MCP servers page.
 - **MCP**: `POST /api/v1/mcp` exposes API-mode agents as MCP tools to any MCP client.
 - **Evals built in**: target type `agent` runs a platform agent in an experiment; every production call is stored
   as a trace (PII removed) under source `agent-<name>`, ready to score, review or promote.
