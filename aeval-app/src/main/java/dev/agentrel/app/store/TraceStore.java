@@ -23,6 +23,9 @@ public interface TraceStore {
 
     Optional<Trace> find(String tenant, String id);
 
+    /** By our trace id, or else the newest trace whose external id (for example an API request id) matches. */
+    Optional<Trace> findAny(String tenant, String idOrExternalId);
+
     Optional<Trace> latest(String tenant, String source, String caseId);
 
     List<Trace> recent(String tenant, String source, int limit);

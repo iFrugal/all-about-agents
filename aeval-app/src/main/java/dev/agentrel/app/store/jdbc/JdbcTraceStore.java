@@ -46,6 +46,14 @@ public class JdbcTraceStore implements TraceStore {
     }
 
     @Override
+    public Optional<Trace> findAny(String tenant, String idOrExternalId) {
+        return find(tenant, idOrExternalId).or(() -> jdbc.sql(
+                        "select trace_json from traces where tenant_id = ? and external_id = ? order by received_at desc, id desc limit 1")
+                .params(tenant, idOrExternalId).query(String.class).optional()
+                .map(s -> Json.MAPPER.readValue(s, Trace.class)));
+    }
+
+    @Override
     public Optional<Trace> latest(String tenant, String source, String caseId) {
         return jdbc.sql("select trace_json from traces where tenant_id = ? and source = ? and case_id = ? order by received_at desc, id desc limit 1")
                 .params(tenant, source, caseId).query(String.class).optional()

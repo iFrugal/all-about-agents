@@ -33,6 +33,8 @@ public interface ResultStore {
 
     Optional<String> baseline(String tenant, String name);
 
-    /** Every baseline of the tenant: name to experiment id, sorted by name. */
-    java.util.SortedMap<String, String> baselines(String tenant);
+    record BaselineRow(String name, String experimentId, Timestamp setAt) {}
+
+    /** Every baseline of the tenant, ordered by name. */
+    List<BaselineRow> baselines(String tenant);
 }
