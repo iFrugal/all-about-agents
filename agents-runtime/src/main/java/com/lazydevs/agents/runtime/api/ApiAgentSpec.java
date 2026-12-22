@@ -2,14 +2,15 @@ package com.lazydevs.agents.runtime.api;
 
 import java.util.Set;
 
-import com.lazydevs.agents.runtime.kb.InMemoryKbIndex;
+import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.runtime.kb.KbIndex;
 import com.lazydevs.agents.runtime.router.RouteSpec;
 import tools.jackson.databind.JsonNode;
 
 /**
  * An API-mode agent: one request in, structured output out. {@code outputSchema} is the contract the output
- * must meet; a reply that fails it is sent back once per {@code maxRepairs} with the validation errors.
+ * must meet; a reply that fails it is sent back once per {@code maxRepairs} with the validation errors. Without a
+ * schema (absent or null) any text is accepted and returned as a JSON string.
  * {@code callerInstructions} decides whether callers may add their own system instructions; they are placed
  * after the agent's instructions and cannot override them.
  */
@@ -28,6 +29,7 @@ public record ApiAgentSpec(String name, String version, String instructions, Jso
     }
 
     public ApiAgentSpec {
+        outputSchema = Json.orNull(outputSchema);
         tags = tags == null ? Set.of() : Set.copyOf(tags);
     }
 

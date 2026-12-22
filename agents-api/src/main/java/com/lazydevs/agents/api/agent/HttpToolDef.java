@@ -36,6 +36,10 @@ public record HttpToolDef(String name, String description, SideEffect sideEffect
     private static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(10)).build();
 
+    public HttpToolDef {
+        args = Json.orNull(args);
+    }
+
     public void validate() {
         if (name == null || !name.matches("[a-z][a-z0-9_]{1,40}")) throw new IllegalArgumentException("tool name must be lowercase snake_case");
         if (url == null || !url.startsWith("https://")) throw new IllegalArgumentException("tool " + name + ": url must be https");

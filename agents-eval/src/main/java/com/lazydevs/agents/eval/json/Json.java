@@ -61,6 +61,11 @@ public final class Json {
         return MAPPER.readTree(s);
     }
 
+    /** Null for a JSON null. A record read from {"schema": null} holds a null node, not null. */
+    public static JsonNode orNull(JsonNode node) {
+        return node == null || node.isNull() || node.isMissingNode() ? null : node;
+    }
+
     /** Parses text as JSON when it looks like JSON, otherwise returns it as a string node. */
     public static JsonNode parseLenient(String s) {
         if (s == null) {

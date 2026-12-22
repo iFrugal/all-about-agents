@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - agents-runtime: an agent or tool saved with a JSON null for its schema has no schema, so an API-mode agent without one accepts plain text.
 * 2026-12-23 - agents-providers: prices per model are configurable; without one the cost of a call is unknown instead of 0.
 * 2026-12-23 - agents-server: usage counts each case run, agent call and token once; agent calls outside evals have their own count.
 * 2026-12-23 - agents-runtime: traces record the redacted input of the agent; promoting a trace without one is refused.
