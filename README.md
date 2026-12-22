@@ -139,6 +139,10 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Holdout sets**: cases tagged `holdout` in a dataset are left out of day-to-day runs (UI, `POST /runs`, the
+  `run` command, canaries) and run only by the release gate (`POST /gate`, publish, the `gate` command), which also
+  requires the holdout cases to meet the threshold on their own. An agent tuned on everyday results is still checked
+  on cases nobody tuned it on.
 - **Resumable eval runs**: runs started with `POST /runs` are kept in the database with a checkpoint of every
   finished case trial. A run that failed, or stopped sending heartbeats (`agents.runs.stale-after`, default 5
   minutes) because the server restarted, can be resumed with `POST /runs/<id>/resume`: finished cases are kept and

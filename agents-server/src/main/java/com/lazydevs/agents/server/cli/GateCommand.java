@@ -35,7 +35,7 @@ public class GateCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         var base = baseline == null ? null : Common.load(store, tenant, baseline);
-        var p = eval.prepare(config);
+        var p = eval.prepareForGate(config);
         var r = eval.run(tenant, p, Common.progress(quiet));
         System.out.print(ConsoleReport.summary(r));
         var gate = new ReleaseGate(new ReleaseGate.Settings(maxBreaches, DriftDetector.Settings.DEFAULT));

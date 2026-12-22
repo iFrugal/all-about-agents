@@ -214,7 +214,7 @@ public class ApiController {
     public ResponseEntity<GateVerdict> runGate(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         ExperimentResult base = body.baseline() == null ? null : find(p, body.baseline());
-        var prepared = eval.prepare(workspace.resolve(body.config()));
+        var prepared = eval.prepareForGate(workspace.resolve(body.config()));
         ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
         var v = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(prepared));
         audit.record(p.tenant(), p.actor(), "gate.evaluate", body.config(), Json.object().put("pass", v.pass()).put("experiment", r.id()));

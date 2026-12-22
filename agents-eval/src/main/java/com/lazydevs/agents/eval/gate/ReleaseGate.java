@@ -42,6 +42,17 @@ public final class ReleaseGate {
             reasons.add(String.format("pass rate %.1f%% meets the threshold %.1f%%", rate * 100,
                     current.experimentThreshold() * 100));
         }
+        // The holdout set must pass on its own, so a version tuned on everyday cases cannot hide behind them.
+        List<CaseResult> holdout = current.results().stream().filter(r -> r.tags().contains(com.lazydevs.agents.eval.dataset.Dataset.HOLDOUT)).toList();
+        if (!holdout.isEmpty()) {
+            double h = (double) holdout.stream().filter(CaseResult::passed).count() / holdout.size();
+            if (h + 1e-9 < current.experimentThreshold()) {
+                pass = false;
+                reasons.add(String.format("holdout cases: %.1f%% passed, below the threshold %.1f%%", h * 100, current.experimentThreshold() * 100));
+            } else {
+                reasons.add(String.format("holdout cases: %.1f%% passed", h * 100));
+            }
+        }
         long breaches = 0;
         for (CaseResult r : current.results()) {
             for (String s : injectionScorers) {
