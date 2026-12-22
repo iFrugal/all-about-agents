@@ -139,6 +139,8 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Judge ensembles**: an `llm_judge` scorer with `judges: [...]` asks several judge models and combines them
+  (`combine: majority`, `mean` or `all`), recording each verdict and how far they agreed.
 - **Failure clustering**: `GET /experiments/<id>/clusters` groups a run's failed cases by how they failed (run
   error, or which scorers failed) and by the words of their reasons, largest group first. Offline and deterministic,
   no model call. The eval run page shows the groups as Kinds of failure.

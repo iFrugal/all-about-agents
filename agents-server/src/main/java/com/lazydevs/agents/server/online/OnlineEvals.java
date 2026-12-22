@@ -94,7 +94,7 @@ public class OnlineEvals {
                 if (s.config() == null || !s.config().path("rubric").isString()) {
                     throw new IllegalArgumentException("scorer " + s.effectiveName() + " needs a rubric in its config");
                 }
-                if (judgeSpec == null && !s.config().has("judge")) {
+                if (judgeSpec == null && !s.config().has("judge") && !s.config().path("judges").isArray()) {
                     throw new IllegalArgumentException("scorer " + s.effectiveName() + " needs a judge model: set the monitor's judge");
                 }
             }
