@@ -41,6 +41,10 @@ class SuiteEditingTest {
         Files.createDirectories(ws.resolve("datasets"));
         Files.writeString(ws.resolve("datasets/d.jsonl"), "{\"id\":\"c1\",\"input\":\"hi\",\"expectations\":{\"contains\":\"hi\"}}\n");
         Files.writeString(ws.resolve("shell.yaml"), CMD);
+        Path outside = Files.createTempDirectory("agents-outside");
+        Files.writeString(outside.resolve("secret.yaml"), "name: not yours\n");
+        Files.createSymbolicLink(ws.resolve("link"), outside);
+        Files.createSymbolicLink(ws.resolve("link.yaml"), outside.resolve("secret.yaml"));
     }
 
     @DynamicPropertySource
@@ -103,12 +107,21 @@ class SuiteEditingTest {
                 new Bad("bad.yaml", yaml.replace("greet", "${env:AGENTS_SECRETS_KEY}"), 400, "environment variables"),
                 new Bad("../outside.yaml", yaml, 400, "workspace"),
                 new Bad("bad.json", yaml, 400, ".yaml"),
-                new Bad("bad.yaml", "{not yaml", 400, "valid"))) {
+                new Bad("bad.yaml", "{not yaml", 400, "valid"),
+                new Bad("bad.yaml", yaml + "trials: [\n", 400, "the config line"),
+                new Bad("bad.yaml", yaml + "trials: many\n", 400, "line 6: trials has a value of the wrong type"),
+                new Bad("bad.yaml", yaml.replace("datasets/d.jsonl", "/etc/hosts"), 400, "not a file in the workspace"),
+                new Bad("link/new.yaml", yaml, 400, "workspace"),
+                new Bad("link.yaml", yaml, 400, "workspace"))) {
             var res = call("PUT", "/api/v1/suites", ADMIN, save(b.path(), b.yaml(), null));
             assertThat(res.statusCode()).as(b.yaml()).isEqualTo(b.status());
             assertThat(res.body()).as(b.yaml()).contains(b.error());
         }
         assertThat(Files.exists(ws.resolve("bad.yaml"))).isFalse();
+        for (String outside : List.of("../outside.yaml", "link.yaml", "link/secret.yaml", "/etc/hosts.yaml")) {
+            var res = call("GET", "/api/v1/suites/source?path=" + outside, ADMIN, null);
+            assertThat(res.statusCode()).as(outside + res.body()).isEqualTo(400);
+        }
         // A suite that already runs a command stays a file-only suite.
         String shellHash = Json.parse(call("GET", "/api/v1/suites/source?path=shell.yaml", ADMIN, null).body()).path("hash").asString();
         var shell = call("PUT", "/api/v1/suites", ADMIN, save("shell.yaml", yaml.replace("greet", "shell"), shellHash));
