@@ -1,5 +1,6 @@
 package com.lazydevs.agents.store.jdbc;
 
+import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
@@ -15,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.lazydevs.agents.api.contract.AgentRunStoreContract;
 import com.lazydevs.agents.api.contract.ApiKeyStoreContract;
 import com.lazydevs.agents.api.contract.AuditStoreContract;
+import com.lazydevs.agents.api.contract.JobLockStoreContract;
 import com.lazydevs.agents.api.contract.McpServerStoreContract;
 import com.lazydevs.agents.api.contract.ReleaseStoreContract;
 import com.lazydevs.agents.api.contract.ReviewStoreContract;
@@ -22,6 +24,7 @@ import com.lazydevs.agents.api.contract.ScheduleStoreContract;
 import com.lazydevs.agents.api.contract.UsageStoreContract;
 import com.lazydevs.agents.api.store.ApiKeyStore;
 import com.lazydevs.agents.api.store.AuditStore;
+import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.McpServerStore;
 import com.lazydevs.agents.api.store.ReleaseStore;
 import com.lazydevs.agents.api.store.ReviewStore;
@@ -140,5 +143,13 @@ class JdbcStoresContractTest {
     @Nested
     class McpServers extends McpServerStoreContract {
         @Override protected McpServerStore newStore() { return new JdbcMcpServerStore(freshDatabase()); }
+    }
+
+    @Nested
+    class JobLocks extends JobLockStoreContract {
+        @Override protected List<JobLockStore> twoServers() {
+            JdbcClient db = freshDatabase();
+            return List.of(new JdbcJobLockStore(db), new JdbcJobLockStore(db));
+        }
     }
 }

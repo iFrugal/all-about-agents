@@ -4,6 +4,9 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Fixed: with several servers on one database, every server ran the same due drift check. Each due check now
+  takes a database lock (`JobLockStore`, migration V12) and runs on one server; `agents.canary.lock-at-most`
+  (default 2 hours) frees the lock of a server that died mid-run.
 - Fixed: an MCP tools/call that failed because no model answered (for example a 429) said "Output failed
   validation"; it now names the provider failure.
 - External MCP servers as tool sources (Streamable HTTP): saved tool lists, approval of new and changed tools,

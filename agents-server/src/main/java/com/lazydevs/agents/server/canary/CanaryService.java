@@ -1,5 +1,6 @@
 package com.lazydevs.agents.server.canary;
 
+import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.ScheduleStore;
 
 import java.sql.Timestamp;
@@ -9,6 +10,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
@@ -40,8 +42,15 @@ public class CanaryService {
     private final ResultStore store;
     private final AlertSink alerts;
     private final Workspace workspace;
+    private final JobLockStore locks;
+    private final java.time.Duration lockAtMost;
+    /** Names this server in the lock table. */
+    private final String owner = hostName() + "/" + java.util.UUID.randomUUID().toString().substring(0, 8);
 
-    public CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace) {
+    public CanaryService(ScheduleStore schedules, EvalService eval, ResultStore store, AlertSink alerts, Workspace workspace,
+                         JobLockStore locks, @Value("${agents.canary.lock-at-most:PT2H}") java.time.Duration lockAtMost) {
+        this.locks = locks;
+        this.lockAtMost = lockAtMost;
         this.schedules = schedules;
         this.eval = eval;
         this.store = store;
@@ -84,11 +93,36 @@ public class CanaryService {
                 var last = (s.lastRunAt() == null ? Instant.now().minusSeconds(86_400 * 7) : s.lastRunAt().toInstant()).atZone(ZoneOffset.UTC);
                 var next = CronExpression.parse(s.cron()).next(last);
                 if (next != null && !next.toInstant().isAfter(Instant.now())) {
-                    runOnce(stored.tenant(), s);
+                    runLocked(stored);
                 }
             } catch (Exception e) {
                 log.warn("canary {} failed: {}", s.name(), e.getMessage());
             }
+        }
+    }
+
+    /**
+     * Runs a due schedule on this server only: every server sharing the database ticks, and the first to take the
+     * schedule's lock runs it. The schedule is read again under the lock, so a run another server has just finished
+     * is not repeated.
+     */
+    private void runLocked(ScheduleStore.Schedule due) throws java.io.IOException {
+        var lease = locks.tryLock("canary:" + due.tenant() + ":" + due.name(), owner, Instant.now(), lockAtMost);
+        if (lease.isEmpty()) return;
+        try {
+            var fresh = schedules.list(due.tenant()).stream().filter(x -> x.name().equals(due.name())).findFirst();
+            if (fresh.isEmpty() || !fresh.get().enabled() || !java.util.Objects.equals(fresh.get().lastRunAt(), due.lastRunAt())) return;
+            runOnce(due.tenant(), of(fresh.get()));
+        } finally {
+            locks.unlock(lease.get(), Instant.now());
+        }
+    }
+
+    private static String hostName() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName();
+        } catch (java.io.IOException e) {
+            return "server";
         }
     }
 

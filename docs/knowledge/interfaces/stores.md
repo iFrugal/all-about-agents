@@ -21,6 +21,7 @@ tags: [interface, persistence]
 | `ScheduleStore` | Canary schedules and drift alerts |
 | `ReleaseStore` | Agent release history; the newest entry is the live version |
 | `McpServerStore` | Remote MCP servers and their approved tool lists |
+| `JobLockStore` | Named locks shared by all servers, so a scheduled job runs on one server at a time |
 | `RetentionStore` | Counting and purging old traces and experiments |
 
 Contracts live in [agents-api](../modules/agents-api.md)'s test-jar; implementations in [agents-store-jdbc](../modules/agents-store-jdbc.md). See [stores behind interfaces](../decisions/stores-behind-interfaces.md).

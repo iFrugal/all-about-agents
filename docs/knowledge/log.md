@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Canary runs take a JobLockStore lock (V12), so several servers run a due check once.
 * 2026-12-23 - External MCP servers flow and McpServerStore (V11).
 * 2026-12-23 - API mode: failure statuses, native structured output, raw prompts, turns, ApiAgentHook.
 * 2026-12-23 - Publish gate flow and ReleaseStore (V10).
