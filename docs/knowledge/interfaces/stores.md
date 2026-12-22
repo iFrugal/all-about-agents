@@ -18,7 +18,7 @@ tags: [interface, persistence]
 | `AuditStore` | Hash-chained platform audit, one chain per tenant |
 | `ApiKeyStore` | Hashed API keys with roles |
 | `ReviewStore` | Review items, labels, judge calibrations |
-| `ScheduleStore` | Canary schedules and drift alerts |
+| `ScheduleStore` | Canary schedules with how their last check ended, and drift alerts with their delivery; `claim` gives each due time to one server |
 | `RetentionStore` | Counting and purging old traces and experiments |
 
 Contracts live in [agents-api](../modules/agents-api.md)'s test-jar; implementations in [agents-store-jdbc](../modules/agents-store-jdbc.md). See [stores behind interfaces](../decisions/stores-behind-interfaces.md).

@@ -8,11 +8,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
  * The database of a Spring test: the in-memory H2 set in the test's properties, or real Postgres when
  * AGENTS_TEST_PG_URL is set (CI does). On Postgres each test class gets a fresh schema, created by Flyway.
  */
-final class TestDb {
+public final class TestDb {
 
     private TestDb() {}
 
-    static void use(DynamicPropertyRegistry r, String name) {
+    public static void use(DynamicPropertyRegistry r, String name) {
         String url = System.getenv("AGENTS_TEST_PG_URL");
         if (url == null || url.isBlank()) return;
         String schema = name + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);

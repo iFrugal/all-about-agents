@@ -29,14 +29,15 @@ public class ScheduleCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         if (name == null) {
-            canaries.list(tenant).forEach(s -> System.out.printf("%-20s %-28s baseline=%-16s cron='%s' last=%s%n",
-                    s.name(), s.configPath(), s.baseline(), s.cron(), s.lastRunAt()));
+            canaries.list(tenant).forEach(s -> System.out.printf("%-20s %-28s baseline=%-16s cron='%s' last=%s next=%s%s%n",
+                    s.name(), s.configPath(), s.baseline(), s.cron(), s.lastRunAt() == null ? "never" : s.lastRunAt() + " " + s.lastOutcome(),
+                    s.nextRunAt() == null ? "off" : s.nextRunAt(), s.lastError() == null ? "" : " error: " + s.lastError()));
             return 0;
         }
         if (config == null || baseline == null) {
             throw new IllegalArgumentException("--config and --baseline are required");
         }
-        canaries.upsert(tenant, new CanaryService.Schedule(name, config, baseline, cron, webhook, true, null));
+        canaries.upsert(tenant, new CanaryService.Settings(name, config, baseline, cron, webhook, true));
         System.out.println("scheduled " + name);
         return 0;
     }

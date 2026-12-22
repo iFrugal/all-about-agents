@@ -383,9 +383,14 @@ public class ApiController {
     @PutMapping("/schedules/{name}")
     public ScheduleSaved putSchedule(HttpServletRequest req, @PathVariable String name, @RequestBody ScheduleRequest s) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        var schedule = new CanaryService.Schedule(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled() == null || s.enabled(), null);
-        canaries.upsert(p.tenant(), schedule);
-        audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.tree(schedule));
+        if (s.configPath() == null || s.baseline() == null || s.cron() == null) {
+            throw new IllegalArgumentException("configPath, baseline and cron are required");
+        }
+        boolean enabled = s.enabled() == null || s.enabled();
+        canaries.upsert(p.tenant(), new CanaryService.Settings(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), enabled));
+        // A webhook's URL is its credential, so the audit log only says that there is one.
+        audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline())
+                .put("cron", s.cron()).put("webhook", s.webhookUrl() != null && !s.webhookUrl().isBlank()).put("enabled", enabled));
         return new ScheduleSaved(name);
     }
 
@@ -403,7 +408,8 @@ public class ApiController {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var s = canaries.list(p.tenant()).stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var o = canaries.runOnce(p.tenant(), s);
+        audit.record(p.tenant(), p.actor(), "schedule.run", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline()));
+        var o = canaries.runNow(p.tenant(), s);
         return new CanaryOutcome(o.result().id(), o.report().verdict(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
                 o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
     }
@@ -473,6 +479,16 @@ public class ApiController {
     @ExceptionHandler(Metering.QuotaExceeded.class)
     public ResponseEntity<Map<String, String>> quota(RuntimeException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(CanaryService.AlreadyRunning.class)
+    public ResponseEntity<Map<String, String>> alreadyRunning(CanaryService.AlreadyRunning e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(CanaryService.CheckFailed.class)
+    public ResponseEntity<Map<String, String>> checkFailed(CanaryService.CheckFailed e) {
+        return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
     }
 
     // ---- usage and retention ------------------------------------------------------------------------

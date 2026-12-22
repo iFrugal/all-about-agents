@@ -7,6 +7,31 @@ tags: [flow, drift]
 
 `CanaryService` ticks every 30 seconds over enabled schedules of every tenant (`ScheduleStore`). Each due schedule runs the [experiment](eval-experiment.md), compares it with its baseline, and `DriftDetector` attributes a change: internal (our config or prompt changed), judge (the judge changed), or external (same config, the provider's model changed). `AlertSink` stores the alert and sends it to every `AlertChannel`.
 
+# When a check runs
+A schedule is due at the first cron time (UTC) after its last attempt, or after it was created, turned on or given a new cron if that was later (`counts_from`).
+Editing anything else keeps both the last run and the next time.
+A server that was down over one or more cron times runs the check once when it is back.
+Each due check runs on a thread of its own, at most four at once, so a slow one does not hold up the others.
+A check that is still running is not started again, and "Run now" on it answers 409.
+
+`ScheduleStore.claim` records the attempt before the first model call.
+An attempt therefore uses up its cron time however it ends, a failing check does not spend money again every 30 seconds, and of several servers only one runs it.
+`lastRunAt`, `lastOutcome` and `lastError` (short, redacted) say when the last attempt started and how it ended, for scheduled checks and for "Run now" alike.
+`STARTED` means that it is still running, or that its server stopped before the end.
+"Run now" is audited as `schedule.run`.
+
+A schedule is refused on save when its config or its baseline does not exist, or when its webhook could not receive an alert.
+One that is only being turned off is saved in any case.
+
+# Delivery
+`AlertChannel.deliver` says how a delivery went, and the alert shows it: `SENT`, `REFUSED` (not allowed), `FAILED`, or `NONE` when the schedule has no webhook.
+With several channels, the alert shows the worst result.
+The webhook channel counts only a 2xx answer as sent.
+It tries a network error or a 5xx answer again twice, for 20 seconds in all, and never stores the URL or the answer.
+The hosts that may receive alerts are set in `AGENTS_ALERT_HOSTS` (`agents.alerts.allowed-hosts`), and [EgressGuard](../decisions/security-model.md) checks the URL both on save and on each delivery.
+A custom channel needs only `send`; it can override `deliver` to report the result and `problem` to refuse a webhook on save.
+A webhook is refused on save only when every channel names a problem with it.
+
 # Verdicts
 `DriftDetector` compares two runs with a two-sided test and returns a verdict, which `/compare`, a check run by hand, the CLI and the HTML report all show.
 
