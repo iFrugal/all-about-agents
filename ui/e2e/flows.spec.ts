@@ -1,0 +1,176 @@
+import { expect, test } from '@playwright/test';
+import { expectAccessible, get, KEY, signIn } from './helpers';
+
+test('signs in with a key, returns to the page that was asked for, and signs out', async ({ page }) => {
+  await page.goto('/drift');
+  await expect(page).toHaveURL(/sign-in/);
+  await expectAccessible(page);
+  await page.getByLabel('API key').fill('aev_wrong');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('That key was not accepted.')).toBeVisible();
+  await page.getByLabel('API key').fill(KEY);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/drift/);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/sign-in/);
+  await page.goto('/agents');
+  await expect(page).toHaveURL(/sign-in/);
+});
+
+test('sets up an API-mode agent, saves it and calls it', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'New agent' }).click();
+  await page.getByLabel('Name').fill('Bad Name');
+  await page.getByRole('button', { name: 'Continue to setup' }).click();
+  await expect(page.getByText('Start with a letter')).toBeVisible();
+  await page.getByLabel('Name').fill('invoice-reader');
+  await page.getByRole('button', { name: 'Continue to setup' }).click();
+
+  await page.getByLabel('System instructions').fill('Read the invoice.');
+  await page.getByRole('button', { name: 'Start from an example' }).click();
+  await page.getByLabel('An example answer').fill('{"claim_id":"C-1","amount":1,"currency":"USD"}');
+  await page.getByRole('button', { name: 'Create the schema' }).click();
+  await expect(page.getByLabel('Output schema')).toHaveValue(/claim_id/);
+
+  // Nothing can be saved until there is a model, and the page says where to go.
+  await expect(page.getByRole('button', { name: 'Save version 1' })).toBeDisabled();
+  await page.getByRole('link', { name: '1 thing to fix' }).click();
+  await page.getByLabel('Add a model').fill('stub:small');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+  // Edits survive a refresh.
+  await page.reload();
+  await expect(page.getByText('stub:small')).toBeVisible();
+  await page.getByRole('button', { name: 'Save version 1' }).click();
+  await expect(page.getByText('Version 1', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.getByLabel('Prompt').fill('Extract the claim.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('region', { name: 'Answer' })).toContainText('C-1042');
+  await page.getByRole('link', { name: 'Open the trace' }).click();
+  await expect(page.getByRole('region', { name: 'Final output' })).toContainText('C-1042');
+});
+
+test('shows an answer that does not match the schema instead of hiding it', async ({ page }) => {
+  await signIn(page, '/agents/claims-intake/runs');
+  await page.getByLabel('Prompt').fill('This one is unreadable.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('The answer does not match your schema')).toBeVisible();
+});
+
+test('changes an agent as a new version and can go back to an old one', async ({ page, request }) => {
+  await signIn(page, '/agents/returns-helper/setup');
+  await page.getByLabel('Steps').fill('4');
+  await expect(page.getByText('Version 2, not saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Save version 2' }).click();
+  await expect(page.getByText('Version 2', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit from this' }).click();
+  await expect(page.getByLabel('Steps')).toHaveValue('6');
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByLabel('Steps')).toHaveValue('4');
+  const first = await get<{ agent: { maxSteps: number } }>(request, '/agents/returns-helper?version=1');
+  expect(first.agent.maxSteps).toBe(6);
+});
+
+test('adds tools by hand and from an OpenAPI description', async ({ page }) => {
+  await signIn(page, '/agents/new');
+  await page.getByLabel('Fully agentic').check();
+  await page.getByLabel('Name').fill('order-desk');
+  await page.getByRole('button', { name: 'Continue to setup' }).click();
+  await page.getByRole('link', { name: 'Tools', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Add a tool' }).click();
+  await page.getByLabel('URL').fill('https://orders.example.com/orders/{{order_id}}');
+  await expect(page.getByLabel('Allowed hosts')).toHaveValue('orders.example.com');
+  await page.getByRole('button', { name: 'Import from OpenAPI' }).click();
+  await page.getByLabel('Or paste it').fill(
+    JSON.stringify({
+      openapi: '3.0.0',
+      servers: [{ url: 'https://shop.example.com' }],
+      paths: { '/orders/{id}': { delete: { operationId: 'cancelOrder', parameters: [{ name: 'id', in: 'path' }] } } },
+    }),
+  );
+  await page.getByLabel('DELETE /orders/{id}').check();
+  await page.getByRole('button', { name: 'Add 1 tool' }).click();
+  await expect(page.getByRole('row', { name: /cancel_order/ })).toContainText('Needs approval');
+  await expect(page.getByText('Runs have no approver connected yet')).toBeVisible();
+});
+
+test('starts an agentic run and stops it', async ({ page }) => {
+  await signIn(page, '/agents/returns-helper/runs');
+  await page.getByLabel('Task').fill('take your time with the refund window');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await page.getByRole('button', { name: 'Stop this run' }).click();
+  await expect(page.getByText('Cancelled').first()).toBeVisible({ timeout: 15_000 });
+});
+
+test('searches a knowledge base', async ({ page }) => {
+  await signIn(page, '/knowledge');
+  await page.getByLabel('Question').fill('refund window');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('list', { name: 'Passages found' })).toContainText('within 30 days');
+});
+
+test('runs a suite and opens the result', async ({ page }) => {
+  await signIn(page, '/agents/claims-intake/evals');
+  await page.getByRole('button', { name: 'Run claims.yaml' }).click();
+  await page.getByRole('link', { name: 'Open the result' }).click({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'claims-gold' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'claim-2' }).first()).toBeVisible();
+});
+
+test('follows a drift alert to its cause', async ({ page }) => {
+  await signIn(page, '/drift');
+  await expect(page.getByText('From outside')).toBeVisible();
+  await page.getByRole('link', { name: 'See what changed' }).first().click();
+  await expect(page.getByText('This is a real drop, not noise')).toBeVisible();
+  await expect(page.getByText('Nothing changed on your side.')).toBeVisible();
+});
+
+test('hides the judge until the reviewer has decided', async ({ page, request }) => {
+  const [item] = await get<{ id: string }[]>(request, '/reviews?limit=200').then((r) => r.slice(-1));
+  await signIn(page, `/reviews/${item?.id}`);
+  await expect(page.getByRole('heading', { name: 'The judge' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pass', exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`${item?.id}$`));
+  await page.goto(`/reviews/${item?.id}`);
+  await expect(page.getByRole('heading', { name: 'The judge' })).toBeVisible();
+});
+
+test('adds a trace to a dataset', async ({ page, request }) => {
+  const [t] = await get<{ id: string }[]>(request, '/traces?source=agent-returns-helper');
+  await signIn(page, `/traces/${t?.id}`);
+  await page.getByRole('button', { name: 'Add to dataset' }).click();
+  await expect(page.getByText('Added to datasets/production.jsonl')).toBeVisible();
+});
+
+test('a viewer key can look but not change, and stops working when revoked', async ({ page, browser }) => {
+  await signIn(page, '/keys');
+  await page.getByLabel('Name').fill('auditor');
+  await page.getByLabel('Role').selectOption('VIEWER');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  const key = await page.getByRole('region', { name: 'New key' }).innerText();
+
+  const other = await browser.newPage();
+  await signIn(other, '/agents/claims-intake/setup', key.trim());
+  await expect(other.getByLabel('System instructions')).toBeDisabled();
+  await expect(other.getByRole('link', { name: 'Access keys' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Revoke auditor' }).click();
+  await page.getByRole('button', { name: 'Revoke for good' }).click();
+  await expect(page.getByText(/^Revoked/)).toBeVisible();
+  await other.goto('/agents');
+  await expect(other).toHaveURL(/sign-in/);
+  await other.close();
+});
+
+test('works from the keyboard and on a phone', async ({ page }) => {
+  await signIn(page, '/agents');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Usage' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Usage' })).toBeHidden();
+});

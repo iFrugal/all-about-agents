@@ -1,0 +1,323 @@
+import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { apiOrigin } from '../../api/client';
+import type { ApiAgentSpec, AgentSpec } from '../../api/types';
+import { JsonField } from '../../components/JsonField';
+import { ModePicker } from '../../components/ModePicker';
+import {
+  Button,
+  Card,
+  Code,
+  CopyButton,
+  ErrorNotice,
+  NumberField,
+  Table,
+  TextArea,
+  TextField,
+  Toggle,
+} from '../../components/ui';
+import { kindOf, patchShared, retrievalOf, shared, switchKind, VERSION, type Section } from '../../lib/agent';
+import { plural, when } from '../../lib/format';
+import { inferSchema } from '../../lib/schema';
+import { AgentPage, useAgent } from './workspace';
+
+export function SetupPage() {
+  const { def, update, versions, dirty } = useAgent();
+  const kind = kindOf(def);
+  const spec = shared(def);
+  const taken = dirty && versions.some((v) => v.version === spec.version);
+  return (
+    <AgentPage
+      title="Setup"
+      lede="Choose how this agent works, then give it instructions and limits. Tools, knowledge and models have their own pages, and all of it is saved together as one version."
+    >
+      <ModePicker value={kind} onChange={(k) => update((d) => switchKind(d, k))} />
+      <div className="split">
+        <div className="stack-lg">
+          <Card title="Instructions">
+            <TextArea
+              label={kind === 'api' ? 'System instructions' : 'Goal and procedure'}
+              rows={9}
+              value={spec.instructions ?? ''}
+              onChange={(instructions) => update((d) => patchShared(d, { instructions }))}
+              placeholder={
+                kind === 'api'
+                  ? 'You extract claim details from the documents provided. If a field is missing, return null.'
+                  : 'Take a new claim to a decision-ready record. Look up the policy first, then check the coverage rules.'
+              }
+              hint={
+                kind === 'api'
+                  ? 'Sent with every request, ahead of anything the caller adds.'
+                  : 'What the agent should achieve and how. The guard enforces tool rules in code, whatever is written here.'
+              }
+            />
+            {kind === 'api' ? (
+              <Toggle
+                label="Callers may add instructions"
+                hint="They go after yours and are labelled as coming from the caller."
+                checked={def.api?.callerInstructions === true}
+                onChange={(callerInstructions) => patchApi(update, { callerInstructions })}
+              />
+            ) : null}
+          </Card>
+          {kind === 'api' ? <OutputCard /> : <LimitsCard />}
+          <Card title="Version">
+            <div className="grid-2">
+              <TextField
+                label="Name"
+                mono
+                value={spec.name}
+                onChange={() => undefined}
+                readOnly
+                hint="Fixed once chosen."
+              />
+              <TextField
+                label="Version"
+                mono
+                value={spec.version}
+                onChange={(version) => update((d) => patchShared(d, { version }))}
+                error={
+                  taken
+                    ? 'This version is already saved, and saved versions never change. Use a new one.'
+                    : !VERSION.test(spec.version) && 'Use letters, digits, dots and dashes.'
+                }
+                hint={dirty ? 'Your edits are saved under this version.' : 'Any change you make starts a new version.'}
+              />
+            </div>
+            <NumberField
+              label="Temperature"
+              min={0}
+              max={2}
+              step={0.1}
+              value={spec.temperature}
+              onChange={(temperature) => update((d) => patchShared(d, { temperature }))}
+              placeholder="Model default"
+              hint="Lower is steadier. Some models do not accept this, so leave it empty unless you need it."
+            />
+          </Card>
+        </div>
+        <aside className="stack-lg">
+          <Checklist />
+          <CallCard />
+          <Versions />
+        </aside>
+      </div>
+    </AgentPage>
+  );
+}
+
+type Update = ReturnType<typeof useAgent>['update'];
+const patchApi = (update: Update, patch: Partial<ApiAgentSpec>) =>
+  update((d) => ({ ...d, api: { ...(d.api as ApiAgentSpec), ...patch } }));
+const patchAgent = (update: Update, patch: Partial<AgentSpec>) =>
+  update((d) => ({ ...d, agent: { ...(d.agent as AgentSpec), ...patch } }));
+
+function OutputCard() {
+  const { def, update } = useAgent();
+  const [example, setExample] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Replacing the schema from outside the editor needs the editor to start over with the new text.
+  const [edition, setEdition] = useState(0);
+  const infer = () => {
+    try {
+      patchApi(update, { outputSchema: inferSchema(JSON.parse(example ?? '')) });
+      setExample(null);
+      setEdition((e) => e + 1);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <Card
+      title="Structured output"
+      hint="Every answer is checked against this schema before it leaves the platform. An answer that fails is sent back to the model with the errors."
+      actions={
+        example === null ? (
+          <Button small onClick={() => setExample('')}>
+            Start from an example
+          </Button>
+        ) : null
+      }
+    >
+      {example !== null ? (
+        <div className="inset stack">
+          <TextArea
+            label="An example answer, in JSON"
+            mono
+            rows={6}
+            value={example}
+            onChange={(v) => {
+              setExample(v);
+              setFailed(false);
+            }}
+            error={failed && 'This is not valid JSON. Check for a missing quote, comma or bracket.'}
+            hint="The schema will require every field in the example. Edit it afterwards to make some optional."
+          />
+          <div className="actions">
+            <Button variant="primary" disabled={!example.trim()} onClick={infer}>
+              Create the schema
+            </Button>
+            <Button onClick={() => setExample(null)}>Cancel</Button>
+          </div>
+        </div>
+      ) : null}
+      <JsonField
+        key={edition}
+        label="Output schema (JSON Schema)"
+        rows={14}
+        value={def.api?.outputSchema}
+        onChange={(outputSchema) => patchApi(update, { outputSchema })}
+        hint="Leave empty to accept any text."
+      />
+      <div className="grid-2">
+        <NumberField
+          label="Repair attempts"
+          min={0}
+          max={5}
+          value={def.api?.maxRepairs}
+          onChange={(maxRepairs) => patchApi(update, { maxRepairs })}
+          placeholder="1"
+          hint="After these, the next model in the route is tried."
+        />
+        <NumberField
+          label="Longest answer, in tokens"
+          min={1}
+          value={def.api?.maxTokens}
+          onChange={(maxTokens) => patchApi(update, { maxTokens })}
+          placeholder="Model default"
+        />
+      </div>
+    </Card>
+  );
+}
+
+function LimitsCard() {
+  const { def, update } = useAgent();
+  return (
+    <Card
+      title="Limits per run"
+      hint="Enforced by the platform, not by asking the model. A run that reaches a limit stops, keeps its trace and says which limit it was."
+    >
+      <div className="grid-3">
+        <NumberField
+          label="Steps"
+          min={1}
+          value={def.agent?.maxSteps}
+          onChange={(maxSteps) => patchAgent(update, { maxSteps })}
+          placeholder="12"
+        />
+        <NumberField
+          label="Tokens"
+          min={1}
+          value={def.agent?.maxTokens}
+          onChange={(maxTokens) => patchAgent(update, { maxTokens })}
+          placeholder="200000"
+        />
+        <NumberField
+          label="Cost in dollars"
+          min={0}
+          step={0.1}
+          value={def.agent?.maxCostUsd}
+          onChange={(maxCostUsd) => patchAgent(update, { maxCostUsd })}
+          placeholder="2.00"
+        />
+      </div>
+    </Card>
+  );
+}
+
+function Checklist() {
+  const { def, name, problems } = useAgent();
+  const route = shared(def).route;
+  const models = new Set([...(route.fallback ?? []), ...(route.rules ?? []).flatMap((r) => r.use)]).size;
+  const kb = retrievalOf(def);
+  const tools = def.tools?.length ?? 0;
+  const rows: { section: Section; label: string; state: string }[] = [
+    { section: 'setup', label: 'Setup', state: 'Ready' },
+    { section: 'routing', label: 'Models and routing', state: plural(models, 'model') },
+    { section: 'knowledge', label: 'Knowledge', state: kb ? kb.knowledgeBase : 'None' },
+  ];
+  if (kindOf(def) === 'agentic')
+    rows.push({ section: 'tools', label: 'Tools', state: tools ? plural(tools, 'tool') : 'None' });
+  return (
+    <Card title="Ready to save?">
+      <ul className="checklist">
+        {rows.map((r) => {
+          const found = problems.filter((p) => p.section === r.section);
+          return (
+            <li key={r.section} data-problem={found.length > 0}>
+              <Link to={`/agents/${name}/${r.section}`}>{r.label}</Link>
+              <span>{found[0]?.message ?? r.state}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+function CallCard() {
+  const { def, name } = useAgent();
+  const isApi = kindOf(def) === 'api';
+  const snippet = isApi
+    ? `curl ${apiOrigin}/api/v1/agents/${name}/invoke \\
+  -H "Authorization: Bearer $AGENTS_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"prompt": "...", "data": {}}'`
+    : `curl ${apiOrigin}/api/v1/agents/${name}/runs \\
+  -H "Authorization: Bearer $AGENTS_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"task": "..."}'`;
+  return (
+    <Card
+      title={isApi ? 'Call it from your product' : 'Start a run'}
+      hint={
+        isApi
+          ? 'The response has the output, the model that answered and a request id for its trace. Needs a key with the editor role.'
+          : 'Runs work in the background. The response has a run id; ask for /api/v1/agent-runs/{id} until it is done. Needs a key with the editor role.'
+      }
+    >
+      <Code label="Example request">{snippet}</Code>
+      <div>
+        <CopyButton value={snippet} />
+      </div>
+    </Card>
+  );
+}
+
+function Versions() {
+  const { versions, restore, dirty, editable } = useAgent();
+  const open = useMutation({ mutationFn: restore });
+  if (!versions.length) return null;
+  return (
+    <Card title="Saved versions" flush>
+      <Table
+        caption="Saved versions"
+        rows={versions.slice(0, 8)}
+        rowKey={(v) => v.version}
+        columns={[
+          { head: 'Version', cell: (v) => <span className="mono">{v.version}</span> },
+          { head: 'Saved', cell: (v) => when(v.createdAt) },
+          {
+            head: 'Actions',
+            quiet: true,
+            cell: (v) =>
+              v === versions[0] || !editable ? null : (
+                <Button
+                  small
+                  disabled={dirty}
+                  title={dirty ? 'Save or discard your changes first' : undefined}
+                  busy={open.isPending && open.variables === v.version}
+                  onClick={() => open.mutate(v.version)}
+                >
+                  Edit from this
+                </Button>
+              ),
+          },
+        ]}
+      />
+      <ErrorNotice error={open.error} title="Could not open that version" />
+    </Card>
+  );
+}

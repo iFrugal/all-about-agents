@@ -1,0 +1,344 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { api, ok } from '../../api/client';
+import { q } from '../../api/queries';
+import type { CaseResult, ExperimentDetail } from '../../api/types';
+import { useSession } from '../../app/session';
+import { PassChip } from '../../components/EvalRuns';
+import { Page } from '../../components/Page';
+import { ToolCalls } from '../../components/TraceView';
+import {
+  Button,
+  ButtonLink,
+  Card,
+  Chip,
+  Code,
+  ErrorNotice,
+  Facts,
+  Loaded,
+  Notice,
+  Segmented,
+  Select,
+  Stats,
+  Table,
+  TextField,
+} from '../../components/ui';
+import { count, duration, lower, money, pct, plural, text, when } from '../../lib/format';
+
+export function RunPage() {
+  const { id = '' } = useParams();
+  const run = useQuery(q.experiment(id));
+  const crumbs = [{ label: 'Eval runs', to: '/evals' }, { label: run.data?.name ?? id }];
+  return (
+    <Page
+      title={run.data?.name ?? 'Eval run'}
+      lede={
+        run.data
+          ? `Ran ${when(run.data.startedAt)} against ${run.data.stamp.agentVersion ?? 'an unnamed version'}.`
+          : null
+      }
+      crumbs={crumbs}
+      status={run.data ? <PassChip passed={run.data.passed} /> : null}
+      actions={run.data ? <Actions run={run.data} /> : null}
+    >
+      <Loaded query={run} what="this eval run">
+        {(r) => <Detail key={r.id} run={r} />}
+      </Loaded>
+    </Page>
+  );
+}
+
+function Actions({ run }: { run: ExperimentDetail }) {
+  const baselines = useQuery(q.baselines);
+  const base = baselines.data?.find((b) => b.experimentId !== run.id);
+  const report = useMutation({
+    // The report needs the caller's key, so it is fetched here and saved, not opened as a plain link.
+    mutationFn: async () => {
+      const html = await ok(
+        api.GET('/api/v1/experiments/{id}/report', { params: { path: { id: run.id } }, parseAs: 'text' }),
+      );
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${run.name}-${run.id}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+  return (
+    <>
+      <Button busy={report.isPending} onClick={() => report.mutate()}>
+        {report.isError ? 'Try the download again' : 'Download report'}
+      </Button>
+      <ButtonLink to={`/compare?current=${run.id}${base ? `&baseline=${base.experimentId}` : ''}`}>Compare</ButtonLink>
+    </>
+  );
+}
+
+function Detail({ run }: { run: ExperimentDetail }) {
+  const { can } = useSession();
+  const s = run.summary;
+  const tags = Object.entries(s.tagPassRates).sort((a, b) => a[1] - b[1]);
+  return (
+    <>
+      <Stats
+        items={[
+          {
+            label: 'Passed',
+            value: pct(s.passRate),
+            note: `Needs ${pct(run.experimentThreshold, 0)}. Likely between ${pct(s.passRateCiLow)} and ${pct(s.passRateCiHigh)}.`,
+          },
+          { label: 'Case runs', value: count(s.total), note: `${count(s.failed)} failed, ${count(s.errors)} errors` },
+          {
+            label: 'Unsteady cases',
+            value: s.flakyCases.length,
+            note: run.trials > 1 ? `Passed some of ${run.trials} trials` : 'Needs more than one trial',
+          },
+          { label: 'Mean time', value: duration(s.meanLatencyMs), note: `${money(s.totalCostUsd)} in total` },
+        ]}
+      />
+      {s.securityEvents ? (
+        <Notice tone="warn" title={plural(s.securityEvents, 'security event')}>
+          The guard blocked or flagged something during this run. Open the failed cases to see what.
+        </Notice>
+      ) : null}
+      <Cases id={run.id} />
+      <div className="split-even">
+        <Card title="Mean score by scorer" flush>
+          <Table
+            caption="Mean score by scorer"
+            rows={Object.entries(s.scorerMeans)}
+            rowKey={([k]) => k}
+            columns={[
+              { head: 'Scorer', cell: ([k]) => k },
+              { head: 'Mean', num: true, cell: ([, v]) => pct(v) },
+            ]}
+          />
+        </Card>
+        {tags.length ? (
+          <Card title="Pass rate by tag" flush>
+            <Table
+              caption="Pass rate by tag, lowest first"
+              rows={tags}
+              rowKey={([k]) => k}
+              columns={[
+                { head: 'Tag', cell: ([k]) => k },
+                { head: 'Passed', num: true, cell: ([, v]) => pct(v) },
+              ]}
+            />
+          </Card>
+        ) : null}
+      </div>
+      <Card
+        title="What was tested"
+        hint="Drift detection compares these to tell your changes apart from the provider's."
+      >
+        <Facts
+          items={[
+            ['Agent version', <span className="mono">{run.stamp.agentVersion ?? 'Not recorded'}</span>],
+            ['Models seen', <span className="mono">{run.stamp.observedModels.join(', ') || 'None reported'}</span>],
+            ['Judge', <span className="mono">{run.stamp.judgeModel ?? 'None'}</span>],
+            ['Dataset', <span className="mono">{run.stamp.datasetHash?.slice(0, 12) ?? 'Not recorded'}</span>],
+            ['Config', <span className="mono">{run.stamp.configHash?.slice(0, 12) ?? 'Not recorded'}</span>],
+            ['Run id', <span className="mono">{run.id}</span>],
+          ]}
+        />
+      </Card>
+      {can('EDITOR') ? (
+        <div className="split-even">
+          <BaselineCard run={run} />
+          <ReviewCard run={run} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+const failed = (c: CaseResult) => lower(c.outcome) !== 'pass' && lower(c.outcome) !== 'passed';
+const keyOf = (c: CaseResult) => `${c.caseId}#${c.trial}`;
+
+function Cases({ id }: { id: string }) {
+  const results = useQuery(q.results(id));
+  const [show, setShow] = useState<'failed' | 'all'>('failed');
+  const [limit, setLimit] = useState(25);
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <Loaded query={results} what="the cases" rows={8}>
+      {(all) => {
+        const bad = all.filter(failed);
+        const mode = bad.length ? show : 'all';
+        const rows = mode === 'failed' ? bad : all;
+        const open = rows.find((c) => keyOf(c) === picked) ?? rows[0];
+        return (
+          <div className="split-even">
+            <Card
+              title="Cases"
+              flush
+              actions={
+                bad.length ? (
+                  <Segmented
+                    label="Cases to show"
+                    value={show}
+                    onChange={setShow}
+                    options={[
+                      { value: 'failed', label: `Failed (${bad.length})` },
+                      { value: 'all', label: `All (${all.length})` },
+                    ]}
+                  />
+                ) : (
+                  <Chip tone="ok">Every case passed</Chip>
+                )
+              }
+            >
+              <Table
+                caption="Cases"
+                rows={rows.slice(0, limit)}
+                rowKey={keyOf}
+                columns={[
+                  {
+                    head: 'Case',
+                    cell: (c) => (
+                      <button
+                        type="button"
+                        className="pick"
+                        aria-pressed={open !== undefined && keyOf(c) === keyOf(open)}
+                        onClick={() => setPicked(keyOf(c))}
+                      >
+                        {c.caseId}
+                      </button>
+                    ),
+                  },
+                  { head: 'Trial', num: true, cell: (c) => c.trial },
+                  { head: 'Score', num: true, cell: (c) => pct(c.weightedScore, 0) },
+                  { head: 'Result', cell: (c) => <Outcome c={c} /> },
+                ]}
+              />
+              {rows.length > limit ? (
+                <div className="card-note">
+                  <Button small onClick={() => setLimit(limit + 100)}>
+                    Show more ({rows.length - limit} left)
+                  </Button>
+                </div>
+              ) : null}
+            </Card>
+            {open ? <CaseCard key={keyOf(open)} c={open} /> : null}
+          </div>
+        );
+      }}
+    </Loaded>
+  );
+}
+
+function Outcome({ c }: { c: CaseResult }) {
+  if (!failed(c)) return <Chip tone="ok">Passed</Chip>;
+  return <Chip tone="bad">{lower(c.outcome) === 'error' ? 'Error' : 'Failed'}</Chip>;
+}
+
+function CaseCard({ c }: { c: CaseResult }) {
+  return (
+    <Card
+      title={c.caseId}
+      hint={c.gateFailed ? `Failed because ${c.gateFailed} is a scorer that must pass.` : `Trial ${c.trial}`}
+    >
+      <ul className="scores">
+        {Object.entries(c.scores).map(([name, score]) => (
+          <li key={name}>
+            <div>
+              <strong>{name}</strong>
+              <span className="num">{pct(score.value, 0)}</span>
+            </div>
+            {score.reason ? <p>{score.reason}</p> : null}
+          </li>
+        ))}
+      </ul>
+      {c.trace.error ? <p className="field-error">{c.trace.error}</p> : null}
+      <div>
+        <h3>Reply</h3>
+        <Code light label="Reply">
+          {text(c.trace.output) || 'No output'}
+        </Code>
+      </div>
+      <div>
+        <h3>Tool calls</h3>
+        <ToolCalls calls={c.trace.toolCalls} />
+      </div>
+    </Card>
+  );
+}
+
+function BaselineCard({ run }: { run: ExperimentDetail }) {
+  const client = useQueryClient();
+  const baselines = useQuery(q.baselines);
+  const current = baselines.data?.filter((b) => b.experimentId === run.id).map((b) => b.name) ?? [];
+  const [name, setName] = useState(run.name);
+  const replaces = baselines.data?.some((b) => b.name === name && b.experimentId !== run.id);
+  const set = useMutation({
+    mutationFn: () =>
+      ok(api.PUT('/api/v1/baselines/{name}', { params: { path: { name } }, body: { experimentId: run.id } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['baselines'] }),
+  });
+  return (
+    <Card title="Baseline" hint="A run you trust. Gates and scheduled checks compare new runs with it.">
+      {current.length ? <p>This run is the baseline for {current.join(', ')}.</p> : null}
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          set.mutate();
+        }}
+      >
+        <TextField
+          label="Baseline name"
+          value={name}
+          onChange={setName}
+          hint={replaces ? 'This name points at another run now. Setting it moves it here.' : undefined}
+        />
+        <div>
+          <Button type="submit" busy={set.isPending} disabled={!name.trim() || current.includes(name)}>
+            {replaces ? 'Move the baseline here' : 'Use as baseline'}
+          </Button>
+        </div>
+      </form>
+      <ErrorNotice error={set.error} title="The baseline was not set" />
+    </Card>
+  );
+}
+
+function ReviewCard({ run }: { run: ExperimentDetail }) {
+  const configs = useQuery(q.configs);
+  const usable = (configs.data ?? []).filter((c) => c.scorers.some((s) => s.type === 'llm_judge'));
+  const [picked, setPicked] = useState<string | null>(null);
+  const config = picked ?? (usable.find((c) => c.name === run.name) ?? usable[0])?.path ?? '';
+  const send = useMutation({
+    mutationFn: () => ok(api.POST('/api/v1/reviews', { body: { experimentId: run.id, config } })),
+  });
+  if (!usable.length || !run.stamp.judgeModel) return null;
+  return (
+    <Card
+      title="Check the judge"
+      hint="Sends verdicts from the LLM judge to people: all failures, all close calls and a fifth of the rest."
+    >
+      <Select
+        label="Suite this run used"
+        value={config}
+        onChange={setPicked}
+        options={usable.map((c) => ({ value: c.path, label: `${c.name} (${c.path})` }))}
+      />
+      <div>
+        <Button busy={send.isPending} onClick={() => send.mutate()}>
+          Send to review
+        </Button>
+      </div>
+      <ErrorNotice error={send.error} title="Nothing was sent to review" />
+      {send.data ? (
+        <Notice
+          tone="ok"
+          title={send.data.queued ? `${plural(send.data.queued, 'item')} added to review` : 'Nothing new to review'}
+        >
+          <Link to="/reviews">Open the review queue</Link>
+        </Notice>
+      ) : null}
+    </Card>
+  );
+}

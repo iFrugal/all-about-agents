@@ -1,0 +1,33 @@
+import type { components } from './schema';
+
+type S = components['schemas'];
+
+export type AgentDefinition = S['AgentDefinition'];
+export type AgentKind = 'api' | 'agentic';
+export type AgentRow = S['AgentRow'];
+export type AgentSpec = S['AgentSpec'];
+export type ApiAgentSpec = S['ApiAgentSpec'];
+export type HttpToolDef = S['HttpToolDef'];
+export type Retrieval = S['Retrieval'];
+export type RouteSpec = S['RouteSpec'];
+export type RouteRule = S['RouteRule'];
+export type RunState = S['RunState'];
+export type Trace = S['Trace'];
+export type Span = S['Span'];
+export type ToolCall = S['ToolCall'];
+export type InvokeResult = S['InvokeResult'];
+export type KbResult = S['KbResult'];
+export type KbMode = 'HYBRID' | 'VECTOR' | 'BM25';
+export type ProviderStatus = S['ProviderStatus'];
+export type ExperimentRow = S['ExperimentRow'];
+export type ExperimentDetail = S['ExperimentDetail'];
+export type CaseResult = S['CaseResult'];
+export type CaseDelta = S['CaseDelta'];
+export type Comparison = S['Comparison'];
+export type ConfigRow = S['ConfigRow'];
+export type RunJob = S['RunJob'];
+export type Me = S['Me'];
+export type Role = Me['role'];
+export type Schedule = S['Schedule'];
+export type UsageDay = S['UsageDay'];
+export type SideEffect = NonNullable<HttpToolDef['sideEffect']>;

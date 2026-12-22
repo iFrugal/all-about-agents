@@ -5,6 +5,7 @@ model router with fallback, knowledge bases, MCP), with agent security built in.
 Java 25, Spring Boot 4.2, Spring AI 2.1. Local only for now.
 
 ![Compare view](docs/screenshots/compare.png)
+![Agent setup](docs/screenshots/setup.png)
 
 ## Quick start
 
@@ -42,7 +43,10 @@ tools, database, scoring, statistics and attribution are real. Point the same co
 
 ## Server, UI and API
 
-`aeval serve` starts the web UI (runs, compare, review, judges, alerts, usage) and the API under `/api/v1`.
+`aeval serve` starts the web UI (agent setup, evals, compare, drift, review, judges, traces, usage, keys) and the API
+under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AEVAL_UI_ENABLED=false` serves the API alone,
+and `AEVAL_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
+separately or building your own.
 Authentication: the bootstrap token (`AEVAL_API_TOKEN`), per-tenant API keys with roles
 (viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AEVAL_SSO_PROXY_SECRET`).
 `docker compose up` runs it with Postgres. Key settings: `AEVAL_MAX_CASE_RUNS_PER_DAY`,
@@ -97,6 +101,7 @@ GitHub Actions in `.github/`, following the other iFrugal repositories:
 - `aeval-core`: framework-free contracts, scorers, runner, drift, gate, security. No Spring.
 - `aeval-demo`: the retail environment and simulated provider.
 - `aeval-harness`: framework-free agent runtime: API-mode and agentic agents, router, knowledge base, OTLP export.
+- `ui`: the web UI (React, TypeScript, Vite), packed into the app jar. Uses only the public API.
 - `aeval-app`: Spring Boot app: CLI, API, UI, store (H2 file locally, Postgres via `AEVAL_DB_URL`), Spring AI models.
 
 ## Security (OWASP Top 10 for Agentic Applications 2026)

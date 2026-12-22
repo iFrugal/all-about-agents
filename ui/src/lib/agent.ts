@@ -1,0 +1,115 @@
+import type { AgentDefinition, AgentKind, AgentSpec, ApiAgentSpec, HttpToolDef, RouteSpec } from '../api/types';
+import { unparsed } from './schema';
+
+export const KB_TOOL = 'kb_search';
+
+export type Section = 'setup' | 'tools' | 'knowledge' | 'routing';
+
+export interface Problem {
+  section: Section;
+  message: string;
+}
+
+/** Fields both kinds of agent have. */
+export type Shared = Pick<
+  ApiAgentSpec & AgentSpec,
+  'name' | 'version' | 'instructions' | 'route' | 'tags' | 'temperature'
+>;
+
+const EMPTY_ROUTE: RouteSpec = { rules: [], fallback: [] };
+
+export const kindOf = (def: AgentDefinition): AgentKind => (def.kind === 'agentic' ? 'agentic' : 'api');
+
+export function shared(def: AgentDefinition): Shared {
+  const spec = kindOf(def) === 'api' ? def.api : def.agent;
+  return spec ?? { name: '', version: '1', route: EMPTY_ROUTE };
+}
+
+export function patchShared(def: AgentDefinition, patch: Partial<Shared>): AgentDefinition {
+  return kindOf(def) === 'api'
+    ? { ...def, api: { ...(def.api as ApiAgentSpec), ...patch } }
+    : { ...def, agent: { ...(def.agent as AgentSpec), ...patch } };
+}
+
+export function newAgent(kind: AgentKind, name: string): AgentDefinition {
+  const base = { name, version: '1', instructions: '', route: EMPTY_ROUTE };
+  return kind === 'api'
+    ? { kind, api: { ...base, maxRepairs: 1 } }
+    : { kind, agent: { ...base, tools: [] }, tools: [] };
+}
+
+/** Changes the mode and carries over what both modes understand, including the knowledge base. */
+export function switchKind(def: AgentDefinition, kind: AgentKind): AgentDefinition {
+  if (kindOf(def) === kind) return def;
+  const { name, version, instructions, route, tags, temperature } = shared(def);
+  const base = { name, version, instructions, route, tags, temperature };
+  if (kind === 'api') return { kind, api: { ...base, maxRepairs: 1, retrieval: def.knowledgeBase } };
+  return withTools({ kind, agent: { ...base, tools: [] }, knowledgeBase: def.api?.retrieval }, []);
+}
+
+export const retrievalOf = (def: AgentDefinition) =>
+  (kindOf(def) === 'api' ? def.api?.retrieval : def.knowledgeBase) ?? null;
+
+export function patchRetrieval(def: AgentDefinition, retrieval: AgentDefinition['knowledgeBase']): AgentDefinition {
+  if (kindOf(def) === 'api') return { ...def, api: { ...(def.api as ApiAgentSpec), retrieval } };
+  return withTools({ ...def, knowledgeBase: retrieval }, def.tools ?? []);
+}
+
+/** An agentic agent may only call tools it lists, so the list always follows the definitions. */
+export function withTools(def: AgentDefinition, tools: HttpToolDef[]): AgentDefinition {
+  const names = tools.map((t) => t.name);
+  if (def.knowledgeBase) names.push(KB_TOOL);
+  return { ...def, tools, agent: { ...(def.agent as AgentSpec), tools: names } };
+}
+
+export function nextVersion(version: string): string {
+  const m = /^(.*?)(\d+)$/.exec(version);
+  return m ? `${m[1]}${Number(m[2]) + 1}` : `${version}-2`;
+}
+
+export const NAME = /^[a-z][a-z0-9-]{1,60}$/;
+export const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
+const TOOL_NAME = /^[a-z][a-z0-9_]{1,40}$/;
+
+export function toolProblems(tool: HttpToolDef, all: HttpToolDef[]): string[] {
+  const out: string[] = [];
+  if (!TOOL_NAME.test(tool.name)) out.push('Name it in lowercase snake_case, such as policy_lookup.');
+  if (tool.name === KB_TOOL) out.push(`${KB_TOOL} is reserved for the knowledge base.`);
+  if (all.filter((t) => t.name === tool.name).length > 1) out.push('Another tool has this name.');
+  if (!tool.url.startsWith('https://')) out.push('The URL must start with https://.');
+  else if ((tool.url.slice(8).split('/', 1)[0] ?? '').includes('{{')) out.push('Placeholders cannot be in the host.');
+  else if (!tool.allowedHosts.includes(hostOf(tool.url))) out.push('Add the URL host to the allowed hosts.');
+  if (unparsed(tool.args)) out.push('The argument schema is not valid JSON.');
+  return out;
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url.replace(/\{\{\w+\}\}/g, 'x')).hostname;
+  } catch {
+    return '';
+  }
+}
+
+/** Everything that would make the server refuse this definition, said before it is sent. */
+export function problems(def: AgentDefinition): Problem[] {
+  const out: Problem[] = [];
+  const { name, version, route } = shared(def);
+  if (!NAME.test(name)) out.push({ section: 'setup', message: 'The name needs lowercase letters, digits and dashes.' });
+  if (!VERSION.test(version))
+    out.push({ section: 'setup', message: 'The version can use letters, digits, dots and dashes.' });
+  if (kindOf(def) === 'api' && unparsed(def.api?.outputSchema))
+    out.push({ section: 'setup', message: 'The output schema is not valid JSON.' });
+  const rules = route.rules ?? [];
+  if (!(route.fallback ?? []).length && !rules.some((r) => r.use.length))
+    out.push({ section: 'routing', message: 'Choose at least one model.' });
+  if (rules.some((r) => !r.use.length)) out.push({ section: 'routing', message: 'Every rule needs a model.' });
+  if (kindOf(def) === 'agentic') {
+    const tools = def.tools ?? [];
+    for (const t of tools) {
+      const first = toolProblems(t, tools)[0];
+      if (first) out.push({ section: 'tools', message: `${t.name || 'Unnamed tool'}: ${first}` });
+    }
+  }
+  return out;
+}

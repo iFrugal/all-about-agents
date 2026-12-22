@@ -141,8 +141,8 @@ public class ReviewService {
     /** One item with what a reviewer needs: the judge's reasoning and the trace. */
     public record Label(String actor, boolean humanPass, String comment, java.sql.Timestamp createdAt) {}
 
-    /** What a reviewer needs to judge the judge: its verdict, what the agent did, and earlier labels. */
-    public record Detail(Item item, ScoreResult judge, tools.jackson.databind.JsonNode output, List<dev.agentrel.core.model.ToolCall> toolCalls,
+    /** What a reviewer needs to judge the judge: its verdict, what the agent was asked (null when no span recorded it), what the agent did, and earlier labels. */
+    public record Detail(Item item, ScoreResult judge, tools.jackson.databind.JsonNode input, tools.jackson.databind.JsonNode output, List<dev.agentrel.core.model.ToolCall> toolCalls,
                          tools.jackson.databind.JsonNode endState, List<Label> labels) {}
 
     public Optional<Detail> detail(String tenant, String id) {
@@ -151,9 +151,13 @@ public class ReviewService {
                     .filter(x -> x.caseId().equals(i.caseId()) && x.trial() == i.trial()).findFirst()).orElse(null);
             var labels = jdbc.sql("select actor, human_pass, comment, created_at from labels where tenant_id = ? and item_id = ? order by created_at")
                     .params(tenant, id).query(Label.class).list();
-            return c == null ? new Detail(i, null, null, List.of(), null, labels)
-                    : new Detail(i, c.scores().get(i.scorer()), c.trace().output(), c.trace().toolCalls(), c.trace().endState(), labels);
+            return c == null ? new Detail(i, null, null, null, List.of(), null, labels)
+                    : new Detail(i, c.scores().get(i.scorer()), asked(c), c.trace().output(), c.trace().toolCalls(), c.trace().endState(), labels);
         });
+    }
+
+    private static tools.jackson.databind.JsonNode asked(CaseResult c) {
+        return c.trace().spans().stream().map(dev.agentrel.core.model.Span::input).filter(n -> n != null && !n.isNull()).findFirst().orElse(null);
     }
 
     /** Records a reviewer's verdict. One label per reviewer per item; labeling again replaces it. */

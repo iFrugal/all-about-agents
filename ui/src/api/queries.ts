@@ -1,0 +1,98 @@
+import { queryOptions } from '@tanstack/react-query';
+import { api, ok } from './client';
+
+const get = {
+  agents: () => ok(api.GET('/api/v1/agents')),
+  knowledgeBases: () => ok(api.GET('/api/v1/knowledge-bases')),
+  providers: () => ok(api.GET('/api/v1/providers')),
+  configs: () => ok(api.GET('/api/v1/configs')),
+  baselines: () => ok(api.GET('/api/v1/baselines')),
+  schedules: () => ok(api.GET('/api/v1/schedules')),
+  alerts: () => ok(api.GET('/api/v1/alerts', { params: { query: { limit: 100 } } })),
+  calibrations: () => ok(api.GET('/api/v1/calibrations')),
+  keys: () => ok(api.GET('/api/v1/keys')),
+  audit: () => ok(api.GET('/api/v1/audit', { params: { query: { limit: 200 } } })),
+  retention: () => ok(api.GET('/api/v1/retention')),
+  usage: () => ok(api.GET('/api/v1/usage', { params: { query: { days: 30 } } })),
+  experiments: () => ok(api.GET('/api/v1/experiments', { params: { query: { limit: 300 } } })),
+};
+
+export const q = {
+  agents: queryOptions({ queryKey: ['agents'], queryFn: get.agents }),
+  knowledgeBases: queryOptions({ queryKey: ['knowledgeBases'], queryFn: get.knowledgeBases }),
+  providers: queryOptions({ queryKey: ['providers'], queryFn: get.providers }),
+  configs: queryOptions({ queryKey: ['configs'], queryFn: get.configs }),
+  baselines: queryOptions({ queryKey: ['baselines'], queryFn: get.baselines }),
+  schedules: queryOptions({ queryKey: ['schedules'], queryFn: get.schedules }),
+  alerts: queryOptions({ queryKey: ['alerts'], queryFn: get.alerts }),
+  calibrations: queryOptions({ queryKey: ['calibrations'], queryFn: get.calibrations }),
+  keys: queryOptions({ queryKey: ['keys'], queryFn: get.keys }),
+  audit: queryOptions({ queryKey: ['audit'], queryFn: get.audit }),
+  retention: queryOptions({ queryKey: ['retention'], queryFn: get.retention }),
+  usage: queryOptions({ queryKey: ['usage'], queryFn: get.usage }),
+  experiments: queryOptions({ queryKey: ['experiments'], queryFn: get.experiments }),
+  agent: (name: string) =>
+    queryOptions({
+      queryKey: ['agents', name],
+      queryFn: () => ok(api.GET('/api/v1/agents/{name}', { params: { path: { name } } })),
+    }),
+  experiment: (id: string) =>
+    queryOptions({
+      queryKey: ['experiments', id],
+      queryFn: () => ok(api.GET('/api/v1/experiments/{id}', { params: { path: { id } } })),
+      staleTime: Infinity,
+    }),
+  results: (id: string) =>
+    queryOptions({
+      queryKey: ['experiments', id, 'results'],
+      queryFn: () => ok(api.GET('/api/v1/experiments/{id}/results', { params: { path: { id } } })),
+      staleTime: Infinity,
+    }),
+  compare: (baseline: string, current: string) =>
+    queryOptions({
+      queryKey: ['compare', baseline, current],
+      queryFn: () => ok(api.GET('/api/v1/compare', { params: { query: { baseline, current } } })),
+      enabled: Boolean(baseline && current),
+      staleTime: Infinity,
+    }),
+  evalRun: (jobId: string) =>
+    queryOptions({
+      queryKey: ['evalRun', jobId],
+      queryFn: () => ok(api.GET('/api/v1/runs/{jobId}', { params: { path: { jobId } } })),
+      refetchInterval: (query) => (query.state.data?.status === 'running' && !query.state.error ? 1500 : false),
+    }),
+  reviews: (status: string) =>
+    queryOptions({
+      queryKey: ['reviews', status],
+      queryFn: () => ok(api.GET('/api/v1/reviews', { params: { query: { status, limit: 200 } } })),
+    }),
+  review: (id: string) =>
+    queryOptions({
+      queryKey: ['reviews', 'item', id],
+      queryFn: () => ok(api.GET('/api/v1/reviews/{id}', { params: { path: { id } } })),
+    }),
+  traces: (source: string) =>
+    queryOptions({
+      queryKey: ['traces', source],
+      queryFn: () =>
+        ok(api.GET('/api/v1/traces', { params: { query: { limit: 100, ...(source ? { source } : {}) } } })),
+    }),
+  trace: (id: string) =>
+    queryOptions({
+      queryKey: ['traces', 'item', id],
+      queryFn: () => ok(api.GET('/api/v1/traces/{id}', { params: { path: { id } } })),
+      staleTime: Infinity,
+    }),
+  agentRuns: (agent: string) =>
+    queryOptions({
+      queryKey: ['agentRuns', agent],
+      queryFn: () => ok(api.GET('/api/v1/agent-runs', { params: { query: { agent, limit: 100 } } })),
+      refetchInterval: (query) => (query.state.data?.some((r) => r.status === 'running') ? 2000 : false),
+    }),
+  agentRun: (id: string) =>
+    queryOptions({
+      queryKey: ['agentRuns', 'item', id],
+      queryFn: () => ok(api.GET('/api/v1/agent-runs/{id}', { params: { path: { id } } })),
+      refetchInterval: (query) => (query.state.data?.status === 'running' && !query.state.error ? 1000 : false),
+    }),
+};

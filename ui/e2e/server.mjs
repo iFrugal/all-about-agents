@@ -1,0 +1,234 @@
+/**
+ * The server the browser tests run against: the real jar with a throwaway home and workspace, seeded through the
+ * public API. Models are SIMULATED: the retail demo agent has its own simulated provider, and "stub" below is a small
+ * OpenAI-compatible server with canned answers. It never leaves this machine and needs no provider key.
+ *
+ * "node e2e/server.mjs" also works by hand, to click around with data. It prints the address and the admin key.
+ */
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const PORT = Number(process.env.E2E_PORT ?? 18787);
+const KEY = process.env.E2E_KEY ?? 'e2e-admin-token-for-this-machine-only';
+const BASE = `http://127.0.0.1:${PORT}`;
+const target = resolve(import.meta.dirname, '../../aeval-app/target');
+const jar = process.env.E2E_JAR ?? join(target, readdirSync(target).find((f) => f === 'aeval.jar') ?? 'aeval.jar');
+if (!existsSync(jar)) throw new Error(`${jar} is missing. Run "./mvnw -DskipTests -Dgpg.skip=true package" first.`);
+
+const root = mkdtempSync(join(tmpdir(), 'agents-e2e-'));
+const ws = join(root, 'ws');
+const home = join(root, 'home');
+mkdirSync(home);
+
+// ---- a stand-in for a model provider ----
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function answer({ messages, tools }) {
+  const all = JSON.stringify(messages);
+  const asked = messages.some((m) => m.role === 'tool');
+  const search = tools?.find((t) => t.function.name === 'kb_search');
+  if (search && !asked)
+    return {
+      content: null,
+      tool_calls: [
+        { id: 'call_1', type: 'function', function: { name: 'kb_search', arguments: '{"query":"refund window"}' } },
+      ],
+    };
+  if (asked) return { content: 'Refunds are accepted within 30 days of delivery. Source: refunds.md.' };
+  if (all.includes('unreadable')) return { content: 'I could not read the claim.' };
+  return { content: '{"claim_id":"C-1042","amount":1250,"currency":"USD"}' };
+}
+
+const stub = createServer(async (req, res) => {
+  let body = '';
+  for await (const part of req) body += part;
+  const call = JSON.parse(body || '{}');
+  if (body.includes('take your time')) await sleep(2500);
+  if (call.model === 'down') {
+    res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"error":{"message":"simulated outage"}}');
+    return;
+  }
+  const message = { role: 'assistant', ...answer(call) };
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+    JSON.stringify({
+      id: 'stub-1',
+      object: 'chat.completion',
+      created: 1,
+      model: call.model,
+      choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }],
+      usage: { prompt_tokens: 210, completion_tokens: 24, total_tokens: 234 },
+    }),
+  );
+});
+await new Promise((r) => stub.listen(0, '127.0.0.1', r));
+
+writeFileSync(
+  join(home, 'providers.yaml'),
+  `aeval:
+  providers:
+    - name: stub
+      type: openai-compatible
+      endpoint: http://127.0.0.1:${stub.address().port}/v1
+      apiKeyEnv: STUB_KEY
+      maxRetries: 0
+      models: [small, large, down]
+`,
+);
+
+// ---- the server ----
+
+const env = {
+  ...process.env,
+  AEVAL_HOME: home,
+  AEVAL_WORKSPACE: ws,
+  AEVAL_DEMO_PROVIDER_FILE: join(home, 'demo-provider.json'),
+  AEVAL_API_TOKEN: KEY,
+  AEVAL_PORT: String(PORT),
+  STUB_KEY: 'not-a-secret',
+};
+const cli = (...args) => execFileSync('java', ['-jar', jar, ...args], { cwd: root, env, stdio: 'ignore' });
+cli('demo', 'init', 'ws');
+cli('demo', 'provider-serve', 'nova-2026-06');
+mkdirSync(join(ws, 'kb'));
+writeFileSync(
+  join(ws, 'kb/refunds.md'),
+  '# Refund policy\n\nRefunds are accepted within 30 days of delivery. The money goes back to the original payment method in 5 business days.\n',
+);
+writeFileSync(
+  join(ws, 'kb/shipping.md'),
+  '# Shipping\n\nOrders ship within 2 business days. Express orders ship the same day.\n',
+);
+writeFileSync(
+  join(ws, 'claims.yaml'),
+  `name: claims-gold
+dataset: datasets/claims.jsonl
+target:
+  type: agent
+  options: {agent: claims-intake}
+trials: 2
+scorers:
+  - {name: exact, type: exact, gate: true}
+`,
+);
+writeFileSync(
+  join(ws, 'datasets/claims.jsonl'),
+  ['C-1042', 'C-2000']
+    .map((id, i) =>
+      JSON.stringify({
+        id: `claim-${i + 1}`,
+        input: `Claim ${id}: 1250 USD`,
+        expectations: { exact: { claim_id: id, amount: 1250, currency: 'USD' } },
+      }),
+    )
+    .join('\n') + '\n',
+);
+
+const server = spawn('java', ['-jar', jar, 'serve'], { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit'] });
+const stop = () => {
+  server.removeAllListeners('exit');
+  server.kill();
+  server.once('exit', () => {
+    rmSync(root, { recursive: true, force: true });
+    process.exit();
+  });
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+server.on('exit', (code) => process.exit(code ?? 1));
+
+async function call(method, path, body) {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+for (let i = 0; ; i++) {
+  try {
+    await call('GET', '/me');
+    break;
+  } catch (e) {
+    if (i > 120) throw e;
+    await sleep(500);
+  }
+}
+
+// ---- data ----
+
+async function run(config) {
+  const { id } = await call('POST', '/runs', { config });
+  for (;;) {
+    const job = await call('GET', `/runs/${id}`);
+    if (job.status === 'failed') throw new Error(job.error);
+    if (job.status === 'done') return job.experimentId;
+    await sleep(200);
+  }
+}
+
+const baseline = await run('canary.yaml');
+await call('PUT', '/baselines/retail-canary', { experimentId: baseline });
+await run('canary.yaml');
+await call('POST', '/reviews', { experimentId: baseline, config: 'canary.yaml' });
+await call('PUT', '/schedules/nightly-retail', {
+  configPath: 'canary.yaml',
+  baseline: 'retail-canary',
+  cron: '0 0 6 * * *',
+  enabled: false,
+});
+// The simulated provider swaps the model behind the same name, which the next check must catch.
+cli('demo', 'provider-serve', 'nova-2026-12');
+await call('POST', '/schedules/nightly-retail/run');
+
+await call('PUT', '/knowledge-bases/store-policy', { folder: 'kb' });
+await call('POST', '/agents', {
+  kind: 'api',
+  api: {
+    name: 'claims-intake',
+    version: '1',
+    instructions: 'You extract claim details from the documents provided. If a field is missing, return null.',
+    outputSchema: {
+      type: 'object',
+      properties: { claim_id: { type: 'string' }, amount: { type: 'number' }, currency: { type: 'string' } },
+      required: ['claim_id', 'amount', 'currency'],
+    },
+    maxRepairs: 1,
+    route: { fallback: ['stub:down', 'stub:small'] },
+  },
+});
+await call('POST', '/agents', {
+  kind: 'agentic',
+  agent: {
+    name: 'returns-helper',
+    version: '1',
+    instructions: 'Answer questions about returns. Look the policy up before you answer.',
+    tools: ['order_lookup', 'kb_search'],
+    maxSteps: 6,
+    route: { fallback: ['stub:large', 'stub:small'] },
+  },
+  tools: [
+    {
+      name: 'order_lookup',
+      description: 'Gets an order by its number.',
+      method: 'GET',
+      url: 'https://orders.example.com/orders/{{order_id}}',
+      allowedHosts: ['orders.example.com'],
+      args: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] },
+      sideEffect: 'READ',
+      headersFromEnv: { Authorization: 'ORDERS_API_TOKEN' },
+    },
+  ],
+  knowledgeBase: { knowledgeBase: 'store-policy', topK: 3, mode: 'HYBRID' },
+});
+await call('POST', '/agents/claims-intake/invoke', { prompt: 'Extract the claim.', data: { note: 'C-1042' } });
+await call('POST', '/agents/returns-helper/runs', { task: 'How long do refunds take?' });
+await run('claims.yaml');
+
+console.log(`Ready: ${BASE}\nAdmin key: ${KEY}`);
+createServer((_, res) => res.end('ready')).listen(PORT + 1, '127.0.0.1');

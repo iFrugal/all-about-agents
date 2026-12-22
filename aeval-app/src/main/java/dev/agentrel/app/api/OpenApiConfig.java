@@ -74,7 +74,7 @@ public class OpenApiConfig {
             "CaseDelta.baselineReason", "CaseDelta.currentReason",
             "RunJob.experimentId", "RunJob.passRate", "RunJob.error",
             "TraceRow.externalId", "ReviewItem.judgeValue", "ReviewItem.reasoning",
-            "ReviewDetail.judge", "ReviewDetail.output", "ReviewDetail.endState", "ReviewLabel.comment",
+            "ReviewDetail.judge", "ReviewDetail.input", "ReviewDetail.output", "ReviewDetail.endState", "ReviewLabel.comment",
             "Schedule.webhookUrl", "Schedule.lastRunAt", "CanaryOutcome.alertId",
             "AlertRow.scheduleName", "AlertRow.experimentId", "AlertRow.baselineId", "AlertRow.label", "AlertRow.headline",
             "ApiKeyRow.revokedAt", "ApiKeyRow.lastUsedAt", "AuditEntry.target", "AuditEntry.detailJson",

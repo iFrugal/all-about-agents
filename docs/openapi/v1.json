@@ -2943,6 +2943,9 @@
           "endState" : {
             "description" : "Any JSON value"
           },
+          "input" : {
+            "description" : "Any JSON value"
+          },
           "item" : {
             "$ref" : "#/components/schemas/ReviewItem"
           },
@@ -2969,7 +2972,7 @@
             }
           }
         },
-        "required" : [ "endState", "item", "judge", "labels", "output", "toolCalls" ]
+        "required" : [ "endState", "input", "item", "judge", "labels", "output", "toolCalls" ]
       },
       "ReviewItem" : {
         "properties" : {
