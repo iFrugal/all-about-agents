@@ -303,6 +303,7 @@ test('the gate blocks a failing version, then an admin forces it live and the hi
   await signIn(page, '/agents/claims-intake/releases');
   await expect(page.getByText('Nothing is published yet')).toBeVisible();
   // The stub always answers C-1042, so claim-2 fails its exact gate.
+  await page.getByLabel('Eval suite').selectOption('claims-gold');
   await page.getByRole('button', { name: 'Run the gate and publish 1' }).click();
   await expect(page.getByText('Version 1 was not published')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/pass rate|gate/i).first()).toBeVisible();
@@ -364,4 +365,5 @@ test('live scoring scores real calls after they are answered', async ({ page, re
     await expect(table).toContainText('pass', { timeout: 1000 });
   }).toPass({ timeout: 15_000 });
   await expect(page.getByText('Calls scored')).toBeVisible();
+  await expect(page.getByText('Could not score').first()).toBeVisible();
 });
