@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Resumable eval runs (EvalRunStore, V17, owner-token fencing).
 * 2026-12-23 - Scheduled judge drift checks (JudgeCheckStore, V16, JUDGE alerts).
 * 2026-12-23 - Result notes and outcome overrides (ResultNoteStore, V15).
 * 2026-12-23 - JSON mode for API agents; hook ModelCallFailed, CallOptions, recover, configurable hook call ceiling.

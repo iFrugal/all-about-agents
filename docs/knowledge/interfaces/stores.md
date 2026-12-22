@@ -22,6 +22,7 @@ tags: [interface, persistence]
 | `ReleaseStore` | Agent release history; the newest entry is the live version |
 | `McpServerStore` | Remote MCP servers and their approved tool lists |
 | `JobLockStore` | Named locks shared by all servers, so a scheduled job runs on one server at a time |
+| `EvalRunStore` | API eval runs, their per-case checkpoints and the owner token that fences old executions |
 | `JudgeCheckStore` | Scheduled judge drift checks and their last result |
 | `ResultNoteStore` | People's comments and outcome overrides on eval results (results stay unchanged) |
 | `MonitorStore` | Live-scoring monitors per agent and the scores of sampled production calls |

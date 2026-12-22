@@ -19,6 +19,7 @@ import com.lazydevs.agents.api.contract.AuditStoreContract;
 import com.lazydevs.agents.api.contract.JobLockStoreContract;
 import com.lazydevs.agents.api.contract.McpServerStoreContract;
 import com.lazydevs.agents.api.contract.MonitorStoreContract;
+import com.lazydevs.agents.api.contract.EvalRunStoreContract;
 import com.lazydevs.agents.api.contract.JudgeCheckStoreContract;
 import com.lazydevs.agents.api.contract.ResultNoteStoreContract;
 import com.lazydevs.agents.api.contract.SecretStoreContract;
@@ -31,6 +32,7 @@ import com.lazydevs.agents.api.store.AuditStore;
 import com.lazydevs.agents.api.store.JobLockStore;
 import com.lazydevs.agents.api.store.McpServerStore;
 import com.lazydevs.agents.api.store.MonitorStore;
+import com.lazydevs.agents.api.store.EvalRunStore;
 import com.lazydevs.agents.api.store.JudgeCheckStore;
 import com.lazydevs.agents.api.store.ResultNoteStore;
 import com.lazydevs.agents.api.store.SecretStore;
@@ -179,5 +181,10 @@ class JdbcStoresContractTest {
     @Nested
     class JudgeChecks extends JudgeCheckStoreContract {
         @Override protected JudgeCheckStore newStore() { return new JdbcJudgeCheckStore(freshDatabase()); }
+    }
+
+    @Nested
+    class EvalRuns extends EvalRunStoreContract {
+        @Override protected EvalRunStore newStore() { return new JdbcEvalRunStore(freshDatabase()); }
     }
 }

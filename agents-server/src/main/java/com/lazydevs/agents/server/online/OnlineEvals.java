@@ -115,7 +115,11 @@ public class OnlineEvals {
     }
 
     public Summary summary(String tenant, String agent, int window) {
-        List<OnlineScore> rows = store.recent(tenant, agent, window);
+        return summary(store.recent(tenant, agent, window));
+    }
+
+    /** A summary of these scores. */
+    public Summary summary(List<OnlineScore> rows) {
         if (rows.isEmpty()) return new Summary(0, null, null, Map.of(), skipped.get());
         long passed = rows.stream().filter(r -> CaseResult.PASS.equals(r.outcome())).count();
         double mean = rows.stream().mapToDouble(OnlineScore::score).average().orElse(0);

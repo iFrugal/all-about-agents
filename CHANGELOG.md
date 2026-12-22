@@ -4,6 +4,8 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Resumable eval runs: API runs are stored with a checkpoint per case trial (`EvalRunStore`, migration V17), survive
+  a restart, and resume from the last finished case, with fencing against the execution they replaced.
 - Scheduled judge drift checks: a judge re-grades its labeled items on a cron schedule, and a fall in agreement
   raises a JUDGE alert. New `JudgeCheckStore` (migration V16), Scheduled checks on the Judges page.
 - Comments and outcome overrides on eval results, attributed and audited, beside the unchanged scored results, with

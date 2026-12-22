@@ -58,17 +58,28 @@ public class EvalService {
     }
 
     public ExperimentResult run(String tenant, Prepared p, Runner.Listener listener) {
+        ExperimentResult r = execute(tenant, p, listener, List.of(), java.time.Instant.now());
+        save(tenant, r);
+        return r;
+    }
+
+    /** Runs the case trials not in {@code prior} and returns the whole result, unsaved. */
+    public ExperimentResult execute(String tenant, Prepared p, Runner.Listener listener, List<com.lazydevs.agents.eval.model.CaseResult> prior,
+                                    java.time.Instant started) {
         var cfg = p.loaded().config();
-        metering.check(tenant, p.dataset().cases().size() * cfg.trialsOrDefault());
+        metering.check(tenant, Math.max(0, p.dataset().cases().size() * cfg.trialsOrDefault() - prior.size()));
         var gateway = new CachingJudgeGateway(judge, cache);
         var runner = new Runner(scorers, new ScorerContext(gateway, cfg.judgeOrDefault()), SecretRedactor.global());
         var target = targets(tenant).create(cfg.target());
         var advisory = advisoryJudges(tenant, p);
-        ExperimentResult r = ScopedValue.where(LlmCallContext.TENANT, tenant)
-                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory));
+        return ScopedValue.where(LlmCallContext.TENANT, tenant)
+                .call(() -> runner.run(cfg, p.loaded().configHash(), p.dataset(), target, listener, advisory, prior, started));
+    }
+
+    /** Stores a finished run and meters it. */
+    public void save(String tenant, ExperimentResult r) {
         store.save(tenant, r);
         metering.record(tenant, r);
-        return r;
     }
 
     /** LLM judges in this config that have not passed calibration; they report but do not gate. */

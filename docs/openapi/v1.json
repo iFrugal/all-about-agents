@@ -2511,6 +2511,45 @@
       }
     },
     "/api/v1/runs" : {
+      "get" : {
+        "operationId" : "listEvalRuns",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/RunJob"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List eval runs started through the API, newest first, with any that stopped part way"
+      },
       "post" : {
         "operationId" : "startEvalRun",
         "requestBody" : {
@@ -2582,6 +2621,52 @@
           }
         },
         "summary" : "Get the progress of an eval run started through the API"
+      }
+    },
+    "/api/v1/runs/{jobId}/resume" : {
+      "post" : {
+        "operationId" : "resumeEvalRun",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "jobId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunJob"
+                }
+              }
+            },
+            "description" : "Resumed. Poll the run for its result"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunJob"
+                }
+              }
+            },
+            "description" : "Not resumable: finished, still running, or the suite changed"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Resume an eval run that stopped part way. Finished cases are kept; the rest run now"
       }
     },
     "/api/v1/schedules" : {
@@ -4956,6 +5041,13 @@
       },
       "RunJob" : {
         "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "done" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "error" : {
             "type" : [ "string", "null" ]
           },
@@ -4969,14 +5061,24 @@
             "type" : [ "number", "null" ],
             "format" : "double"
           },
+          "resumable" : {
+            "type" : "boolean"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
           "status" : {
             "type" : "string"
           },
           "tenant" : {
             "type" : "string"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
-        "required" : [ "error", "experimentId", "id", "passRate", "status", "tenant" ]
+        "required" : [ "config", "done", "error", "experimentId", "id", "passRate", "resumable", "startedAt", "status", "tenant", "total" ]
       },
       "RunStarted" : {
         "properties" : {

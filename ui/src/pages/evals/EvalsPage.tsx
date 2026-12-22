@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { q } from '../../api/queries';
-import { ConfigsCard, RunsTable } from '../../components/EvalRuns';
+import { ConfigsCard, RunsTable, UnfinishedRuns } from '../../components/EvalRuns';
 import { Page } from '../../components/Page';
 import { TrendChart } from '../../components/TrendChart';
 import { Card, Empty, Loaded, Select } from '../../components/ui';
@@ -52,6 +52,7 @@ export function EvalsPage() {
           );
         }}
       </Loaded>
+      <UnfinishedRuns />
       <Loaded query={configs} what="eval suites">
         {(rows) =>
           rows.length ? (
