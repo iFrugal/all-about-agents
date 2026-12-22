@@ -17,6 +17,7 @@ target: {type: agent, options: {agent: triage, version: '2', groups: [support]}}
 The agent spec inside a conversation target takes the same options.
 
 # Conversations
+A scripted user says the `scenario.turns` of the case in order: each is a string, or `{say, when?, otherwise?}` to wait for something the agent says.
 Each turn, the agent is called with `{messages: [{role, content}]}`, the conversation so far.
 An API-mode agent keeps nothing between calls, so its prompt is the newest message, and the earlier ones are the `messages` before it, as in `/invoke`, also for a raw-prompt agent.
 An invoke takes at most 100 earlier messages, so such a conversation can have at most 51 turns.
