@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - JSON mode for API agents; hook ModelCallFailed, CallOptions, recover, configurable hook call ceiling.
 * 2026-12-23 - Live scoring of production calls (MonitorStore, V14, OnlineEvals).
 * 2026-12-23 - Secrets vault (SecretStore, V13) and secret:// references for tool and MCP headers.
 * 2026-12-23 - ApiAgentHook: reply schema, hook model calls, answers without a model, reply_rejected.

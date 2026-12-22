@@ -90,11 +90,15 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   schema (one repair round), 422 if it still fails. Caller data and retrieved passages are spotlighted as untrusted.
   When no model answers, the status says why: 429 (every model rate-limited), 503 (outage, timeout, circuit open) or
   502 (the provider rejected the request), with `failure` in the body. Options on the agent: `structuredOutput: true`
-  also sends the schema to the provider's native structured output (OpenAI, Azure OpenAI, Anthropic);
+  also sends the schema to the provider's native structured output (OpenAI, Azure OpenAI, Anthropic); otherwise
+  `jsonMode` (on by default when there is a schema and the prompt is guarded) asks OpenAI-compatible models for valid
+  JSON only (`json_object`), and other providers rely on the prompt and repairs;
   `reasoningEffort` (none to max) goes to reasoning models; `promptMode: raw` sends the instructions and the prompt
   exactly as written (then no `data` or retrieval); `hooks` names `ApiAgentHook` beans that run before and after the
   model call (`GET /agent-hooks` lists them). A hook can answer without a model, make its own model calls
-  (`maxHookCalls`, in the same trace and limits), see which model answered, and refuse a reply (sent back as a
+  (`maxHookCalls`, at most `agents.api.max-hook-calls`, default 20, in the same trace and limits, each with its own
+  max tokens, models and timeout if wanted; a failed call throws `ModelCallFailed`, which says refused, rate-limited
+  or down), see which model answered, fix a reply that is not valid JSON (`recover`), and refuse a reply (sent back as a
   repair, then `reply_rejected`) apart from refusing the request (`hook_rejected`); `replySchema` is what the model
   must return when hooks reshape it into `outputSchema`. Callers can send earlier turns in `messages` (user and assistant only).
 - **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,

@@ -226,7 +226,7 @@ function OutputCard() {
           <NumberField
             label="Model calls hooks may make per request"
             min={0}
-            max={10}
+            hint="The server sets the most allowed (20 unless changed)."
             value={def.api?.maxHookCalls}
             onChange={(maxHookCalls) => patchApi(update, { maxHookCalls })}
             placeholder="2"
@@ -238,7 +238,24 @@ function OutputCard() {
         hint="Also sends the schema to the provider (OpenAI, Azure OpenAI, Anthropic), so the model is held to it while it writes. The answer is still checked here."
         disabled={!def.api?.outputSchema}
         checked={def.api?.structuredOutput === true && !!def.api?.outputSchema}
-        onChange={(structuredOutput) => patchApi(update, { structuredOutput: structuredOutput || null })}
+        onChange={(structuredOutput) =>
+          patchApi(update, {
+            structuredOutput: structuredOutput || null,
+            jsonMode: structuredOutput ? null : def.api?.jsonMode,
+          })
+        }
+      />
+      <Select
+        label="JSON mode"
+        value={def.api?.jsonMode == null ? '' : def.api.jsonMode ? 'on' : 'off'}
+        disabled={def.api?.structuredOutput === true}
+        onChange={(v) => patchApi(update, { jsonMode: v === '' ? null : v === 'on' })}
+        options={[
+          { value: '', label: 'Automatic: on when there is a schema' },
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ]}
+        hint="Asks OpenAI and Azure OpenAI for valid JSON only, so a reply is never cut short or wrapped in prose. Other providers ignore it."
       />
       <Select
         label="Reasoning effort"

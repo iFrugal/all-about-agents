@@ -2964,6 +2964,9 @@
           "instructions" : {
             "type" : [ "string", "null" ]
           },
+          "jsonMode" : {
+            "type" : [ "boolean", "null" ]
+          },
           "maxHookCalls" : {
             "type" : [ "integer", "null" ],
             "format" : "int32"

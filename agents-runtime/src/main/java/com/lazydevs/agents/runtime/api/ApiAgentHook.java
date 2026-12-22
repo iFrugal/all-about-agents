@@ -16,17 +16,65 @@ import tools.jackson.databind.JsonNode;
  * agent's reply schema; the output it returns is validated against the output schema, so a hook cannot break the
  * agent's contract. Throw {@link Rejected} to refuse the request (bad input), or {@link ReplyRejected} to refuse the
  * model's reply (bad output), which is sent back to the model as a repair while repairs are left. Any other exception
- * is a server error.
+ * is a server error. {@link #recover} sees a reply that failed the reply schema (or was not JSON at all) and may
+ * return a fixed one instead of a repair round trip.
+ *
+ * <p>A hook's own model call that fails throws {@link ModelCallFailed}, which says whether the provider refused the
+ * prompt, was rate-limiting or was down. A hook may catch it and carry on; uncaught, it fails the request the same way
+ * the agent's own call would.
  */
 public interface ApiAgentHook {
 
     /** The name agents use to pick this hook: lowercase letters, digits and '-'. */
     String name();
 
-    /** Model calls a hook may make, through the agent's own route, budgets, rate limits and trace. */
+    /** Model calls a hook may make, through the agent's budgets, rate limits and trace. */
     interface Models {
-        /** One model call. {@code schema}, when set, asks for native structured output. Counts against the agent's maxHookCalls. */
-        com.lazydevs.agents.runtime.model.ModelReply call(List<ChatMessage> messages, JsonNode schema);
+        /** One model call on the agent's route and settings. {@code schema}, when set, asks for native structured output. Counts against maxHookCalls. */
+        default com.lazydevs.agents.runtime.model.ModelReply call(List<ChatMessage> messages, JsonNode schema) {
+            return call(messages, schema, CallOptions.DEFAULTS);
+        }
+
+        /** One model call with its own settings; what {@code options} leaves null comes from the agent. */
+        com.lazydevs.agents.runtime.model.ModelReply call(List<ChatMessage> messages, JsonNode schema, CallOptions options);
+    }
+
+    /**
+     * Settings for one hook model call. {@code models} replaces the agent's route with these models in order (they must
+     * be configured on the server). {@code timeout} stops waiting after that long and fails the call as unavailable.
+     * {@code jsonMode} asks for plain JSON when there is no schema.
+     */
+    record CallOptions(Integer maxTokens, Double temperature, String reasoningEffort, java.time.Duration timeout, List<String> models,
+                       boolean jsonMode) {
+        public static final CallOptions DEFAULTS = new CallOptions(null, null, null, null, null, false);
+
+        public CallOptions {
+            models = models == null ? List.of() : List.copyOf(models);
+            if (timeout != null && (timeout.isNegative() || timeout.isZero())) throw new IllegalArgumentException("timeout must be positive");
+        }
+    }
+
+    /** A hook's model call found no model to answer it. */
+    final class ModelCallFailed extends RuntimeException {
+        private final ApiAgent.Failure failure;
+        private final List<com.lazydevs.agents.runtime.router.ModelRouter.Attempt> attempts;
+
+        public ModelCallFailed(String message, ApiAgent.Failure failure, List<com.lazydevs.agents.runtime.router.ModelRouter.Attempt> attempts) {
+            super(message);
+            this.failure = failure;
+            this.attempts = List.copyOf(attempts);
+        }
+
+        /** RATE_LIMITED, UNAVAILABLE (down or timed out) or REJECTED (the provider refused the request). */
+        public ApiAgent.Failure failure() { return failure; }
+
+        /** Each model tried, with its outcome (ok, rate_limited, timeout, unavailable, bad_request, auth, content_filtered, ...). */
+        public List<com.lazydevs.agents.runtime.router.ModelRouter.Attempt> attempts() { return attempts; }
+
+        /** Whether a provider's content filter refused the prompt or the reply. */
+        public boolean contentFiltered() {
+            return attempts.stream().anyMatch(a -> "content_filtered".equals(a.outcome()));
+        }
     }
 
     /** What a hook can see and do. {@code tenant} and the agent are fixed by the platform; the request is the caller's. */
@@ -73,9 +121,18 @@ public interface ApiAgentHook {
         return messages;
     }
 
-    /** Returns the output to validate and send back. {@code output} is null when the reply was not valid JSON. */
+    /** Returns the output to validate and send back. Runs only on replies that meet the reply schema. */
     default JsonNode after(Context ctx, JsonNode output) {
         return output;
+    }
+
+    /**
+     * Runs when a reply fails the reply schema: {@code text} is what the model wrote, {@code parsed} its JSON or null when
+     * it is not JSON, {@code errors} why it failed. Return a reply to use instead (it is checked against the reply schema
+     * and then goes through {@link #after}), or null to leave it to the next hook and then to a repair.
+     */
+    default JsonNode recover(Context ctx, String text, JsonNode parsed, List<String> errors) {
+        return null;
     }
 
     /** Refuses the request. The message is returned to the caller, so it must not carry secrets. */

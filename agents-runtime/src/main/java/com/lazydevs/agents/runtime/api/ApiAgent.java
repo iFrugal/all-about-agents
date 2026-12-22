@@ -22,6 +22,7 @@ import com.lazydevs.agents.runtime.model.DeltaSink;
 import com.lazydevs.agents.runtime.model.ModelRequest;
 import com.lazydevs.agents.runtime.model.RedactingDeltaSink;
 import com.lazydevs.agents.runtime.router.ModelRouter;
+import com.lazydevs.agents.runtime.router.RouteSpec;
 import com.lazydevs.agents.runtime.telemetry.TraceRecorder;
 import tools.jackson.databind.JsonNode;
 
@@ -179,39 +180,61 @@ public final class ApiAgent {
             messages.add(ChatMessage.user(user.toString()));
         }
         int[] hookCalls = {0};
-        var ctx = new ApiAgentHook.Context(tenant, spec, req, (msgs, schema) -> {
+        var ctx = new ApiAgentHook.Context(tenant, spec, req, (msgs, schema, o) -> {
             if (++hookCalls[0] > spec.maxHookCallsOrDefault()) {
                 throw new IllegalStateException("hooks of " + spec.id() + " made more than " + spec.maxHookCallsOrDefault() + " model calls");
             }
             Instant s = Instant.now();
+            var request = new ModelRequest(msgs, List.of(), schema, o.temperature() != null ? o.temperature() : spec.temperature(),
+                    o.maxTokens() != null ? o.maxTokens() : spec.maxTokens(), o.reasoningEffort() != null ? o.reasoningEffort() : spec.reasoningEffort(),
+                    o.jsonMode());
+            RouteSpec route = o.models().isEmpty() ? spec.route() : new RouteSpec(List.of(), o.models(), null, null);
             try {
-                var routed = router.route(spec.route(), new ModelRequest(msgs, List.of(), schema, spec.temperature(), spec.maxTokens(),
-                        spec.reasoningEffort()), spec.tags(), null, null);
+                var routed = o.timeout() == null ? router.route(route, request, spec.tags(), null, null) : withTimeout(route, request, o.timeout());
                 rec.model(routed, s, null);
                 return routed.reply();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
-                throw new HookModelFailed(e);
+                throw new ApiAgentHook.ModelCallFailed(e.getMessage(), Failure.of(e.attempts()), e.attempts());
             }
         });
         try {
             return run(req, sink, rec, events, messages, ctx);
         } catch (ApiAgentHook.Rejected e) {
             return rejected(rec, events, Failure.HOOK_REJECTED, "rejected by a hook: ", e.getMessage());
-        } catch (HookModelFailed e) {
+        } catch (ApiAgentHook.ModelCallFailed e) {
             rec.events(events);
-            Trace t = rec.build(Trace.ERROR, "a hook's model call failed: " + e.failed.getMessage(), null, List.of(), null);
-            return new Result(null, false, List.of(e.failed.getMessage()), null, t, Failure.of(e.failed.attempts()));
+            Trace t = rec.build(Trace.ERROR, "a hook's model call failed: " + e.getMessage(), null, List.of(), null);
+            return new Result(null, false, List.of(e.getMessage()), null, t, e.failure());
         }
     }
 
-    /** A hook's own model call found no model; reported like the agent's call would be. */
-    private static final class HookModelFailed extends RuntimeException {
-        final ModelRouter.AllFailed failed;
-
-        HookModelFailed(ModelRouter.AllFailed failed) {
-            super(failed.getMessage());
-            this.failed = failed;
+    /**
+     * A hook's model call that gives up after {@code timeout}. The call runs on a virtual thread with the caller's
+     * tenant, so its rate limits still apply; a call still running at the deadline is interrupted.
+     */
+    private ModelRouter.Routed withTimeout(RouteSpec route, ModelRequest request, java.time.Duration timeout) throws ModelRouter.AllFailed {
+        String tenantNow = com.lazydevs.agents.eval.limit.LlmCallContext.TENANT.isBound() ? com.lazydevs.agents.eval.limit.LlmCallContext.TENANT.get() : null;
+        java.util.concurrent.Callable<ModelRouter.Routed> call = () -> router.route(route, request, spec.tags(), null, null);
+        java.util.concurrent.Callable<ModelRouter.Routed> bound = tenantNow == null ? call
+                : () -> ScopedValue.where(com.lazydevs.agents.eval.limit.LlmCallContext.TENANT, tenantNow).call(call::call);
+        var task = new java.util.concurrent.FutureTask<>(bound);
+        Thread.ofVirtual().name("hook-model-call").start(task);
+        try {
+            return task.get(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            task.cancel(true);
+            String msg = "a hook's model call took longer than " + timeout;
+            throw new ApiAgentHook.ModelCallFailed(msg, Failure.UNAVAILABLE,
+                    List.of(new ModelRouter.Attempt(String.join(",", route.fallback()), "timeout", timeout.toMillis(), msg)));
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof ModelRouter.AllFailed f) throw f;
+            if (e.getCause() instanceof RuntimeException r) throw r;
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting for a hook's model call", e);
         }
     }
 
@@ -238,7 +261,7 @@ public final class ApiAgent {
         Failure failure = Failure.INVALID_OUTPUT;
         for (int attempt = 0; attempt <= spec.maxRepairsOrDefault(); attempt++) {
             var request = new ModelRequest(messages, List.of(), Boolean.TRUE.equals(spec.structuredOutput()) ? replySchema : null,
-                    spec.temperature(), spec.maxTokens(), spec.reasoningEffort());
+                    spec.temperature(), spec.maxTokens(), spec.reasoningEffort(), spec.jsonModeOn());
             Instant s = Instant.now();
             ModelRouter.Routed routed;
             try {
@@ -260,6 +283,19 @@ public final class ApiAgent {
             JsonNode reply = replySchema == null ? Json.text(text) : parse(text);
             errors = replySchema == null ? List.of()
                     : reply == null ? List.of("reply is not valid JSON") : SchemaValidator.validate(replySchema, reply);
+            if (!errors.isEmpty() && !hooks.isEmpty()) {
+                ctx.replied(model, rec.usage());
+                for (ApiAgentHook h : hooks) {
+                    JsonNode fixed = h.recover(ctx, text, reply, errors);
+                    if (fixed == null) continue;
+                    List<String> left = SchemaValidator.validate(replySchema, fixed);
+                    if (left.isEmpty()) {
+                        reply = fixed;
+                        errors = List.of();
+                        break;
+                    }
+                }
+            }
             failure = Failure.INVALID_OUTPUT;
             String repair = errors.isEmpty() ? null
                     : "Your reply did not match the required JSON Schema: " + String.join("; ", errors) + ". Reply again with only the corrected JSON.";

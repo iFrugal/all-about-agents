@@ -1072,6 +1072,7 @@ export interface components {
             callerInstructions?: boolean | null;
             hooks?: string[] | null;
             instructions?: string | null;
+            jsonMode?: boolean | null;
             /** Format: int32 */
             maxHookCalls?: number | null;
             /** Format: int32 */
