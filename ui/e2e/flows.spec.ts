@@ -318,3 +318,13 @@ test('schedules a judge drift check and runs it now', async ({ page }) => {
   await expect(page.getByText(/No drift|Nothing to check yet|The judge has drifted/)).toBeVisible();
   await expect(table).not.toContainText('Not run yet');
 });
+
+test('groups the failed cases of a run by kind', async ({ page, request }) => {
+  const runs = await get<{ id: string; passRate: number }[]>(request, '/experiments?name=retail-canary');
+  const failing = runs.find((r) => r.passRate < 1);
+  expect(failing).toBeDefined();
+  await signIn(page, `/evals/${failing?.id}`);
+  const kinds = page.getByRole('table', { name: 'Kinds of failure' });
+  await expect(kinds).toBeVisible();
+  await expect(kinds.getByRole('row')).not.toHaveCount(1);
+});

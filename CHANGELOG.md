@@ -4,6 +4,7 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Failure clustering on a run (`FailureClusters`, offline), shown as Kinds of failure on the run page.
 - Holdout sets: cases tagged `holdout` run only in the release gate, which checks them on their own.
 - Resumable eval runs: API runs are stored with a checkpoint per case trial (`EvalRunStore`, migration V17), survive
   a restart, and resume from the last finished case, with fencing against the execution they replaced.

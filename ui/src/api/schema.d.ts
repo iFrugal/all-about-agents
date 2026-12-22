@@ -467,6 +467,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/experiments/{id}/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Group the failed cases of an eval run by how and why they failed, largest group first */
+        get: operations["failureClusters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments/{id}/notes": {
         parameters: {
             query?: never;
@@ -1371,6 +1388,16 @@ export interface components {
             passed: boolean;
             /** Format: date-time */
             startedAt: string | null;
+        };
+        FailureCluster: {
+            cases: string[];
+            label: string;
+            reason: string | null;
+            scorers: string[];
+            /** Format: int32 */
+            size: number;
+            status: string;
+            words: string[];
         };
         GateVerdict: {
             experimentId: string;
@@ -3097,6 +3124,39 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    failureClusters: {
+        parameters: {
+            query?: {
+                similarity?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FailureCluster"][];
                 };
             };
             /** @description Error */

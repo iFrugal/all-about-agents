@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Failure clustering (agents-eval analysis.FailureClusters, GET /experiments/{id}/clusters).
 * 2026-12-23 - Holdout sets: left out of day-to-day runs, checked on their own by the gate.
 * 2026-12-23 - Resumable eval runs (EvalRunStore, V17, owner-token fencing).
 * 2026-12-23 - Scheduled judge drift checks (JudgeCheckStore, V16, JUDGE alerts).
