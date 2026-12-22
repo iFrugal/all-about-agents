@@ -36,6 +36,7 @@ public final class LlmJudgeScorer implements Scorer {
     @Override public String type() { return "llm_judge"; }
     @Override public String version() { return "llm_judge/1"; }
     @Override public boolean expensive() { return true; }
+    @Override public String judgePromptVersion() { return PROMPT_VERSION; }
     @Override public boolean needsExpectation() { return false; }
 
     @Override

@@ -10,15 +10,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Retrieval for agents: BM25, vector, or hybrid (both, fused with reciprocal rank fusion, k = 60). Access
- * control is applied before ranking, so a chunk the caller's groups may not see is never returned or scored.
- * Retrieved text is untrusted: agents receive it spotlighted, never as instructions.
+ * The built-in {@link KbIndex}: in memory, BM25 plus vectors from the injected {@link Embedder}, fused with
+ * reciprocal rank fusion (k = 60). Fine for one node and small corpora; Azure AI Search or OpenSearch implement
+ * the same interface for production.
  */
-public final class KnowledgeBase {
-
-    public enum Mode { BM25, VECTOR, HYBRID }
-
-    public record Result(Chunk chunk, double score, Map<String, Integer> ranks) {}
+public final class InMemoryKbIndex implements KbIndex {
 
     private final String name;
     private final Chunker chunker;
@@ -28,17 +24,18 @@ public final class KnowledgeBase {
     private final List<float[]> vectors = new ArrayList<>();
     private final Map<String, String> versions = new HashMap<>();
 
-    public KnowledgeBase(String name, Chunker chunker, Embedder embedder) {
+    public InMemoryKbIndex(String name, Chunker chunker, Embedder embedder) {
         this.name = name;
         this.chunker = chunker;
         this.embedder = embedder;
     }
 
+    @Override
     public String name() {
         return name;
     }
 
-    /** Indexes new documents from a source; documents whose version is unchanged are skipped. */
+    @Override
     public synchronized int ingest(KbSource source) throws IOException {
         int added = 0;
         for (Document d : source.load()) {
@@ -61,10 +58,12 @@ public final class KnowledgeBase {
         }
     }
 
+    @Override
     public synchronized int size() {
         return chunks.size();
     }
 
+    @Override
     public synchronized List<Result> search(String query, int k, Mode mode, Set<String> groups) {
         int pool = Math.max(k * 4, 20);
         Map<String, Chunk> byId = new LinkedHashMap<>();

@@ -44,6 +44,11 @@ public final class GuardedToolbox {
         return this;
     }
 
+    /** Registers a tool whose policy the guard already holds. */
+    public GuardedToolbox register(Tool tool) {
+        return register(tool.name(), tool::call);
+    }
+
     public List<ToolPolicy> policies() {
         return guard.tools().stream().map(guard::policy).toList();
     }

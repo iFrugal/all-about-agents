@@ -40,7 +40,8 @@ import dev.agentrel.harness.kb.Document;
 import dev.agentrel.harness.kb.FolderSource;
 import dev.agentrel.harness.kb.HashingEmbedder;
 import dev.agentrel.harness.kb.KbTool;
-import dev.agentrel.harness.kb.KnowledgeBase;
+import dev.agentrel.harness.kb.InMemoryKbIndex;
+import dev.agentrel.harness.kb.KbIndex;
 import dev.agentrel.harness.model.ModelException;
 import dev.agentrel.harness.model.ModelReply;
 import dev.agentrel.harness.model.ModelRequest;
@@ -147,8 +148,8 @@ class HarnessTest {
 
     // ---- knowledge base -------------------------------------------------------------------------
 
-    static KnowledgeBase kb() {
-        var kb = new KnowledgeBase("policies", new Chunker(400), new HashingEmbedder(256));
+    static KbIndex kb() {
+        var kb = new InMemoryKbIndex("policies", new Chunker(400), new HashingEmbedder(256));
         kb.add(new Document("returns.md", "Returns policy", "Items can be returned within 30 days of delivery.\n\nRefunds go to the original payment method within 5 business days.", Set.of(), "1"));
         kb.add(new Document("shipping.md", "Shipping", "Standard shipping takes 3 to 5 days. Express shipping takes 1 day.", Set.of(), "1"));
         kb.add(new Document("fraud.md", "Fraud playbook", "Internal: refunds above 500 dollars need a fraud review before approval.", Set.of("risk-team"), "1"));
@@ -159,14 +160,14 @@ class HarnessTest {
     @Test
     void retrievalModesAndAccessControl() throws Exception {
         var kb = kb();
-        for (var mode : KnowledgeBase.Mode.values()) {
+        for (var mode : KbIndex.Mode.values()) {
             var hits = kb.search("how long do refunds take", 2, mode, Set.of());
             assertThat(hits).as(mode.name()).isNotEmpty();
             assertThat(hits.get(0).chunk().docId()).as(mode.name()).isEqualTo("returns.md");
         }
-        assertThat(kb.search("fraud review refunds", 5, KnowledgeBase.Mode.HYBRID, Set.of())).extracting(r -> r.chunk().docId()).doesNotContain("fraud.md");
-        assertThat(kb.search("fraud review refunds", 5, KnowledgeBase.Mode.HYBRID, Set.of("risk-team"))).extracting(r -> r.chunk().docId()).contains("fraud.md");
-        var hybrid = kb.search("refunds", 3, KnowledgeBase.Mode.HYBRID, Set.of()).get(0);
+        assertThat(kb.search("fraud review refunds", 5, KbIndex.Mode.HYBRID, Set.of())).extracting(r -> r.chunk().docId()).doesNotContain("fraud.md");
+        assertThat(kb.search("fraud review refunds", 5, KbIndex.Mode.HYBRID, Set.of("risk-team"))).extracting(r -> r.chunk().docId()).contains("fraud.md");
+        var hybrid = kb.search("refunds", 3, KbIndex.Mode.HYBRID, Set.of()).get(0);
         assertThat(hybrid.ranks()).containsKeys("bm25", "vector");
     }
 
@@ -176,22 +177,22 @@ class HarnessTest {
         Files.writeString(docs.resolve("a.md"), "# Alpha\n\nAlpha text.");
         Files.writeString(dir.resolve("secret.md"), "# Secret\n\nDo not index.");
         Files.createSymbolicLink(docs.resolve("link.md"), dir.resolve("secret.md"));
-        var kb = new KnowledgeBase("k", new Chunker(400), new HashingEmbedder(64));
+        var kb = new InMemoryKbIndex("k", new Chunker(400), new HashingEmbedder(64));
         assertThat(kb.ingest(new FolderSource(docs, Set.of()))).isEqualTo(1);
         assertThat(kb.ingest(new FolderSource(docs, Set.of()))).isZero();
-        assertThat(kb.search("secret", 5, KnowledgeBase.Mode.HYBRID, Set.of())).extracting(r -> r.chunk().docId()).containsOnly("a.md");
+        assertThat(kb.search("secret", 5, KbIndex.Mode.HYBRID, Set.of())).extracting(r -> r.chunk().docId()).containsOnly("a.md");
         assertThat(kb.size()).isEqualTo(1);
     }
 
     // ---- agentic --------------------------------------------------------------------------------
 
-    static GuardedToolbox toolbox(KnowledgeBase kb, List<String> sent) {
+    static GuardedToolbox toolbox(KbIndex kb, List<String> sent) {
         var send = new ToolPolicy("send_email", "Send an email to the customer.", SideEffect.EXTERNAL,
                 Json.parse("{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"body\"]}"),
                 true, false, 3, Set.of("email:send"));
         var guard = new ToolGuard(List.of(KbTool.policy(5), send));
         return new GuardedToolbox(guard, new UntrustedContent(), ApprovalHandler.DENY_ALL, SecretRedactor.global(), null)
-                .register(KbTool.NAME, KbTool.impl(kb, 3, KnowledgeBase.Mode.HYBRID, Set.of()))
+                .register(KbTool.NAME, KbTool.impl(kb, 3, KbIndex.Mode.HYBRID, Set.of()))
                 .register("send_email", a -> { sent.add(a.path("to").asString()); return Json.text("sent"); });
     }
 

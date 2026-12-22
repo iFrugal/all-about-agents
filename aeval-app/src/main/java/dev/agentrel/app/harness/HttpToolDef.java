@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import dev.agentrel.core.json.Json;
 import dev.agentrel.core.security.EgressGuard;
 import dev.agentrel.core.security.SideEffect;
+import dev.agentrel.core.security.Tool;
 import dev.agentrel.core.security.ToolPolicy;
 import tools.jackson.databind.JsonNode;
 
@@ -48,6 +49,11 @@ public record HttpToolDef(String name, String description, SideEffect sideEffect
         SideEffect se = sideEffect == null ? SideEffect.READ : sideEffect;
         return new ToolPolicy(name, description, se, args, Boolean.TRUE.equals(resultTrusted),
                 Boolean.TRUE.equals(requiresApproval) || se.atLeast(SideEffect.IRREVERSIBLE), maxCalls == null ? 10 : maxCalls, scopes);
+    }
+
+    /** This contract as a {@link Tool}. */
+    public Tool toTool() {
+        return Tool.of(policy(), impl());
     }
 
     public Function<JsonNode, JsonNode> impl() {

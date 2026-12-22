@@ -1,4 +1,4 @@
-package dev.agentrel.app.service;
+package dev.agentrel.app.service.targets;
 
 import dev.agentrel.app.store.TraceStore;
 import dev.agentrel.core.config.TargetSpec;

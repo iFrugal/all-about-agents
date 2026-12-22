@@ -41,6 +41,11 @@ public final class HttpTarget implements Target {
     private final HttpClient client;
     private final URI uri;
 
+    public static final TargetFactory FACTORY = new TargetFactory() {
+        @Override public String type() { return "http"; }
+        @Override public Target create(TargetSpec spec, TargetContext ctx) { return new HttpTarget(spec); }
+    };
+
     public HttpTarget(TargetSpec spec) {
         this.spec = spec;
         if (spec.url() == null) {

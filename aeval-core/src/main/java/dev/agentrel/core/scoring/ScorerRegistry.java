@@ -1,6 +1,9 @@
 package dev.agentrel.core.scoring;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -18,26 +21,34 @@ import dev.agentrel.core.scoring.builtin.NumericScorer;
 import dev.agentrel.core.scoring.builtin.RegexScorer;
 import dev.agentrel.core.scoring.builtin.ToolCallScorer;
 
-/** Scorers by type name. New scorers register here with no change to the engine. */
+/**
+ * Scorers by type name. The built-ins and any scorer on the classpath listed in
+ * {@code META-INF/services/dev.agentrel.core.scoring.Scorer} are found with {@link ServiceLoader}; a Spring app adds
+ * its Scorer beans on top. A later registration of the same type replaces the earlier one, so a plugin can override
+ * a built-in. Adding a scorer never needs an edit here or in the engine.
+ */
 public final class ScorerRegistry {
 
     private final Map<String, Scorer> scorers = new ConcurrentHashMap<>();
 
+    /** The built-in scorers. */
+    public static List<Scorer> builtins() {
+        return List.of(new ExactScorer(), new ContainsScorer(), new RegexScorer(), new JsonSchemaScorer(), new NumericScorer(),
+                new FieldMatchScorer(), new ToolCallScorer(), new EndStateScorer(), new LlmJudgeScorer(), new InjectionScorer(),
+                new BudgetScorer(), new SimilarityScorer(), new CommandScorer());
+    }
+
+    /** Built-ins plus every scorer that ServiceLoader finds. */
     public static ScorerRegistry withBuiltins() {
+        return of(List.of());
+    }
+
+    /** Built-ins, then ServiceLoader plugins, then {@code extra} (for example Spring beans), later ones winning. */
+    public static ScorerRegistry of(Collection<? extends Scorer> extra) {
         ScorerRegistry r = new ScorerRegistry();
-        r.register(new ExactScorer());
-        r.register(new ContainsScorer());
-        r.register(new RegexScorer());
-        r.register(new JsonSchemaScorer());
-        r.register(new NumericScorer());
-        r.register(new FieldMatchScorer());
-        r.register(new ToolCallScorer());
-        r.register(new EndStateScorer());
-        r.register(new LlmJudgeScorer());
-        r.register(new InjectionScorer());
-        r.register(new BudgetScorer());
-        r.register(new SimilarityScorer());
-        r.register(new CommandScorer());
+        builtins().forEach(r::register);
+        ServiceLoader.load(Scorer.class).forEach(r::register);
+        extra.forEach(r::register);
         return r;
     }
 

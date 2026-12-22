@@ -1,4 +1,4 @@
-package dev.agentrel.app.store;
+package dev.agentrel.app.store.jdbc;
 
 import java.util.Optional;
 

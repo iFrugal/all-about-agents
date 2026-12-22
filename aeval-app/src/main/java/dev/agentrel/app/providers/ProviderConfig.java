@@ -47,7 +47,7 @@ public record ProviderConfig(String name, String type, String endpoint, String a
     public void validate() {
         if (name == null || !name.matches("[a-z][a-z0-9-]{0,30}")) throw new IllegalArgumentException("provider name must be lowercase letters, digits and '-'");
         if ("offline".equals(name) || "test".equals(name)) throw new IllegalArgumentException("provider name '" + name + "' is reserved");
-        if (!List.of(AZURE, OPENAI, COMPATIBLE, ANTHROPIC).contains(type)) throw new IllegalArgumentException("provider " + name + ": unknown type " + type);
+        if (type == null || !type.matches("[a-z][a-z0-9-]{1,40}")) throw new IllegalArgumentException("provider " + name + ": type must be lowercase letters, digits and '-'");
         if ((AZURE.equals(type) || COMPATIBLE.equals(type)) && (endpoint == null || endpoint.isBlank())) {
             throw new IllegalArgumentException("provider " + name + ": endpoint is required for " + type);
         }

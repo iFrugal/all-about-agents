@@ -22,6 +22,14 @@ public interface Scorer {
         return false;
     }
 
+    /**
+     * The judge prompt version this scorer uses, or null when it calls no judge. When any scorer in a config returns
+     * one, the run's version stamp records the judge model and this prompt version, so judge changes show as drift.
+     */
+    default String judgePromptVersion() {
+        return null;
+    }
+
     /** Whether the scorer can run without a per-case expectation (for example, using config only). */
     default boolean needsExpectation() {
         return true;

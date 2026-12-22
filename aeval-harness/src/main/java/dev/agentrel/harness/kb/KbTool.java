@@ -5,6 +5,7 @@ import java.util.function.Function;
 
 import dev.agentrel.core.json.Json;
 import dev.agentrel.core.security.SideEffect;
+import dev.agentrel.core.security.Tool;
 import dev.agentrel.core.security.ToolPolicy;
 import tools.jackson.databind.JsonNode;
 
@@ -22,7 +23,12 @@ public final class KbTool {
                 false, false, maxCalls, Set.of());
     }
 
-    public static Function<JsonNode, JsonNode> impl(KnowledgeBase kb, int topK, KnowledgeBase.Mode mode, Set<String> groups) {
+    /** The kb_search tool over one index, limited to what {@code groups} may see. */
+    public static Tool tool(KbIndex kb, int topK, KbIndex.Mode mode, Set<String> groups, int maxCalls) {
+        return Tool.of(policy(maxCalls), impl(kb, topK, mode, groups));
+    }
+
+    public static Function<JsonNode, JsonNode> impl(KbIndex kb, int topK, KbIndex.Mode mode, Set<String> groups) {
         return args -> {
             var out = Json.array();
             for (var r : kb.search(args.path("query").asString(""), topK, mode, groups)) {

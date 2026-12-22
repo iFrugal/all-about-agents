@@ -4,7 +4,7 @@ import java.util.concurrent.Callable;
 
 import org.springframework.stereotype.Component;
 
-import dev.agentrel.app.store.JdbcJudgeCache;
+import dev.agentrel.core.judge.JudgeCache;
 import dev.agentrel.app.store.ResultStore;
 import dev.agentrel.core.config.JudgeSpec;
 import dev.agentrel.core.judge.CachingJudgeGateway;
@@ -25,9 +25,9 @@ public class PairwiseCommand implements Callable<Integer> {
 
     private final ResultStore store;
     private final JudgeGateway judge;
-    private final JdbcJudgeCache cache;
+    private final JudgeCache cache;
 
-    public PairwiseCommand(ResultStore store, JudgeGateway judge, JdbcJudgeCache cache) {
+    public PairwiseCommand(ResultStore store, JudgeGateway judge, JudgeCache cache) {
         this.store = store;
         this.judge = judge;
         this.cache = cache;

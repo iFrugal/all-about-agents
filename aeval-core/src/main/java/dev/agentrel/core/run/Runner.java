@@ -31,7 +31,6 @@ import dev.agentrel.core.model.VersionStamp;
 import dev.agentrel.core.scoring.CaseScorer;
 import dev.agentrel.core.scoring.ScorerContext;
 import dev.agentrel.core.scoring.ScorerRegistry;
-import dev.agentrel.core.scoring.builtin.LlmJudgeScorer;
 import dev.agentrel.core.security.SecretRedactor;
 import dev.agentrel.core.target.Target;
 import dev.agentrel.core.target.TargetResponse;
@@ -159,7 +158,9 @@ public final class Runner {
             scorerVersions.put(s.effectiveName(), registry.get(s.type()).version() + "@" + Json.contentHash(
                     Json.object().put("w", s.effectiveWeight()).put("g", s.isGate()).set("c", s.config() == null ? Json.object() : s.config())));
         }
-        boolean usesJudge = cfg.scorers().stream().anyMatch(s -> registry.get(s.type()).expensive());
+        String judgePrompt = cfg.scorers().stream().map(s -> registry.get(s.type()).judgePromptVersion())
+                .filter(java.util.Objects::nonNull).distinct().sorted().reduce((a, b) -> a + "," + b).orElse(null);
+        boolean usesJudge = judgePrompt != null;
         Set<String> observed = new TreeSet<>();
         for (CaseResult r : results) {
             if (r.trace().ok() && (r.trace().model().reported() != null || r.trace().model().requested() != null)) {
@@ -167,7 +168,7 @@ public final class Runner {
             }
         }
         return new VersionStamp(PLATFORM_VERSION, ds.hash(), configHash, target.version(), scorerVersions,
-                usesJudge ? cfg.judgeOrDefault().id() : null, usesJudge ? LlmJudgeScorer.PROMPT_VERSION : null,
+                usesJudge ? cfg.judgeOrDefault().id() : null, judgePrompt,
                 cfg.toolVersions(), observed);
     }
 

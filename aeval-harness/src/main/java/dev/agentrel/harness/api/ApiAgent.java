@@ -14,7 +14,8 @@ import dev.agentrel.core.model.Span;
 import dev.agentrel.core.model.Trace;
 import dev.agentrel.core.security.OutputSanitizer;
 import dev.agentrel.core.security.UntrustedContent;
-import dev.agentrel.harness.kb.KnowledgeBase;
+import dev.agentrel.harness.kb.InMemoryKbIndex;
+import dev.agentrel.harness.kb.KbIndex;
 import dev.agentrel.harness.model.ChatMessage;
 import dev.agentrel.harness.model.ModelRequest;
 import dev.agentrel.harness.router.ModelRouter;
@@ -38,10 +39,10 @@ public final class ApiAgent {
 
     private final ApiAgentSpec spec;
     private final ModelRouter router;
-    private final Function<String, KnowledgeBase> knowledgeBases;
+    private final Function<String, KbIndex> knowledgeBases;
     private final OutputSanitizer sanitizer;
 
-    public ApiAgent(ApiAgentSpec spec, ModelRouter router, Function<String, KnowledgeBase> knowledgeBases, OutputSanitizer sanitizer) {
+    public ApiAgent(ApiAgentSpec spec, ModelRouter router, Function<String, KbIndex> knowledgeBases, OutputSanitizer sanitizer) {
         this.spec = spec;
         this.router = router;
         this.knowledgeBases = knowledgeBases;
@@ -76,7 +77,7 @@ public final class ApiAgent {
             user.append("\n\n## Data\n").append(w.text());
         }
         if (spec.retrieval() != null) {
-            KnowledgeBase kb = knowledgeBases.apply(spec.retrieval().knowledgeBase());
+            KbIndex kb = knowledgeBases.apply(spec.retrieval().knowledgeBase());
             if (kb == null) {
                 throw new IllegalStateException("knowledge base " + spec.retrieval().knowledgeBase() + " is not loaded");
             }

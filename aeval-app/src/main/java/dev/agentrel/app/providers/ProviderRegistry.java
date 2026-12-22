@@ -9,22 +9,16 @@ import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.anthropic.AnthropicChatModel;
-import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.setup.AzureOpenAiCredentials;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
-import com.azure.identity.DefaultAzureCredentialBuilder;
-import com.openai.azure.AzureOpenAIServiceVersion;
 
 /**
  * The one place that knows about LLM providers. Agents, the LLM judge, the user simulator and the router all
- * resolve "{provider}:{model}" here, so adding a provider is configuration, not code.
+ * resolve "{provider}:{model}" here, so adding a provider is configuration, not code. A new kind of provider
+ * (a new wire protocol) is a {@link ChatModelFactory} bean; no edit here.
  *
  * <p>Built in, needing only their key in the environment: "anthropic" (ANTHROPIC_API_KEY) and "openai"
  * (OPENAI_API_KEY). "azure" is added automatically when AZURE_OPENAI_ENDPOINT is set (key from
@@ -41,14 +35,23 @@ public class ProviderRegistry {
     private final Map<String, ProviderConfig> providers = new LinkedHashMap<>();
     private final Map<String, ChatModel> models = new ConcurrentHashMap<>();
     private final Function<String, String> env;
+    private final Map<String, ChatModelFactory> factories = new LinkedHashMap<>();
 
     @Autowired
-    public ProviderRegistry(ProviderProperties props) {
-        this(props, System::getenv);
+    public ProviderRegistry(ProviderProperties props, List<ChatModelFactory> factories) {
+        this(props, System::getenv, factories);
     }
 
+    /** With the built-in factories, for tests and tools outside Spring. */
     public ProviderRegistry(ProviderProperties props, Function<String, String> env) {
+        this(props, env, ChatModelFactory.builtins());
+    }
+
+    public ProviderRegistry(ProviderProperties props, Function<String, String> env, List<ChatModelFactory> factories) {
         this.env = env;
+        for (ChatModelFactory f : factories) {
+            f.types().forEach(t -> this.factories.put(t, f));
+        }
         add(new ProviderConfig("anthropic", ProviderConfig.ANTHROPIC, null, "ANTHROPIC_API_KEY", "key", null, null, null, null));
         add(new ProviderConfig("openai", ProviderConfig.OPENAI, null, "OPENAI_API_KEY", "key", null, null, null, null));
         String azure = env.apply("AZURE_OPENAI_ENDPOINT");
@@ -65,6 +68,9 @@ public class ProviderRegistry {
 
     private void add(ProviderConfig p) {
         p.validate();
+        if (!factories.containsKey(p.type())) {
+            throw new IllegalArgumentException("provider " + p.name() + ": unknown type " + p.type() + ". Known: " + factories.keySet());
+        }
         providers.put(p.name(), p);
     }
 
@@ -128,22 +134,6 @@ public class ProviderRegistry {
 
     ChatModel build(ProviderConfig p, String model) {
         log.info("Creating chat model {}:{} ({})", p.name(), model, p.type());
-        if (ProviderConfig.ANTHROPIC.equals(p.type())) {
-            var b = AnthropicChatOptions.builder().model(model).apiKey(env.apply(p.apiKeyEnv()));
-            if (p.endpoint() != null) b.baseUrl(p.endpoint());
-            return AnthropicChatModel.builder().options(b.build()).build();
-        }
-        var b = OpenAiChatOptions.builder().model(model).timeout(p.timeout()).maxRetries(p.retries());
-        if (p.endpoint() != null) b.baseUrl(p.endpoint());
-        if (ProviderConfig.AZURE.equals(p.type())) {
-            b.microsoftFoundry(true).deploymentName(model);
-            if (p.apiVersion() != null) b.microsoftFoundryServiceVersion(AzureOpenAIServiceVersion.fromString(p.apiVersion()));
-        }
-        if (p.entra()) {
-            b.credential(AzureOpenAiCredentials.from(new DefaultAzureCredentialBuilder().build()));
-        } else {
-            b.apiKey(env.apply(p.apiKeyEnv()));
-        }
-        return OpenAiChatModel.builder().options(b.build()).build();
+        return factories.get(p.type()).create(p, model, p.entra() ? null : env.apply(p.apiKeyEnv()));
     }
 }

@@ -2,7 +2,8 @@ package dev.agentrel.harness.api;
 
 import java.util.Set;
 
-import dev.agentrel.harness.kb.KnowledgeBase;
+import dev.agentrel.harness.kb.InMemoryKbIndex;
+import dev.agentrel.harness.kb.KbIndex;
 import dev.agentrel.harness.router.RouteSpec;
 import tools.jackson.databind.JsonNode;
 
@@ -16,13 +17,13 @@ public record ApiAgentSpec(String name, String version, String instructions, Jso
                            Set<String> tags, Retrieval retrieval, Integer maxRepairs, Double temperature, Integer maxTokens,
                            Boolean callerInstructions) {
 
-    public record Retrieval(String knowledgeBase, Integer topK, KnowledgeBase.Mode mode) {
+    public record Retrieval(String knowledgeBase, Integer topK, KbIndex.Mode mode) {
         public int topKOrDefault() {
             return topK == null ? 4 : topK;
         }
 
-        public KnowledgeBase.Mode modeOrDefault() {
-            return mode == null ? KnowledgeBase.Mode.HYBRID : mode;
+        public KbIndex.Mode modeOrDefault() {
+            return mode == null ? KbIndex.Mode.HYBRID : mode;
         }
     }
 
