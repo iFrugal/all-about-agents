@@ -152,11 +152,24 @@ const compare = (c: Comparison) =>
 
 describe('a comparison', () => {
   it('shows a significant rise as an improvement', async () => {
-    compare(rise);
+    compare({
+      ...rise,
+      improved: [
+        {
+          caseId: 'c1',
+          change: 'IMPROVED',
+          baselineRate: 0,
+          currentRate: 1,
+          baselineReason: 'exact: got another answer',
+          currentReason: 'pass',
+        },
+      ],
+    });
     const title = await screen.findByText('This is a real improvement, not noise');
     expect(title.closest('.notice')).toHaveClass('notice-ok');
     expect(screen.getByText(/70.0% -> 100.0%/)).toBeInTheDocument();
     expect(screen.queryByText(/drop/i)).toBeNull();
+    expect(screen.getByText('exact: got another answer')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

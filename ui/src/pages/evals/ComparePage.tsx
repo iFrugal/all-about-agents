@@ -131,9 +131,11 @@ function Result({ c }: { c: Comparison }) {
 
 const rate = (r: number | null) => (r === null ? 'Error' : pct(r, 0));
 
-/** The reason that explains the row: from the side that errored, or from the newer run. */
-const why = (r: CaseDelta) =>
-  (r.baselineRate === null && r.currentRate !== null ? r.baselineReason : r.currentReason) ?? r.baselineReason ?? '';
+/** The reason that explains the row, which is on the side that failed or errored. */
+const why = (r: CaseDelta) => {
+  const before = r.change === 'IMPROVED' || (r.baselineRate === null && r.currentRate !== null);
+  return (before ? r.baselineReason : r.currentReason) ?? r.baselineReason ?? '';
+};
 
 function Changed({ title, hint, rows, none }: { title: string; hint?: string; rows: CaseDelta[]; none?: string }) {
   return (

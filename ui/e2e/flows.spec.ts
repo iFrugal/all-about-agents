@@ -195,6 +195,34 @@ test('adds a trace to a dataset', async ({ page, request }) => {
   await signIn(page, `/traces/${t?.id}`);
   await page.getByRole('button', { name: 'Add to dataset' }).click();
   await expect(page.getByText('Added to datasets/production.jsonl')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'The new case' })).toContainText(/"input": ".*refund/i);
+});
+
+test('says that a cost is unknown when the model has no price, and that a cost limit then cannot work', async ({
+  page,
+}) => {
+  await signIn(page, '/agents/returns-helper/setup');
+  await expect(page.getByText('The cost limit cannot stop every run')).toBeVisible();
+  await expect(page.getByText(/The price of stub:large is not known/)).toBeVisible();
+  await expectAccessible(page);
+  await page.goto('/agents/claims-intake/runs');
+  await page.getByLabel('Prompt').fill('Extract the claim.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  // stub:small answers, and has a made-up price: 210 tokens in at 100 and 24 out at 1000 dollars per million.
+  await expect(page.getByText('$0.0450')).toBeVisible();
+  await page.goto('/usage');
+  await expect(page.getByText(/\(partial\)/).first()).toBeVisible();
+  await expect(page.getByText('$0', { exact: true })).toHaveCount(0);
+});
+
+test('warns about a scorer that failed on every case of a passing run', async ({ page }) => {
+  await signIn(page, '/evals');
+  await page.getByRole('combobox').first().selectOption('claims-judged');
+  const runs = page.getByRole('table', { name: 'Runs of claims-judged' });
+  await expect(runs.getByText('Passed, not fully checked')).toBeVisible();
+  await runs.getByRole('link').first().click();
+  await expect(page.getByText('The scorer clear failed on 2 of 2 cases')).toBeVisible();
+  await expectAccessible(page);
 });
 
 test('a viewer key can look but not change, and stops working when revoked', async ({ page, browser }) => {

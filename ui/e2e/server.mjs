@@ -108,6 +108,8 @@ writeFileSync(
       apiKeyEnv: STUB_KEY
       maxRetries: 0
       models: [small, large, down]
+      prices:
+        - {model: small, inputPerMillion: 100, outputPerMillion: 1000} # made up; "large" has none
 `,
 );
 
@@ -165,6 +167,20 @@ target:
 trials: 2
 scorers:
   - {name: exact, type: exact, gate: true}
+`,
+);
+// The judge is down, and not calibrated: the cases pass, but nothing was judged.
+writeFileSync(
+  join(ws, 'claims-judged.yaml'),
+  `name: claims-judged
+dataset: datasets/claims.jsonl
+target:
+  type: agent
+  options: {agent: claims-intake}
+judge: {provider: stub, model: down}
+scorers:
+  - {name: shape, type: json_schema, config: {schema: {type: object}}}
+  - {name: clear, type: llm_judge, config: {rubric: Is the answer clear?}}
 `,
 );
 writeFileSync(
@@ -306,6 +322,7 @@ await call('POST', '/agents/returns-helper/runs', { task: 'How long do refunds t
 // Left waiting in the approval inbox.
 await call('POST', '/agents/refund-helper/runs', { task: 'Refund order A-1001, the customer called.' });
 await run('claims.yaml');
+await run('claims-judged.yaml');
 
 console.log(`Ready: ${BASE}\nAdmin key: ${KEY}`);
 createServer((_, res) => res.end('ready')).listen(PORT + 1, '127.0.0.1');
