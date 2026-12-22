@@ -84,6 +84,7 @@ public final class AgenticAgent {
         String error = null;
         for (int step = 1; step <= spec.maxStepsOrDefault(); step++) {
             if (cancel.cancelled()) { status = RunStatus.CANCELLED; break; }
+            // A model without a price adds nothing to the cost, so then only the token and step limits hold.
             var u = rec.usage();
             if (u.inputTokens() + u.outputTokens() >= spec.maxTokensOrDefault() || u.costUsd() >= spec.maxCostOrDefault()) {
                 status = RunStatus.BUDGET;

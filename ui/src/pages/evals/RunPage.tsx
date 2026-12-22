@@ -24,7 +24,7 @@ import {
   Table,
   TextField,
 } from '../../components/ui';
-import { count, duration, lower, money, pct, plural, text, when } from '../../lib/format';
+import { count, duration, lower, cost, pct, plural, text, when } from '../../lib/format';
 
 export function RunPage() {
   const { id = '' } = useParams();
@@ -99,7 +99,11 @@ function Detail({ run }: { run: ExperimentDetail }) {
             value: s.flakyCases.length,
             note: run.trials > 1 ? `Passed some of ${run.trials} trials` : 'Needs more than one trial',
           },
-          { label: 'Mean time', value: duration(s.meanLatencyMs), note: `${money(s.totalCostUsd)} in total` },
+          {
+            label: 'Mean time',
+            value: duration(s.meanLatencyMs),
+            note: `Cost: ${lower(cost(s.totalCostUsd, s.costUnknown))}`,
+          },
         ]}
       />
       {Object.entries(s.scorerErrors).map(([name, e]) => (

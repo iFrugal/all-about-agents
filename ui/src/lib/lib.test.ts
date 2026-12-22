@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { message } from '../api/client';
-import type { AgentDefinition, HttpToolDef } from '../api/types';
+import type { AgentDefinition, HttpToolDef, ProviderStatus } from '../api/types';
 import {
+  unpriced,
   KB_TOOL,
   platformToolNames,
   newAgent,
@@ -17,7 +18,7 @@ import {
   withTools,
 } from './agent';
 import { clearDrafts, listDrafts, readDraft, writeDraft } from './drafts';
-import { duration, headline, money, pct } from './format';
+import { duration, headline, cost, money, pct } from './format';
 import { operations, serverUrl, snake } from './openapi';
 import { inferSchema, parseLoose, unparsed } from './schema';
 
@@ -214,6 +215,10 @@ describe('text for people', () => {
     expect(pct(0.806)).toBe('80.6%');
     expect(pct(null)).toBe('n/a');
     expect(money(0)).toBe('$0');
+    expect(cost(0, false)).toBe('$0');
+    expect(cost(0, true)).toBe('Price unknown');
+    expect(cost(1.5, true)).toBe('$1.50 (partial)');
+    expect(cost(1.5, false)).toBe('$1.50');
     expect(duration(61_000)).toBe('1 min 1 s');
   });
 
@@ -231,5 +236,19 @@ describe('text for people', () => {
     expect(message(400, { error: 'no scorer named x' })).toBe('no scorer named x');
     expect(message(404, { timestamp: 'now', status: 404, error: 'Not Found' })).toMatch(/may have been deleted/);
     expect(message(500, '<html>')).toMatch(/error 500/);
+  });
+});
+
+describe('models without a price', () => {
+  const provider = (name: string, pricedModels: string[]) => ({ name, pricedModels }) as ProviderStatus;
+  const def = {
+    kind: 'agentic',
+    agent: { name: 'a', version: '1', route: { fallback: ['azure:big', 'azure:small'], rules: [{ use: ['test:x'] }] } },
+  } as unknown as AgentDefinition;
+
+  it('are those of a known provider that lists no price for them', () => {
+    expect(unpriced(def, [provider('azure', ['small'])])).toEqual(['azure:big']);
+    expect(unpriced(def, [provider('azure', ['small', 'big'])])).toEqual([]);
+    expect(unpriced(def, undefined)).toEqual([]);
   });
 });

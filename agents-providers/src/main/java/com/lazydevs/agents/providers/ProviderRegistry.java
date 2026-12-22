@@ -26,7 +26,8 @@ public class ProviderRegistry {
 
     private static final Logger log = LoggerFactory.getLogger(ProviderRegistry.class);
 
-    public record Status(String name, String type, String endpoint, String auth, boolean ready, String problem, List<String> models) {}
+    public record Status(String name, String type, String endpoint, String auth, boolean ready, String problem, List<String> models,
+                         List<String> pricedModels) {}
 
     private final Map<String, ProviderConfig> providers = new LinkedHashMap<>();
     private final Map<String, ChatModel> models = new ConcurrentHashMap<>();
@@ -48,17 +49,18 @@ public class ProviderRegistry {
         for (ChatModelFactory f : factories) {
             f.types().forEach(t -> this.factories.put(t, f));
         }
-        add(new ProviderConfig("anthropic", ProviderConfig.ANTHROPIC, null, "ANTHROPIC_API_KEY", "key", null, null, null, null));
-        add(new ProviderConfig("openai", ProviderConfig.OPENAI, null, "OPENAI_API_KEY", "key", null, null, null, null));
+        add(new ProviderConfig("anthropic", ProviderConfig.ANTHROPIC, null, "ANTHROPIC_API_KEY", "key", null, null, null, null, null));
+        add(new ProviderConfig("openai", ProviderConfig.OPENAI, null, "OPENAI_API_KEY", "key", null, null, null, null, null));
         String azure = env.apply("AZURE_OPENAI_ENDPOINT");
         if (azure != null && !azure.isBlank()) {
             String deployments = env.apply("AZURE_OPENAI_DEPLOYMENTS");
             add(new ProviderConfig("azure", ProviderConfig.AZURE, azure.strip(), "AZURE_OPENAI_API_KEY",
                     blankToNull(env.apply("AZURE_OPENAI_AUTH")), blankToNull(env.apply("AZURE_OPENAI_API_VERSION")),
-                    deployments == null || deployments.isBlank() ? List.of() : List.of(deployments.split("\\s*,\\s*")), null, null));
+                    deployments == null || deployments.isBlank() ? List.of() : List.of(deployments.split("\\s*,\\s*")), null, null, null));
         }
         for (ProviderConfig p : props.providers()) {
-            add(p);
+            ProviderConfig known = providers.get(p.name());
+            add(p.pricesOnly() && known != null ? known.withPrices(p.prices()) : p);
         }
     }
 
@@ -78,7 +80,8 @@ public class ProviderRegistry {
         List<Status> out = new ArrayList<>();
         for (ProviderConfig p : providers.values()) {
             String problem = problem(p);
-            out.add(new Status(p.name(), p.type(), p.endpoint(), p.entra() ? "entra" : "key from $" + p.apiKeyEnv(), problem == null, problem, p.models()));
+            out.add(new Status(p.name(), p.type(), p.endpoint(), p.entra() ? "entra" : "key from $" + p.apiKeyEnv(), problem == null, problem, p.models(),
+                    p.prices().stream().map(ProviderConfig.Price::model).toList()));
         }
         return out;
     }
@@ -122,6 +125,13 @@ public class ProviderRegistry {
         if (maxTokens != null) b.maxTokens(maxTokens);
         if (tools != null && !tools.isEmpty()) b.toolCallbacks(tools);
         return b.build();
+    }
+
+    /** The configured price of "{provider}:{model}", or null. */
+    ProviderConfig.Price price(String modelId) {
+        int i = modelId.indexOf(':');
+        ProviderConfig p = providers.get(modelId.substring(0, i));
+        return p == null ? null : p.price(modelId.substring(i + 1));
     }
 
     public boolean has(String providerName) {

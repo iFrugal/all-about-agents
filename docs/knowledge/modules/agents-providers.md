@@ -13,6 +13,14 @@ tags: [module, llm, providers]
 - `ParameterAdaptingChatModel`: wraps the OpenAI, compatible and Azure chat models; see below.
 - `LlmLimitProperties` (`agents.llm.limits`) and the default [LlmRateLimiter](../interfaces/llm-rate-limiter.md) bean.
 
+# Prices
+`ProviderConfig.prices` holds dollars per million input and output tokens per model, and `SpringAiModelClient` computes the cost of a call from it.
+No price is built in or assumed: without one `Usage.costUnknown` is true and `costUsd` holds only the known part, so a total over priced and unpriced calls is partial.
+A `providers.yaml` entry with only a name and prices adds them to a built-in provider.
+A dollar limit cannot stop a model without a price: `AgentRuntime` (per run) and `Metering` (per day) log a WARN, and the agent setup and usage pages say so.
+Discounts, such as for cached input, are not modelled.
+Judge and simulated-user calls are not metered at all, with or without a price.
+
 # Models that reject max_tokens or temperature
 Newer OpenAI models answer 400 to `max_tokens` (they take `max_completion_tokens`) and to any temperature but their default.
 An Azure deployment name says nothing about the model behind it, so no names are listed in the code.

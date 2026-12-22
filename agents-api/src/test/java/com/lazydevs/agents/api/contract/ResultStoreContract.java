@@ -30,7 +30,7 @@ public abstract class ResultStoreContract {
         var trace = Trace.failure("c1", 1, "agent@1", Trace.ERROR, "boom", at);
         var c = new CaseResult("c1", 1, List.of("t"), CaseResult.ERROR, 0, null, Map.of(), trace);
         var summary = new Summary(1, 0, 0, 1, passRate, Map.of(), Map.of(), 1.0, 0, 0, 0, 1, List.of(),
-                Map.of("judge", new ScorerErrors(2, 3, "boom")));
+                Map.of("judge", new ScorerErrors(2, 3, "boom")), false);
         var stamp = new VersionStamp("p", "d", "cfg", "agent@1", Map.of(), null, null, Map.of(), Set.of());
         return new ExperimentResult(id, name, at, at.plusSeconds(1), stamp, 1, 1.0, 0.5, List.of(c), summary);
     }

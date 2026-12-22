@@ -17,6 +17,10 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${count(n)}
 
 export const money = (usd: number) => (usd === 0 ? '$0' : `$${usd.toFixed(usd < 1 ? 4 : 2)}`);
 
+/** A cost that may leave out calls whose model has no price: then the amount is only what is known. */
+export const cost = (usd: number, unknown: boolean) =>
+  unknown ? (usd > 0 ? `${money(usd)} (partial)` : 'Price unknown') : money(usd);
+
 export function duration(ms: number) {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;

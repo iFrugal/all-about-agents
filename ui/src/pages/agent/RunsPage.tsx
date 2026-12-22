@@ -24,7 +24,7 @@ import {
   type Tone,
 } from '../../components/ui';
 import { kindOf } from '../../lib/agent';
-import { count, money, text, when } from '../../lib/format';
+import { count, cost, text, when } from '../../lib/format';
 import { unparsed } from '../../lib/schema';
 import { stream } from '../../lib/sse';
 import { AgentPage, useAgent } from './workspace';
@@ -170,7 +170,7 @@ function ApiRuns() {
                       ['Schema', result.valid ? <Chip tone="ok">Valid</Chip> : <Chip tone="bad">Not valid</Chip>],
                       ['Answered by', <span className="mono">{result.model ?? 'No model'}</span>],
                       ['Tokens', count(result.usage.inputTokens + result.usage.outputTokens)],
-                      ['Cost', money(result.usage.costUsd)],
+                      ['Cost', cost(result.usage.costUsd, result.usage.costUnknown)],
                       ['Trace', <Link to={`/traces/${result.requestId}`}>Open the trace</Link>],
                     ]}
                   />

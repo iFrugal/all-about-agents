@@ -125,7 +125,12 @@ function state(model: string, providers: ProviderStatus[] | undefined) {
   if (!p) return <Chip tone="bad">No provider called {name || model}</Chip>;
   if (!p.ready) return <Chip tone="warn">No credentials yet</Chip>;
   if (p.models.length && !p.models.includes(id)) return <Chip tone="bad">Not allowed for {name}</Chip>;
-  return <Chip tone="ok">Ready</Chip>;
+  return (
+    <>
+      <Chip tone="ok">Ready</Chip>
+      {p.pricedModels.includes(id) ? null : <Chip>Price unknown</Chip>}
+    </>
+  );
 }
 
 function ModelList({

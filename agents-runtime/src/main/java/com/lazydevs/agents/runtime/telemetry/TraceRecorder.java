@@ -29,8 +29,7 @@ public final class TraceRecorder {
     private final Instant start = Instant.now();
     private final List<Span> spans = new ArrayList<>();
     private final List<SecurityEvent> events = new ArrayList<>();
-    private long in, out;
-    private double cost;
+    private Usage usage = Usage.ZERO;
     private ModelInfo model = ModelInfo.UNKNOWN;
     private int seq;
 
@@ -52,11 +51,9 @@ public final class TraceRecorder {
             spans.add(new Span("s" + (++seq), ROOT, Span.MODEL, "chat " + a.model(), answered ? input : null,
                     answered ? Json.text(r.reply().text() == null ? "" : r.reply().text()) : null, s, Instant.now(),
                     answered ? r.reply().usage().inputTokens() + r.reply().usage().outputTokens() : null,
-                    answered ? r.reply().usage().costUsd() : null, answered ? null : a.outcome() + ": " + a.error()));
+                    answered ? cost(r.reply().usage()) : null, answered ? null : a.outcome() + ": " + a.error()));
         }
-        in += r.reply().usage().inputTokens();
-        out += r.reply().usage().outputTokens();
-        cost += r.reply().usage().costUsd();
+        usage = usage.plus(r.reply().usage());
         model = new ModelInfo(r.model(), r.reply().reportedModel() == null ? r.model() : r.reply().reportedModel(), r.reply().fingerprint());
     }
 
@@ -72,14 +69,20 @@ public final class TraceRecorder {
     }
 
     public synchronized Usage usage() {
-        return new Usage(in, out, cost);
+        return usage;
+    }
+
+    /** A span's cost, null when not all of it is known. */
+    private static Double cost(Usage u) {
+        return u.costUnknown() ? null : (Double) u.costUsd();
     }
 
     public synchronized Trace build(String status, String error, JsonNode output, List<ToolCall> calls, JsonNode endState) {
         List<Span> all = new ArrayList<>();
-        all.add(new Span(ROOT, null, Span.AGENT, "invoke_agent " + agentVersion, input, output, start, Instant.now(), in + out, cost, error));
+        all.add(new Span(ROOT, null, Span.AGENT, "invoke_agent " + agentVersion, input, output, start, Instant.now(),
+                usage.inputTokens() + usage.outputTokens(), cost(usage), error));
         all.addAll(spans);
         return new Trace(Trace.SCHEMA_VERSION, requestId, 1, agentVersion, status, error, output, calls, endState, model,
-                new Usage(in, out, cost), start, Instant.now(), all, List.copyOf(events));
+                usage, start, Instant.now(), all, List.copyOf(events));
     }
 }

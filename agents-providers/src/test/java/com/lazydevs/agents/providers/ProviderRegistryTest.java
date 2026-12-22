@@ -116,7 +116,7 @@ class ProviderRegistryTest {
 
         // An agent turn with tools on Azure: definitions go out, tool calls come back, nothing runs inside Spring AI.
         reply = completion(null, "[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"kb_search\",\"arguments\":\"{\\\"query\\\":\\\"refunds\\\"}\"}}]");
-        var client = new SpringAiModelClient("azure:gpt5mini-prod", "gpt5mini-prod", registry.chatModel("azure:gpt5mini-prod"));
+        var client = new SpringAiModelClient("azure:gpt5mini-prod", "gpt5mini-prod", registry.chatModel("azure:gpt5mini-prod"), null);
         var out = client.complete(new ModelRequest(List.of(ChatMessage.system("s"), ChatMessage.user("u")),
                 List.of(new ToolSpec("kb_search", "Search", Json.parse("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"))), null, 0.0, 300));
         assertThat(out.toolCalls()).singleElement().satisfies(c -> {
@@ -138,11 +138,11 @@ class ProviderRegistryTest {
 
     @Test
     void openAiCompatibleModelsStreamTokensAndReportUsage() throws Exception {
-        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
         streamReply = chunk("Refunds ", null) + chunk("take 5 ", null) + chunk("days.", null)
                 + chunk(null, "{\"prompt_tokens\":30,\"completion_tokens\":6,\"total_tokens\":36}") + "data: [DONE]\n\n";
-        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"));
+        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"), null);
         List<String> deltas = new CopyOnWriteArrayList<>();
         var out = client.stream(new ModelRequest(List.of(ChatMessage.user("refunds?")), List.of(), null, 0.0, 100), deltas::add);
         assertThat(deltas).containsExactly("Refunds ", "take 5 ", "days.");
@@ -160,14 +160,14 @@ class ProviderRegistryTest {
 
     @Test
     void streamedToolCallsArriveWholeEvenWhenTheProviderSendsThemInPieces() throws Exception {
-        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
         // How OpenAI streams a tool call: the id and name first, then the arguments in fragments.
         streamReply = toolChunk("call_9", "kb_search", "") + toolChunk(null, null, "{\"que") + toolChunk(null, null, "ry\":\"refu")
                 + toolChunk(null, null, "nds\"}")
                 + "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1766300000,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
                 + "data: [DONE]\n\n";
-        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"));
+        var client = new SpringAiModelClient("local:llama-4", "llama-4", registry.chatModel("local:llama-4"), null);
         var out = client.stream(new ModelRequest(List.of(ChatMessage.user("refunds?")),
                 List.of(new ToolSpec("kb_search", "Search", Json.parse("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"))), null, 0.0, 100),
                 t -> {});
@@ -180,7 +180,7 @@ class ProviderRegistryTest {
 
     @Test
     void aProvider429IsClassifiedWithItsRetryAfterAndHoldsFurtherCalls() throws Exception {
-        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
         status = 429;
         reply = "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit_exceeded\"}}";
@@ -200,7 +200,7 @@ class ProviderRegistryTest {
 
     @Test
     void anyOpenAiCompatibleServerIsConfigurationOnly() {
-        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
         reply = completion("ok", null);
         var r = new SpringAiJudgeGateway(registry).complete(new JudgeRequest(new JudgeSpec("local", "llama-4", 0.0, 20), "s", "p", "v", null));
@@ -217,11 +217,11 @@ class ProviderRegistryTest {
                 .satisfies(s -> assertThat(s.problem()).contains("AZURE_OPENAI_API_KEY"));
         assertThatThrownBy(() -> registry.chatModel("azure:d")).hasMessageContaining("AZURE_OPENAI_API_KEY");
         assertThatThrownBy(() -> registry.chatModel("nope:m")).hasMessageContaining("unknown provider");
-        assertThatThrownBy(() -> new ProviderConfig("x", ProviderConfig.COMPATIBLE, "http://evil.example.com", "K", null, null, null, null, null).validate())
+        assertThatThrownBy(() -> new ProviderConfig("x", ProviderConfig.COMPATIBLE, "http://evil.example.com", "K", null, null, null, null, null, null).validate())
                 .hasMessageContaining("https");
-        assertThatThrownBy(() -> new ProviderConfig("x", ProviderConfig.OPENAI, null, "sk-live-123", null, null, null, null, null).validate())
+        assertThatThrownBy(() -> new ProviderConfig("x", ProviderConfig.OPENAI, null, "sk-live-123", null, null, null, null, null, null).validate())
                 .hasMessageContaining("environment variable");
-        var entra = new ProviderConfig("mi", ProviderConfig.AZURE, "https://x.openai.azure.com", null, "entra", null, null, null, null);
+        var entra = new ProviderConfig("mi", ProviderConfig.AZURE, "https://x.openai.azure.com", null, "entra", null, null, null, null, null);
         entra.validate();
     }
 
@@ -245,12 +245,12 @@ class ProviderRegistryTest {
     }
 
     ProviderRegistry local() {
-        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null, null);
         return new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
     }
 
     static SpringAiModelClient client(ProviderRegistry registry, String id) {
-        return new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), registry.chatModel(id));
+        return new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), registry.chatModel(id), null);
     }
 
     JsonNode sent(int i) {
@@ -400,5 +400,40 @@ class ProviderRegistryTest {
             }
         }
         assertThat(output.getAll().lines().filter(l -> l.contains("WARN") && l.contains("local:any-name"))).hasSize(2);
+    }
+
+    static ProviderConfig pricesFor(String name, ProviderConfig.Price... prices) {
+        return new ProviderConfig(name, null, null, null, null, null, null, null, null, List.of(prices));
+    }
+
+    @Test
+    void costComesFromTheConfiguredPriceAndIsUnknownWithoutOne() throws Exception {
+        // Made-up prices. The entry has only a name and prices, so it adds them to the built-in provider.
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(pricesFor("azure", new ProviderConfig.Price("priced", 100.0, 1000.0)))),
+                Map.of("AZURE_OPENAI_ENDPOINT", url(), "AZURE_OPENAI_API_KEY", "test-azure-key-123")::get);
+        reply = """
+                {"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"stop",
+                 "message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":2000,"completion_tokens":300,"total_tokens":2300}}""";
+        var catalog = new ModelCatalog(registry);
+        var req = new ModelRequest(List.of(ChatMessage.user("hi")), null, null, null, null);
+        var priced = catalog.get("azure:priced").complete(req).usage();
+        assertThat(priced.costUsd()).isEqualTo(0.5);
+        assertThat(priced.costUnknown()).isFalse();
+        var unpriced = catalog.get("azure:other").complete(req).usage();
+        assertThat(unpriced.inputTokens()).isEqualTo(2000);
+        assertThat(unpriced.costUnknown()).isTrue();
+        assertThat(unpriced.costUsd()).isZero();
+        assertThat(registry.status()).filteredOn(s -> s.name().equals("azure")).singleElement()
+                .satisfies(s -> assertThat(s.pricedModels()).containsExactly("priced"));
+    }
+
+    @Test
+    void aPriceMustBeComplete() {
+        for (var p : List.of(new ProviderConfig.Price("m", 1.0, null), new ProviderConfig.Price("m", -1.0, 1.0), new ProviderConfig.Price("m", Double.NaN, 1.0))) {
+            assertThatThrownBy(() -> new ProviderRegistry(new ProviderProperties(List.of(pricesFor("openai", p))), Map.<String, String>of()::get))
+                    .hasMessageContaining("price of m");
+        }
+        assertThatThrownBy(() -> new ProviderRegistry(new ProviderProperties(List.of(pricesFor("nobody", new ProviderConfig.Price("m", 1.0, 1.0)))), Map.<String, String>of()::get))
+                .hasMessageContaining("nobody");
     }
 }

@@ -1,6 +1,7 @@
 package com.lazydevs.agents.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -19,9 +20,12 @@ import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -54,6 +58,7 @@ import tools.jackson.databind.JsonNode;
         "agents.api.token=test-admin-token-123456",
         "agents.limits.case-runs-per-day=200",
         "agents.canary.tick-ms=3600000"})
+@ExtendWith(OutputCaptureExtension.class)
 class EvalAccuracyTest {
 
     static final String ADMIN = "test-admin-token-123456";
@@ -146,6 +151,9 @@ class EvalAccuracyTest {
         r.add("agents.providers[0].type", () -> "openai-compatible");
         r.add("agents.providers[0].endpoint", () -> "http://127.0.0.1:" + provider.getAddress().getPort() + "/v1");
         r.add("agents.providers[0].apiKeyEnv", () -> "PATH");
+        r.add("agents.providers[0].prices[0].model", () -> "made-up");
+        r.add("agents.providers[0].prices[0].inputPerMillion", () -> "11");
+        r.add("agents.providers[0].prices[0].outputPerMillion", () -> "22");
     }
 
     @LocalServerPort int port;
@@ -420,5 +428,57 @@ class EvalAccuracyTest {
         for (int i = 0; i < 5; i++) assertThat(run(key, "plain-forty").at("/summary/passed").asInt()).isEqualTo(40);
         assertThat(call("POST", "/agents/echo/invoke", key, "{\"prompt\":\"one more\"}").statusCode()).isEqualTo(429);
         assertThat(call("POST", "/gate", key, "{\"config\":\"plain-ten.yaml\"}").statusCode()).isEqualTo(429);
+    }
+
+    @Test
+    void costIsUnknownWithoutAPrice() throws Exception {
+        String key = tenant("unpriced", "local:no-price");
+        JsonNode res = ok("POST", "/agents/echo/invoke", key, "{\"prompt\":\"hello\"}");
+        assertThat(res.at("/usage/inputTokens").asInt()).isEqualTo(1000);
+        assertThat(res.at("/usage/costUnknown").asBoolean()).isTrue();
+        assertThat(run(key, "plain-ten").at("/summary/costUnknown").asBoolean()).isTrue();
+        assertThat(ok("GET", "/usage", key, null).at("/days/0/costUnknown").asBoolean()).isTrue();
+        String trace = res.path("requestId").asString();
+        assertThat(ok("GET", "/traces/" + trace, key, null).at("/spans/0/cost").isNull()).isTrue();
+    }
+
+    @Test
+    void aConfiguredPriceGivesTheCostAndAMixedTotalIsPartial() throws Exception {
+        // The made-up price is 11 dollars per million tokens in and 22 out; a call takes 1000 in and 500 out.
+        String key = tenant("priced", "local:made-up");
+        JsonNode res = ok("POST", "/agents/echo/invoke", key, "{\"prompt\":\"hello\"}");
+        assertThat(res.at("/usage/costUsd").asDouble()).isCloseTo(0.022, within(1e-9));
+        assertThat(res.at("/usage/costUnknown").asBoolean(true)).isFalse();
+        JsonNode r = run(key, "plain-ten");
+        assertThat(r.at("/summary/totalCostUsd").asDouble()).isCloseTo(0.22, within(1e-9));
+        assertThat(r.at("/summary/costUnknown").asBoolean(true)).isFalse();
+        JsonNode day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("costUsd").asDouble()).isCloseTo(0.242, within(1e-9));
+        assertThat(day.path("costUnknown").asBoolean(true)).isFalse();
+
+        ok("POST", "/agents", key, """
+                {"kind":"api","api":{"name":"other","version":"1","outputSchema":{"type":"string"},"route":{"fallback":["local:no-price"]}}}""");
+        ok("POST", "/agents/other/invoke", key, "{\"prompt\":\"hello\"}");
+        day = ok("GET", "/usage", key, null).at("/days/0");
+        assertThat(day.path("costUsd").asDouble()).isCloseTo(0.242, within(1e-9));
+        assertThat(day.path("costUnknown").asBoolean()).isTrue();
+    }
+
+    @Test
+    void aScriptedCallIsFreeAndNotOfUnknownCost() throws Exception {
+        model("test:free", i -> "good");
+        String key = tenant("free", "test:free");
+        assertThat(run(key, "plain-ten").at("/summary/costUnknown").asBoolean(true)).isFalse();
+        assertThat(ok("GET", "/usage", key, null).at("/days/0/costUnknown").asBoolean(true)).isFalse();
+    }
+
+    @Test
+    void aCostLimitThatCannotWorkIsLogged(CapturedOutput log) throws Exception {
+        String key = tenant("capped", "local:no-price");
+        ok("POST", "/agents", key, """
+                {"kind":"agentic","agent":{"name":"capped","version":"1","route":{"fallback":["local:no-price"]},"tools":[],"maxCostUsd":0.5}}""");
+        String run = ok("POST", "/agents/capped/runs", key, "{\"task\":\"hello\"}").path("runId").asString();
+        for (int i = 0; i < 200 && "running".equals(ok("GET", "/agent-runs/" + run, key, null).path("status").asString()); i++) Thread.sleep(50);
+        assertThat(log.getOut()).contains("capped@1").contains("cost limit of $0.5").contains("has no price");
     }
 }

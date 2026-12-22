@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -20,18 +22,26 @@ import com.lazydevs.agents.eval.model.Usage;
 @Service
 public class Metering {
 
+    private static final Logger log = LoggerFactory.getLogger(Metering.class);
+
     public static final class QuotaExceeded extends RuntimeException {
         public QuotaExceeded(String m) {
             super(m);
         }
     }
 
-    /** {@code runs} are eval runs, {@code agentCalls} calls to agents outside evals. */
-    public record Day(LocalDate usageDay, int runs, int caseRuns, int agentCalls, long inputTokens, long outputTokens, double costUsd) {}
+    /**
+     * {@code runs} are eval runs, {@code agentCalls} calls to agents outside evals. {@code costUnknown} says that
+     * {@code costUsd} leaves out calls whose model has no configured price.
+     */
+    public record Day(LocalDate usageDay, int runs, int caseRuns, int agentCalls, long inputTokens, long outputTokens, double costUsd,
+                      boolean costUnknown) {}
 
     private final UsageStore usage;
     private final int maxCaseRunsPerDay;
     private final double maxCostPerDay;
+    /** The day of the last warning about calls without a price, so that it is logged once a day and not once a call. */
+    private volatile LocalDate warnedOn;
 
     public Metering(UsageStore usage, @Value("${agents.limits.case-runs-per-day:0}") int maxCaseRunsPerDay,
                     @Value("${agents.limits.cost-usd-per-day:0}") double maxCostPerDay) {
@@ -75,11 +85,17 @@ public class Metering {
     }
 
     private void add(String tenant, int runs, int caseRuns, int agentCalls, Usage u) {
-        usage.add(tenant, new UsageStore.Day(today(), runs, caseRuns, agentCalls, u.inputTokens(), u.outputTokens(), u.costUsd()));
+        LocalDate day = today();
+        usage.add(tenant, new UsageStore.Day(day, runs, caseRuns, agentCalls, u.inputTokens(), u.outputTokens(), u.costUsd(), u.costUnknown()));
+        if (maxCostPerDay > 0 && u.costUnknown() && !day.equals(warnedOn)) {
+            warnedOn = day;
+            log.warn("The daily cost limit of ${} does not count every call: tenant {} used a model that has no price. "
+                    + "Add its price to the provider in providers.yaml.", maxCostPerDay, tenant);
+        }
     }
 
     public Day day(String tenant, LocalDate day) {
-        return usage.find(tenant, day).map(Metering::of).orElse(new Day(day, 0, 0, 0, 0, 0, 0));
+        return usage.find(tenant, day).map(Metering::of).orElse(new Day(day, 0, 0, 0, 0, 0, 0, false));
     }
 
     public List<Day> recent(String tenant, int days) {
@@ -87,7 +103,7 @@ public class Metering {
     }
 
     private static Day of(UsageStore.Day d) {
-        return new Day(d.usageDay(), d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(), d.costUsd());
+        return new Day(d.usageDay(), d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(), d.costUsd(), d.costUnknown());
     }
 
     /** Daily limits per tenant; 0 means no limit. The first is for case runs and agent calls together. */

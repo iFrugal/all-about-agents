@@ -39,8 +39,11 @@ public final class SpringAiModelClient implements ModelClient {
     private final String id;
     private final String model;
     private final ChatModel chat;
+    private final ProviderConfig.Price price;
 
-    public SpringAiModelClient(String id, String model, ChatModel chat) {
+    /** @param price what the model costs, or null when that is not configured; the cost is then unknown */
+    public SpringAiModelClient(String id, String model, ChatModel chat, ProviderConfig.Price price) {
+        this.price = price;
         this.id = id;
         this.model = model;
         this.chat = chat;
@@ -82,7 +85,7 @@ public final class SpringAiModelClient implements ModelClient {
         }
         StringBuilder text = new StringBuilder();
         Map<String, RequestedCall> calls = new LinkedHashMap<>();
-        Usage usage = Usage.ZERO;
+        Usage usage = Usage.unpriced(0, 0);
         String reported = null;
         Prompt prompt = prompt(req);
         try {
@@ -140,9 +143,11 @@ public final class SpringAiModelClient implements ModelClient {
         }
     }
 
-    private static Usage usage(ChatResponse resp) {
+    /** Tokens as the provider reports them. A reply without any still cost something, but how much is not known. */
+    private Usage usage(ChatResponse resp) {
         var u = resp.getMetadata() == null ? null : resp.getMetadata().getUsage();
-        return u == null ? Usage.ZERO : new Usage(nz(u.getPromptTokens()), nz(u.getCompletionTokens()), 0);
+        long in = u == null ? 0 : nz(u.getPromptTokens()), out = u == null ? 0 : nz(u.getCompletionTokens());
+        return price == null || in + out == 0 ? Usage.unpriced(in, out) : price.usage(in, out);
     }
 
     private static String reported(ChatResponse resp) {

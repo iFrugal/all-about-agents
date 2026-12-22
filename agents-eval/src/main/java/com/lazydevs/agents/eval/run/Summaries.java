@@ -9,6 +9,7 @@ import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ScoreResult;
 import com.lazydevs.agents.eval.model.ScorerErrors;
 import com.lazydevs.agents.eval.model.Summary;
+import com.lazydevs.agents.eval.model.Usage;
 
 /** Rolls scores up from scorer to case, to tag slice, to experiment. */
 public final class Summaries {
@@ -36,7 +37,7 @@ public final class Summaries {
         Map<String, ScorerErrors> tried = new LinkedHashMap<>();
         Map<String, int[]> tags = new TreeMap<>();
         double latency = 0;
-        double cost = 0;
+        Usage usage = Usage.ZERO;
         int security = 0;
         for (CaseResult r : results) {
             if (r.passed()) passed++;
@@ -61,7 +62,7 @@ public final class Summaries {
                 if (r.passed()) acc[0]++;
             }
             latency += r.trace().latencyMs();
-            cost += r.trace().usage().costUsd();
+            usage = usage.plus(r.trace().usage());
             security += r.trace().securityEvents().size();
         }
         Map<String, Double> means = new LinkedHashMap<>();
@@ -82,6 +83,7 @@ public final class Summaries {
         failed.values().removeIf(t -> t.errors() == 0);
         double[] ci = wilson(passed, total);
         return new Summary(total, passed, total - passed - errors, errors, total == 0 ? 0 : (double) passed / total,
-                means, tagRates, total == 0 ? 0 : latency / total, cost, security, ci[0], ci[1], flaky, failed);
+                means, tagRates, total == 0 ? 0 : latency / total, usage.costUsd(), security, ci[0], ci[1], flaky, failed,
+                usage.costUnknown());
     }
 }

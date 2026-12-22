@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Span, ToolCall, Trace } from '../api/types';
-import { count, duration, money, text } from '../lib/format';
+import { count, duration, cost, text } from '../lib/format';
 import { Card, Chip, Code, Empty, Facts } from './ui';
 
 const KIND: Record<string, string> = {
@@ -43,6 +43,10 @@ export function ToolCalls({ calls }: { calls: ToolCall[] }) {
 }
 
 /** What the agent did, step by step, on one time axis. Everything in a trace is untrusted and shown as text. */
+/** A step's cost is null when its model has no price. Older traces hold 0 there, which only the total can tell apart. */
+const spanCost = (s: Span, { usage }: Trace) =>
+  cost(s.cost ?? 0, s.cost == null || (usage.costUnknown && usage.costUsd === 0));
+
 export function TraceView({ trace }: { trace: Trace }) {
   const [picked, setPicked] = useState<string | null>(null);
   const start = ms(trace.start);
@@ -94,7 +98,7 @@ export function TraceView({ trace }: { trace: Trace }) {
               items={[
                 ['Duration', duration(Math.max(ms(span.end) - ms(span.start), 0) || 0)],
                 ...(span.tokens != null ? ([['Tokens', count(span.tokens)]] as [string, string][]) : []),
-                ...(span.cost != null ? ([['Cost', money(span.cost)]] as [string, string][]) : []),
+                ...(span.tokens ? ([['Cost', spanCost(span, trace)]] as [string, string][]) : []),
               ]}
             />
             {span.error ? <p className="field-error">{span.error}</p> : null}

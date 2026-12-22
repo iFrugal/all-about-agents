@@ -1204,6 +1204,7 @@ export interface components {
             endpoint: string | null;
             models: string[];
             name: string;
+            pricedModels: string[];
             problem: string | null;
             ready: boolean;
             type: string;
@@ -1401,6 +1402,7 @@ export interface components {
             timeout: number;
         };
         Summary: {
+            costUnknown: boolean;
             /** Format: int32 */
             errors: number;
             /** Format: int32 */
@@ -1480,6 +1482,7 @@ export interface components {
             source: string;
         };
         Usage: {
+            costUnknown: boolean;
             /** Format: double */
             costUsd: number;
             /** Format: int64 */
@@ -1492,6 +1495,7 @@ export interface components {
             agentCalls: number;
             /** Format: int32 */
             caseRuns: number;
+            costUnknown: boolean;
             /** Format: double */
             costUsd: number;
             /** Format: int64 */

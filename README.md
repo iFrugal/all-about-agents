@@ -143,6 +143,9 @@ Any provider works for agents, routes, fallbacks and the LLM judge. Model ids ar
   of an id is the deployment name, for example `azure:gpt-5-mini`.
 - More providers, including any OpenAI-compatible server (vLLM, Ollama, LiteLLM, a gateway): copy
   `providers.example.yaml` to `~/.all-about-agents/providers.yaml`. Config names the env var that holds a key, never the key.
+- Prices: `prices` on a provider in `providers.yaml` (dollars per million input and output tokens, per model) give calls,
+  runs and usage their cost. Without a price the cost is shown as unknown, never as $0, a total that includes such calls
+  is marked partial, and cost limits (`maxCostUsd`, `agents.limits.cost-usd-per-day`) cannot stop them; the UI and the log warn about it.
 - Check: `agents providers` (readiness), `agents providers --test azure:gpt-5-mini` (one live call), or GET `/api/v1/providers`.
 - Keys live only in the environment or a gitignored `.env`; they are redacted from logs, traces and errors.
 - **Rate limits** on every LLM call (agents, fallbacks, judges, simulated users), set under `agents.llm.limits`:

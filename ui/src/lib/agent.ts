@@ -1,4 +1,12 @@
-import type { AgentDefinition, AgentKind, AgentSpec, ApiAgentSpec, HttpToolDef, RouteSpec } from '../api/types';
+import type {
+  AgentDefinition,
+  AgentKind,
+  AgentSpec,
+  ApiAgentSpec,
+  HttpToolDef,
+  ProviderStatus,
+  RouteSpec,
+} from '../api/types';
 import { unparsed } from './schema';
 
 export const KB_TOOL = 'kb_search';
@@ -124,4 +132,15 @@ export function problems(def: AgentDefinition): Problem[] {
     }
   }
   return out;
+}
+
+/** The models an agent may use that belong to a configured provider which has no price for them. */
+export function unpriced(def: AgentDefinition, providers: ProviderStatus[] | undefined) {
+  const { route } = shared(def);
+  const models = new Set([...(route.fallback ?? []), ...(route.rules ?? []).flatMap((r) => r.use)]);
+  return [...models].filter((m) => {
+    const at = m.indexOf(':');
+    const p = providers?.find((x) => x.name === m.slice(0, at));
+    return p && !p.pricedModels.includes(m.slice(at + 1));
+  });
 }

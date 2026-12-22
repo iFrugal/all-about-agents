@@ -47,7 +47,7 @@ public final class ReliabilityReport {
                 .append(tile("Errors", String.valueOf(s.errors()), "case runs without a verdict"))
                 .append(tile("Trials per case", String.valueOf(r.trials()), "threshold " + pct(r.experimentThreshold())))
                 .append(tile("Mean latency", String.format("%.0f ms", s.meanLatencyMs()), "per run"))
-                .append(tile("Agent cost", String.format("$%.4f", s.totalCostUsd()), "all runs"))
+                .append(tile("Agent cost", com.lazydevs.agents.eval.model.Usage.cost(s.totalCostUsd(), s.costUnknown()), "all runs"))
                 .append(tile("Security events", String.valueOf(s.securityEvents()), "guard decisions and signals"))
                 .append("</section>");
 

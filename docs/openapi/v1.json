@@ -3251,6 +3251,12 @@
           "name" : {
             "type" : "string"
           },
+          "pricedModels" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "problem" : {
             "type" : [ "string", "null" ]
           },
@@ -3261,7 +3267,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "auth", "endpoint", "models", "name", "problem", "ready", "type" ]
+        "required" : [ "auth", "endpoint", "models", "name", "pricedModels", "problem", "ready", "type" ]
       },
       "RetentionPlan" : {
         "properties" : {
@@ -3761,6 +3767,9 @@
       },
       "Summary" : {
         "properties" : {
+          "costUnknown" : {
+            "type" : "boolean"
+          },
           "errors" : {
             "type" : "integer",
             "format" : "int32"
@@ -3828,7 +3837,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerErrors", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
+        "required" : [ "costUnknown", "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerErrors", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
       },
       "ToolCall" : {
         "properties" : {
@@ -3957,6 +3966,9 @@
       },
       "Usage" : {
         "properties" : {
+          "costUnknown" : {
+            "type" : "boolean"
+          },
           "costUsd" : {
             "type" : "number",
             "format" : "double"
@@ -3970,7 +3982,7 @@
             "format" : "int64"
           }
         },
-        "required" : [ "costUsd", "inputTokens", "outputTokens" ]
+        "required" : [ "costUnknown", "costUsd", "inputTokens", "outputTokens" ]
       },
       "UsageDay" : {
         "properties" : {
@@ -3981,6 +3993,9 @@
           "caseRuns" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "costUnknown" : {
+            "type" : "boolean"
           },
           "costUsd" : {
             "type" : "number",
@@ -4003,7 +4018,7 @@
             "format" : "date"
           }
         },
-        "required" : [ "agentCalls", "caseRuns", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
+        "required" : [ "agentCalls", "caseRuns", "costUnknown", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
       },
       "UsageLimits" : {
         "properties" : {

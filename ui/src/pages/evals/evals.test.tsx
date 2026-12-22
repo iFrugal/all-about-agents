@@ -63,6 +63,7 @@ const run: ExperimentDetail = {
     tagPassRates: {},
     meanLatencyMs: 100,
     totalCostUsd: 0,
+    costUnknown: true,
     securityEvents: 0,
     flakyCases: [],
     scorerErrors: { summary: { errors: 10, runs: 10, example: 'scorer failed: HTTP 400 temperature' } },
@@ -101,6 +102,7 @@ describe('an eval run whose scorer failed', () => {
     expect(screen.getAllByText(/HTTP 400 temperature/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Passed', { selector: '.chip' })).toBeNull();
     expect(screen.getByText('Passed, not fully checked')).toBeInTheDocument();
+    expect(screen.getByText('Cost: price unknown')).toBeInTheDocument();
     // A scorer that failed gave no score, so none is shown.
     expect(await screen.findByText('Could not score')).toBeInTheDocument();
     expect(screen.queryByText('0%')).toBeNull();

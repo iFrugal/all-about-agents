@@ -12,7 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +25,7 @@ import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.api.store.TraceStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.security.ApprovalHandler;
 import com.lazydevs.agents.eval.security.EgressGuard;
 import com.lazydevs.agents.eval.security.GuardedToolbox;
@@ -52,6 +56,9 @@ public class AgentRuntime {
     /** Prefix of the trace source of the platform's own agents; the agent's name follows. */
     public static final String TRACE_SOURCE = "agent-";
 
+    private static final Logger log = LoggerFactory.getLogger(AgentRuntime.class);
+
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
     private final AgentCatalog catalog;
     private final KnowledgeBaseService kbs;
     private final PlatformTools platformTools;
@@ -157,6 +164,7 @@ public class AgentRuntime {
         var agent = agentic(tenant, def, Set.of());
         var run = ScopedValue.where(LlmCallContext.TENANT, tenant).call(() -> agent.run(task, new Cancellation()));
         metering.recordAgentCall(tenant, run.trace().usage(), true);
+        warnIfUnlimited(def, run.trace());
         return run;
     }
 
@@ -184,6 +192,7 @@ public class AgentRuntime {
                 status = run.status();
                 answer = run.answer();
                 metering.recordAgentCall(tenant, run.trace().usage(), false);
+                warnIfUnlimited(def, run.trace());
                 traceId = traces.save(tenant, TRACE_SOURCE + name, id, run.trace(), null);
             } catch (RuntimeException e) {
                 answer = SecretRedactor.global().redact(String.valueOf(e.getMessage()));
@@ -193,6 +202,16 @@ public class AgentRuntime {
             }
         });
         return id;
+    }
+
+    /** A run's cost limit cannot stop a model without a price. Said once per agent version, not once per run. */
+    private void warnIfUnlimited(AgentDefinition def, Trace t) {
+        String ref = def.name() + "@" + def.version();
+        if (t.usage().costUnknown() && warned.add(ref)) {
+            log.warn("The cost limit of ${} per run does not hold for agent {}: a model it used ({}) has no price. Its step and "
+                    + "token limits still hold. Add the price to the provider in providers.yaml.", def.agent().maxCostOrDefault(), ref,
+                    t.model().requested());
+        }
     }
 
     public Optional<RunState> run(String tenant, String id) {

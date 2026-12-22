@@ -21,7 +21,7 @@ import {
   Table,
   TextField,
 } from '../../components/ui';
-import { count, money, when } from '../../lib/format';
+import { count, cost, when } from '../../lib/format';
 
 export function TracesPage() {
   const [params, setParams] = useSearchParams();
@@ -115,7 +115,7 @@ function Summary({ t }: { t: Trace }) {
           ['Model', <span className="mono">{t.model.reported ?? t.model.requested ?? 'Not recorded'}</span>],
           ['Version', <span className="mono">{t.targetVersion ?? 'Not recorded'}</span>],
           ['Tokens', `${count(t.usage.inputTokens)} in, ${count(t.usage.outputTokens)} out`],
-          ['Cost', money(t.usage.costUsd)],
+          ['Cost', cost(t.usage.costUsd, t.usage.costUnknown)],
         ]}
       />
     </Card>

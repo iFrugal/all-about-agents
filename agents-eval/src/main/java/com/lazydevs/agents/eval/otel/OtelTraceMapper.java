@@ -118,7 +118,7 @@ public final class OtelTraceMapper {
         }
         return new Trace(Trace.SCHEMA_VERSION, caseId, trial, version, anyError ? Trace.ERROR : Trace.OK, errorMsg,
                 output == null ? null : Json.text(output), calls, endState, new ModelInfo(requested, reported, fingerprint),
-                new Usage(in, outTok, 0), nanos(minStart == Long.MAX_VALUE ? 0 : minStart), nanos(maxEnd), out, List.of());
+                in + outTok > 0 ? Usage.unpriced(in, outTok) : Usage.ZERO, nanos(minStart == Long.MAX_VALUE ? 0 : minStart), nanos(maxEnd), out, List.of());
     }
 
     private static String lastText(JsonNode msgs, String fallback) {

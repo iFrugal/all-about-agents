@@ -60,8 +60,7 @@ public final class ConversationTarget implements Target {
         List<SecurityEvent> events = new ArrayList<>();
         JsonNode endState = null;
         ModelInfo model = ModelInfo.UNKNOWN;
-        long in = 0, out = 0;
-        double cost = 0;
+        Usage usage = Usage.ZERO;
         for (int turn = 1; turn <= maxTurns; turn++) {
             var said = user.next(scenario, history);
             if (said.isEmpty()) {
@@ -80,14 +79,12 @@ public final class ConversationTarget implements Target {
             if (r.model() != null && r.model() != ModelInfo.UNKNOWN) {
                 model = r.model();
             }
-            in += r.usage().inputTokens();
-            out += r.usage().outputTokens();
-            cost += r.usage().costUsd();
+            usage = usage.plus(r.usage());
             spans.add(new Span("turn-" + turn, null, Span.AGENT, "turn " + turn, Json.text(said.get()), Json.text(reply),
                     start, Instant.now(), null, null, null));
         }
         var transcript = Json.array();
         history.forEach(m -> transcript.addObject().put("role", m.role()).put("text", m.text()));
-        return new TargetResponse(transcript, calls, endState, model, new Usage(in, out, cost), spans, events);
+        return new TargetResponse(transcript, calls, endState, model, usage, spans, events);
     }
 }

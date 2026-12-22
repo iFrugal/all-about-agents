@@ -8,7 +8,16 @@ const EXAMPLE = `agents:
     - name: my-gateway
       type: openai-compatible
       endpoint: https://llm.example.com/v1
-      apiKeyEnv: MY_GATEWAY_KEY`;
+      apiKeyEnv: MY_GATEWAY_KEY
+      prices: # dollars per million tokens, from your contract
+        - model: my-model
+          inputPerMillion: 111
+          outputPerMillion: 222
+    - name: openai # prices for a built-in provider
+      prices:
+        - model: my-other-model
+          inputPerMillion: 111
+          outputPerMillion: 222`;
 
 export function ProvidersPage() {
   const providers = useQuery(q.providers);
@@ -31,6 +40,10 @@ export function ProvidersPage() {
                 { head: 'Endpoint', cell: (p) => <span className="mono">{p.endpoint ?? 'Provider default'}</span> },
                 { head: 'Models allowed', cell: (p) => <span className="wrap">{p.models.join(', ') || 'Any'}</span> },
                 {
+                  head: 'Prices set',
+                  cell: (p) => <span className="wrap">{p.pricedModels.join(', ') || 'None'}</span>,
+                },
+                {
                   head: 'State',
                   cell: (p) =>
                     p.ready ? (
@@ -48,7 +61,7 @@ export function ProvidersPage() {
       </Loaded>
       <Card
         title="Add a provider"
-        hint="Any server that speaks the OpenAI API works. Add it to providers.yaml on the server, set the environment variable it names, and restart."
+        hint="Any server that speaks the OpenAI API works. Add it to providers.yaml on the server, set the environment variable it names, and restart. Without a price, the cost of a model is shown as unknown and cost limits cannot stop it."
       >
         <Code label="Example providers.yaml">{EXAMPLE}</Code>
       </Card>

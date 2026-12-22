@@ -12,7 +12,7 @@ import com.lazydevs.agents.api.store.UsageStore;
 
 public class JdbcUsageStore implements UsageStore {
 
-    private static final String COLS = "usage_day, runs, case_runs, agent_calls, input_tokens, output_tokens, cost_usd";
+    private static final String COLS = "usage_day, runs, case_runs, agent_calls, input_tokens, output_tokens, cost_usd, cost_unknown";
 
     private final JdbcClient jdbc;
 
@@ -24,9 +24,9 @@ public class JdbcUsageStore implements UsageStore {
     public void add(String tenant, Day d) {
         if (increment(tenant, d)) return;
         try {
-            jdbc.sql("insert into usage_daily (tenant_id, " + COLS + ") values (?, ?, ?, ?, ?, ?, ?, ?)")
+            jdbc.sql("insert into usage_daily (tenant_id, " + COLS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .params(tenant, Date.valueOf(d.usageDay()), d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(),
-                            d.costUsd()).update();
+                            d.costUsd(), d.costUnknown()).update();
         } catch (DuplicateKeyException e) {
             // Another call (or server) created the day first: add to it.
             increment(tenant, d);
@@ -35,9 +35,9 @@ public class JdbcUsageStore implements UsageStore {
 
     private boolean increment(String tenant, Day d) {
         return jdbc.sql("update usage_daily set runs = runs + ?, case_runs = case_runs + ?, agent_calls = agent_calls + ?, "
-                        + "input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_usd = cost_usd + ? "
+                        + "input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_usd = cost_usd + ?, cost_unknown = (cost_unknown or ?) "
                         + "where tenant_id = ? and usage_day = ?")
-                .params(d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(), d.costUsd(), tenant, Date.valueOf(d.usageDay()))
+                .params(d.runs(), d.caseRuns(), d.agentCalls(), d.inputTokens(), d.outputTokens(), d.costUsd(), d.costUnknown(), tenant, Date.valueOf(d.usageDay()))
                 .update() > 0;
     }
 

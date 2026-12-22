@@ -10,7 +10,7 @@ import com.lazydevs.agents.eval.scoring.Scorer;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
 import tools.jackson.databind.JsonNode;
 
-/** Operational budget from config: maxLatencyMs, maxCostUsd, maxToolCalls. */
+/** Operational budget from config: maxLatencyMs, maxCostUsd (an error when the cost is not known), maxToolCalls. */
 public final class BudgetScorer implements Scorer {
     @Override public String type() { return "budget"; }
     @Override public String version() { return "budget/1"; }
@@ -28,6 +28,9 @@ public final class BudgetScorer implements Scorer {
         }
         if (limits != null && limits.has("maxToolCalls") && t.toolCalls().size() > limits.get("maxToolCalls").asInt()) {
             over.add(t.toolCalls().size() + " tool calls > " + limits.get("maxToolCalls").asInt());
+        }
+        if (over.isEmpty() && limits != null && limits.has("maxCostUsd") && t.usage().costUnknown()) {
+            return ScoreResult.error("maxCostUsd cannot be checked: the price of the model is not known");
         }
         return ScoreResult.of(over.isEmpty(), over.isEmpty() ? "within budget" : String.join("; ", over));
     }

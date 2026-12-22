@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.api.store.ResultStore;
+import com.lazydevs.agents.eval.model.Usage;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -23,9 +24,9 @@ public class UsageCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-        System.out.printf("%-12s %10s %10s %12s %12s %12s %10s%n", "DAY", "EVAL RUNS", "CASE RUNS", "AGENT CALLS", "IN TOKENS", "OUT TOKENS", "COST USD");
-        metering.recent(tenant, days).forEach(d -> System.out.printf("%-12s %10d %10d %12d %12d %12d %10.4f%n", d.usageDay(), d.runs(), d.caseRuns(), d.agentCalls(),
-                d.inputTokens(), d.outputTokens(), d.costUsd()));
+        System.out.printf("%-12s %10s %10s %12s %12s %12s  %s%n", "DAY", "EVAL RUNS", "CASE RUNS", "AGENT CALLS", "IN TOKENS", "OUT TOKENS", "COST");
+        metering.recent(tenant, days).forEach(d -> System.out.printf("%-12s %10d %10d %12d %12d %12d  %s%n", d.usageDay(), d.runs(), d.caseRuns(), d.agentCalls(),
+                d.inputTokens(), d.outputTokens(), Usage.cost(d.costUsd(), d.costUnknown())));
         System.out.println("limits: " + metering.limits() + " (0 means no limit)");
         return 0;
     }

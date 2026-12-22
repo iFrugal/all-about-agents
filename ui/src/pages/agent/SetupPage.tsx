@@ -1,8 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { apiOrigin } from '../../api/client';
+import { q } from '../../api/queries';
 import type { ApiAgentSpec, AgentSpec } from '../../api/types';
+import { useSession } from '../../app/session';
 import { JsonField } from '../../components/JsonField';
 import { ModePicker } from '../../components/ModePicker';
 import {
@@ -11,13 +13,14 @@ import {
   Code,
   CopyButton,
   ErrorNotice,
+  Notice,
   NumberField,
   Table,
   TextArea,
   TextField,
   Toggle,
 } from '../../components/ui';
-import { kindOf, patchShared, retrievalOf, shared, switchKind, VERSION, type Section } from '../../lib/agent';
+import { kindOf, patchShared, retrievalOf, shared, switchKind, unpriced, VERSION, type Section } from '../../lib/agent';
 import { plural, when } from '../../lib/format';
 import { inferSchema } from '../../lib/schema';
 import { AgentPage, useAgent } from './workspace';
@@ -194,6 +197,9 @@ function OutputCard() {
 
 function LimitsCard() {
   const { def, update } = useAgent();
+  const { can } = useSession();
+  const providers = useQuery({ ...q.providers, enabled: can('EDITOR') });
+  const free = unpriced(def, providers.data);
   return (
     <Card
       title="Limits per run"
@@ -223,6 +229,12 @@ function LimitsCard() {
           placeholder="2.00"
         />
       </div>
+      {free.length ? (
+        <Notice tone="warn" title="The cost limit cannot stop every run">
+          The price of {free.join(', ')} is not known, so what it costs is not counted. The step and token limits still
+          hold. Add the price to the provider in providers.yaml.
+        </Notice>
+      ) : null}
     </Card>
   );
 }

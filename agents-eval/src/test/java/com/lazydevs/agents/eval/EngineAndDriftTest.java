@@ -26,6 +26,7 @@ import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.ExperimentResult;
 import com.lazydevs.agents.eval.model.ModelInfo;
+import com.lazydevs.agents.eval.model.ScoreResult;
 import com.lazydevs.agents.eval.model.Summary;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.Usage;
@@ -297,6 +298,31 @@ class EngineAndDriftTest {
         assertThat(gate.evaluate(clean, outcomes("b", 50, 0, 20), List.of()).pass()).isFalse();
         // One stray error is noise.
         assertThat(gate.evaluate(outcomes("c", 50, 0, 1), clean, List.of()).pass()).isTrue();
+    }
+
+    @Test
+    void unknownCostIsNotZeroAndMakesATotalPartial() {
+        Usage known = new Usage(10, 5, 0.25), unknown = Usage.unpriced(10, 5);
+        assertThat(known.plus(unknown)).isEqualTo(new Usage(20, 10, 0.25, true));
+        assertThat(Usage.cost(0, true)).isEqualTo("price unknown");
+        assertThat(Usage.cost(0.25, true)).isEqualTo("$0.2500 (partial)");
+        assertThat(Usage.cost(0, false)).isEqualTo("$0.0000");
+        // Usage stored before the flag existed: a cost was always written as 0, so 0 with tokens means unknown.
+        assertThat(Json.MAPPER.readValue("{\"inputTokens\":9,\"outputTokens\":1,\"costUsd\":0}", Usage.class).costUnknown()).isTrue();
+        assertThat(Json.MAPPER.readValue("{\"inputTokens\":9,\"outputTokens\":1,\"costUsd\":0.1}", Usage.class).costUnknown()).isFalse();
+        assertThat(Json.MAPPER.readValue("{\"inputTokens\":0,\"outputTokens\":0,\"costUsd\":0}", Usage.class).costUnknown()).isFalse();
+    }
+
+    @Test
+    void aCostBudgetThatCannotBeCheckedIsAnErrorAndNotAPass() {
+        var scorer = new com.lazydevs.agents.eval.scoring.builtin.BudgetScorer();
+        var limit = Json.parse("{\"maxCostUsd\":0.1}");
+        java.util.function.Function<Usage, ScoreResult> score = u -> scorer.score(null, new Trace("trace/v1", "c", 1, "v", "ok", null, null, List.of(), null,
+                ModelInfo.UNKNOWN, u, java.time.Instant.EPOCH, java.time.Instant.EPOCH, List.of(), List.of()), null, limit, null);
+        assertThat(score.apply(new Usage(1, 1, 0.05)).value()).isEqualTo(1);
+        assertThat(score.apply(Usage.unpriced(1, 1)).errored()).isTrue();
+        // What is known is already over the limit.
+        assertThat(score.apply(new Usage(1, 1, 0.2, true)).reason()).startsWith("cost $0.2");
     }
 
     @Test

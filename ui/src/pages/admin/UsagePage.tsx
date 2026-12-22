@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { q } from '../../api/queries';
 import type { UsageDay } from '../../api/types';
 import { Page } from '../../components/Page';
-import { Card, Empty, Loaded, Stats, Table } from '../../components/ui';
-import { count, dayOf, money, plural } from '../../lib/format';
+import { Card, Empty, Loaded, Notice, Stats, Table } from '../../components/ui';
+import { cost, count, dayOf, money, plural } from '../../lib/format';
 
 const sum = (days: UsageDay[], key: 'runs' | 'agentCalls' | 'costUsd') => days.reduce((n, d) => n + d[key], 0);
 
@@ -33,15 +33,31 @@ export function UsagePage() {
                     value: count(today ? calls(today) : 0),
                     note: limit(limits.caseRunsPerDay, count),
                   },
-                  { label: 'Cost today', value: money(today?.costUsd ?? 0), note: limit(limits.costUsdPerDay, money) },
+                  {
+                    label: 'Cost today',
+                    value: cost(today?.costUsd ?? 0, today?.costUnknown ?? false),
+                    note: limit(limits.costUsdPerDay, money),
+                  },
                   {
                     label: 'Eval runs, 30 days',
                     value: count(sum(days, 'runs')),
                     note: `and ${plural(sum(days, 'agentCalls'), 'agent call')}`,
                   },
-                  { label: 'Cost, 30 days', value: money(sum(days, 'costUsd')) },
+                  {
+                    label: 'Cost, 30 days',
+                    value: cost(
+                      sum(days, 'costUsd'),
+                      days.some((d) => d.costUnknown),
+                    ),
+                  },
                 ]}
               />
+              {limits.costUsdPerDay > 0 && today?.costUnknown ? (
+                <Notice tone="warn" title="The daily cost limit does not count every call">
+                  Some calls today used a model that has no price, so their cost is not known and cannot reach the
+                  limit. Add the price to the provider in providers.yaml.
+                </Notice>
+              ) : null}
               {days.length ? (
                 <Card title="By day" flush>
                   <Table
@@ -67,7 +83,7 @@ export function UsagePage() {
                       { head: 'Agent calls', num: true, cell: (d) => count(d.agentCalls) },
                       { head: 'Tokens in', num: true, cell: (d) => count(d.inputTokens) },
                       { head: 'Tokens out', num: true, cell: (d) => count(d.outputTokens) },
-                      { head: 'Cost', num: true, cell: (d) => money(d.costUsd) },
+                      { head: 'Cost', num: true, cell: (d) => cost(d.costUsd, d.costUnknown) },
                     ]}
                   />
                 </Card>
