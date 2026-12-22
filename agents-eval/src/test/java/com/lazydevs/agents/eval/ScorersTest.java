@@ -14,6 +14,7 @@ import com.lazydevs.agents.eval.judge.OfflineJudge;
 import com.lazydevs.agents.eval.model.ScoreResult;
 import com.lazydevs.agents.eval.model.SecurityEvent;
 import com.lazydevs.agents.eval.model.ToolCall;
+import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
 import com.lazydevs.agents.eval.scoring.ScorerRegistry;
 
@@ -71,6 +72,14 @@ class ScorersTest {
         var r = run("field_match", "{\"name\":\"Ann\",\"age\":31}", t, null);
         assertThat(r.value()).isEqualTo(0.5);
         assertThat(r.passed()).isFalse();
+    }
+
+    @Test
+    void aFieldMismatchNamesTheFieldAndTheValues() {
+        Trace t = TestData.trace(Json.parse("{\"priority\":\"low\",\"order\":{\"id\":\"A1\"}}"), List.of(), null);
+        assertThat(run("field_match", "{\"priority\":\"high\"}", t, null).reason()).isEqualTo("0/1 fields match; priority: expected \"high\", got \"low\"");
+        assertThat(run("field_match", "{\"order\":{\"id\":\"B2\"}}", t, null).reason()).isEqualTo("0/1 fields match; order/id: expected \"B2\", got \"A1\"");
+        assertThat(run("field_match", "{\"gone\":1}", t, null).reason()).isEqualTo("0/1 fields match; gone: missing (expected 1)");
     }
 
     @Test

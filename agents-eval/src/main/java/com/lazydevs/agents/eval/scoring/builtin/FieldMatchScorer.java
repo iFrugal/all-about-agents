@@ -33,7 +33,7 @@ public final class FieldMatchScorer implements Scorer {
             if (d.isEmpty()) {
                 ok++;
             } else {
-                diffs.add(e.getKey() + ": " + d.get(0));
+                diffs.add(e.getKey() + (d.get(0).startsWith("/") ? "" : ": ") + d.get(0));
             }
         }
         double v = (double) ok / expected.size();

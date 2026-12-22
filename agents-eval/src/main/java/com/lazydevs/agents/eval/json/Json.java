@@ -149,7 +149,8 @@ public final class Json {
     /**
      * Checks that every field in {@code expected} is present in {@code actual} with an equal value.
      * Objects match as subsets, arrays match element by element, numbers compare by value.
-     * Returns the list of differences, empty when it matches.
+     * Returns the list of differences, empty when it matches. Each starts with the pointer to the value, such as
+     * "/order/id: ", unless it is about {@code actual} itself.
      */
     public static List<String> subsetDiff(JsonNode expected, JsonNode actual) {
         List<String> diffs = new ArrayList<>();
@@ -158,14 +159,14 @@ public final class Json {
     }
 
     private static void subsetDiff(String path, JsonNode expected, JsonNode actual, List<String> diffs) {
-        String where = path.isEmpty() ? "/" : path;
+        String where = path.isEmpty() ? "" : path + ": ";
         if (actual == null || actual.isMissingNode()) {
-            diffs.add(where + ": missing (expected " + abbreviate(write(expected)) + ")");
+            diffs.add(where + "missing (expected " + abbreviate(write(expected)) + ")");
             return;
         }
         if (expected.isObject()) {
             if (!actual.isObject()) {
-                diffs.add(where + ": expected an object, got " + abbreviate(write(actual)));
+                diffs.add(where + "expected an object, got " + abbreviate(write(actual)));
                 return;
             }
             for (Map.Entry<String, JsonNode> e : expected.properties()) {
@@ -175,7 +176,7 @@ public final class Json {
         }
         if (expected.isArray()) {
             if (!actual.isArray() || actual.size() != expected.size()) {
-                diffs.add(where + ": expected " + abbreviate(write(expected)) + ", got " + abbreviate(write(actual)));
+                diffs.add(where + "expected " + abbreviate(write(expected)) + ", got " + abbreviate(write(actual)));
                 return;
             }
             for (int i = 0; i < expected.size(); i++) {
@@ -185,12 +186,12 @@ public final class Json {
         }
         if (expected.isNumber() && actual.isNumber()) {
             if (expected.decimalValue().compareTo(actual.decimalValue()) != 0) {
-                diffs.add(where + ": expected " + expected + ", got " + actual);
+                diffs.add(where + "expected " + expected + ", got " + actual);
             }
             return;
         }
         if (!expected.equals(actual)) {
-            diffs.add(where + ": expected " + abbreviate(write(expected)) + ", got " + abbreviate(write(actual)));
+            diffs.add(where + "expected " + abbreviate(write(expected)) + ", got " + abbreviate(write(actual)));
         }
     }
 
