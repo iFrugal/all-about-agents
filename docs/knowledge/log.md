@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Scheduled judge checks follow the rules of the scheduled canaries (`CheckRunner`, V26), and a failed judge call is an error, not a disagreement.
 * 2026-12-23 - `json_schema` checks a plain-text reply as text when the schema asks for a string.
 * 2026-12-23 - Scripted conversation turns may be plain strings, and one that says nothing is an error.
 * 2026-12-23 - The latency of a case leaves out the time it waited for rate limits; the trace has it as `waitedMs`.

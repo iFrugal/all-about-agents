@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,7 +41,7 @@ import com.lazydevs.agents.server.service.EvalService;
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:judgechecks;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-        "agents.canary.tick-ms=3600000", "agents.judge-checks.tick-ms=3600000"})
+        "agents.alerts.allowed-hosts=hooks.example.com", "agents.canary.tick-ms=3600000", "agents.judge-checks.tick-ms=3600000"})
 class JudgeChecksTest {
 
     static final AtomicBoolean drifted = new AtomicBoolean();
@@ -116,29 +115,29 @@ class JudgeChecksTest {
         assertThat(reviews.calibrate("default", "test", key).canGate()).isTrue();
 
         // Only LLM judges in a real config can be checked.
-        assertThatThrownBy(() -> checks.put("default", "bob", "bad", "judged.yaml", "shape", "0 0 3 * * *", null, null, true))
+        assertThatThrownBy(() -> checks.put("default", "bob", new JudgeChecks.Settings("bad", "judged.yaml", "shape", "0 0 3 * * *", null, null, true)))
                 .hasMessageContaining("not an LLM judge");
-        assertThatThrownBy(() -> checks.put("default", "bob", "bad", "judged.yaml", "nope", "0 0 3 * * *", null, null, true))
+        assertThatThrownBy(() -> checks.put("default", "bob", new JudgeChecks.Settings("bad", "judged.yaml", "nope", "0 0 3 * * *", null, null, true)))
                 .hasMessageContaining("no scorer named nope");
-        assertThatThrownBy(() -> checks.put("default", "bob", "bad", "../x.yaml", "quality", "0 0 3 * * *", null, null, true))
+        assertThatThrownBy(() -> checks.put("default", "bob", new JudgeChecks.Settings("bad", "../x.yaml", "quality", "0 0 3 * * *", null, null, true)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> checks.put("default", "bob", "bad", "judged.yaml", "quality", "every night", null, null, true))
+        assertThatThrownBy(() -> checks.put("default", "bob", new JudgeChecks.Settings("bad", "judged.yaml", "quality", "every night", null, null, true)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> checks.put("default", "bob", "bad", "judged.yaml", "quality", "0 0 3 * * *", "http://hooks.example.com", null, true))
+        assertThatThrownBy(() -> checks.put("default", "bob", new JudgeChecks.Settings("bad", "judged.yaml", "quality", "0 0 3 * * *", "http://hooks.example.com", null, true)))
                 .hasMessageContaining("https");
 
-        Check c = checks.put("default", "bob", "nightly", "judged.yaml", "quality", "0 0 3 * * *", null, null, true);
+        Check c = checks.put("default", "bob", new JudgeChecks.Settings("nightly", "judged.yaml", "quality", "0 0 3 * * *", null, null, true));
         assertThat(c.maxDrop()).isEqualTo(0.1);
 
         // Same judge behaviour: agreement holds, no alert.
-        var same = checks.runOnce("default", "test", c);
+        var same = checks.runNow("default", "test", "nightly");
         assertThat(same.alert()).isFalse();
         assertThat(same.calibration().kappa()).isEqualTo(1.0);
         assertThat(store.find("default", "nightly").orElseThrow().lastKappa()).isEqualTo(1.0);
 
         // The judge now grades differently behind the same name: agreement falls and an alert is raised.
         drifted.set(true);
-        var moved = checks.runOnce("default", "test", store.find("default", "nightly").orElseThrow());
+        var moved = checks.runNow("default", "test", "nightly");
         assertThat(moved.alert()).isTrue();
         assertThat(moved.calibration().kappa()).isLessThan(0.9);
         assertThat(moved.headline()).contains("quality").contains("was 1.00").contains("no longer gates");
@@ -149,21 +148,9 @@ class JudgeChecksTest {
         drifted.set(false);
 
         // Another tenant has no labels: the run is recorded as failed to measure, not as drift.
-        checks.put("tenant-b", "bob", "nightly", "judged.yaml", "quality", "0 0 3 * * *", null, null, true);
-        var none = checks.runOnce("tenant-b", "test", store.find("tenant-b", "nightly").orElseThrow());
+        checks.put("tenant-b", "bob", new JudgeChecks.Settings("nightly", "judged.yaml", "quality", "0 0 3 * * *", null, null, true));
+        var none = checks.runNow("tenant-b", "test", "nightly");
         assertThat(none.alert()).isFalse();
         assertThat(store.find("tenant-b", "nightly").orElseThrow().lastError()).contains("no labeled items");
-    }
-
-    @Test
-    void aCheckRunsAtItsNextCronTimeAfterItWasSavedOrLastRan() throws Exception {
-        Timestamp created = Timestamp.from(Instant.parse("2026-12-22T10:00:00Z"));
-        Check fresh = new Check("t", "n", "judged.yaml", "quality", "0 0 3 * * *", null, 0.1, true, created, null, null, null);
-        assertThat(JudgeChecks.due(fresh, Instant.parse("2026-12-22T10:00:30Z"))).isFalse();
-        assertThat(JudgeChecks.due(fresh, Instant.parse("2026-12-23T03:00:00Z"))).isTrue();
-        Check failed = new Check("t", "n", "judged.yaml", "quality", "0 0 3 * * *", null, 0.1, true, created,
-                Timestamp.from(Instant.parse("2026-12-23T03:00:05Z")), null, "provider down");
-        assertThat(JudgeChecks.due(failed, Instant.parse("2026-12-23T03:00:40Z"))).isFalse();
-        assertThat(JudgeChecks.due(failed, Instant.parse("2026-12-24T03:00:00Z"))).isTrue();
     }
 }

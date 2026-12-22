@@ -101,7 +101,7 @@ public class OpenApiConfig {
             "OnlineScoreView.version", "OnlineScoreView.gateFailed", "OnlineScoreView.score", "OnlineScoreView.error",
             "OnlineSummary.passRate", "OnlineSummary.meanScore",
             "NoteView.outcome", "NoteView.comment", "NoteView.createdAt", "ResultNotes.passRateWithOverrides",
-            "JudgeCheckView.lastRunAt", "JudgeCheckView.lastKappa", "JudgeCheckView.lastError",
+            "JudgeCheckView.lastRunAt", "JudgeCheckView.lastKappa", "JudgeCheckView.lastError", "JudgeCheckView.nextRunAt",
             "JudgeCheckRun.previousKappa", "JudgeCheckRun.headline", "JudgeCheckRun.alertId");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */

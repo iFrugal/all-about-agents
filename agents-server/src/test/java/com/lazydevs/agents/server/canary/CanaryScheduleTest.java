@@ -339,7 +339,7 @@ class CanaryScheduleTest {
         for (Thread t : canary.startDue()) t.join(Duration.ofSeconds(30));
         assertThat(slowCalls.get()).isEqualTo(1);
         var slow = canary.list(tenant).getFirst();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> canary.runNow(tenant, slow.name())).isInstanceOf(CanaryService.AlreadyRunning.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> canary.runNow(tenant, slow.name())).isInstanceOf(CheckRunner.AlreadyRunning.class);
         release.countDown();
         for (Thread t : threads) t.join(Duration.ofSeconds(30));
         assertThat(schedule("a-slow").path("lastOutcome").asString()).isEqualTo("NONE");
@@ -378,7 +378,7 @@ class CanaryScheduleTest {
         for (Thread t : other.startDue()) t.join(Duration.ofSeconds(30));
         assertThat(calls.get()).isEqualTo(1);
         var running = other.list(tenant).getFirst();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running.name())).isInstanceOf(CanaryService.AlreadyRunning.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.runNow(tenant, running.name())).isInstanceOf(CheckRunner.AlreadyRunning.class);
         assertThat(schedule("minutely").path("lastOutcome").asString()).isEqualTo("STARTED");
 
         // Its time was not used up: it runs as soon as the first check has ended.

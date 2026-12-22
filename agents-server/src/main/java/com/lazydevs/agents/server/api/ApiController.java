@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.lazydevs.agents.server.canary.AlertSink;
 import com.lazydevs.agents.server.canary.CanaryService;
+import com.lazydevs.agents.server.canary.CheckRunner;
 import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.server.platform.Retention;
 import com.lazydevs.agents.server.review.ReviewService;
@@ -482,13 +483,13 @@ public class ApiController {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", e.getMessage()));
     }
 
-    @ExceptionHandler(CanaryService.AlreadyRunning.class)
-    public ResponseEntity<Map<String, String>> alreadyRunning(CanaryService.AlreadyRunning e) {
+    @ExceptionHandler(CheckRunner.AlreadyRunning.class)
+    public ResponseEntity<Map<String, String>> alreadyRunning(CheckRunner.AlreadyRunning e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
     }
 
-    @ExceptionHandler(CanaryService.CheckFailed.class)
-    public ResponseEntity<Map<String, String>> checkFailed(CanaryService.CheckFailed e) {
+    @ExceptionHandler(CheckRunner.CheckFailed.class)
+    public ResponseEntity<Map<String, String>> checkFailed(CheckRunner.CheckFailed e) {
         return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
     }
 

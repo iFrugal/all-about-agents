@@ -8,6 +8,7 @@ tags: [flow, drift]
 `CanaryService` ticks every 30 seconds over enabled schedules of every tenant (`ScheduleStore`). Each due schedule runs the [experiment](eval-experiment.md), compares it with its baseline, and `DriftDetector` attributes a change: internal (our config or prompt changed), judge (the judge changed), or external (same config, the provider's model changed). `AlertSink` stores the alert and sends it to every `AlertChannel`.
 
 # When a check runs
+`CheckRunner` holds these rules, for canaries and for [scheduled judge checks](review-calibration.md) alike.
 A schedule is due at the first cron time (UTC) after its last attempt, or after it was created, turned on or given a new cron if that was later (`counts_from`).
 Editing anything else keeps both the last run and the next time.
 A server that was down over one or more cron times runs the check once when it is back.

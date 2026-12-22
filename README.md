@@ -143,6 +143,7 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   (editor) makes an LLM judge grade its human-labeled items again on a schedule, with no cache. If agreement
   (kappa) falls by more than `maxDrop` (default 0.1) or the judge can no longer gate, a JUDGE drift alert is raised
   and sent like a canary alert. One server runs each check (database lock); the first run is at the next cron time.
+  A judge that failed or was rate limited has not disagreed: with too many such calls the check fails and says why.
   The Judges page lists the checks and runs one now.
 - **Notes and overrides on results**: `POST /experiments/<id>/notes` with `{caseId, trial, outcome, comment}`
   (editor) adds a comment, or overrides a case to pass or fail with a reason. Scored results never change: the

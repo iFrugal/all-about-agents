@@ -4053,6 +4053,9 @@
           "name" : {
             "type" : "string"
           },
+          "nextRunAt" : {
+            "type" : [ "string", "null" ]
+          },
           "scorer" : {
             "type" : "string"
           },
@@ -4060,7 +4063,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "config", "cron", "enabled", "lastError", "lastKappa", "lastRunAt", "maxDrop", "name", "scorer", "webhook" ]
+        "required" : [ "config", "cron", "enabled", "lastError", "lastKappa", "lastRunAt", "maxDrop", "name", "nextRunAt", "scorer", "webhook" ]
       },
       "JudgeSpec" : {
         "properties" : {

@@ -1455,6 +1455,7 @@ export interface components {
             /** Format: double */
             maxDrop: number;
             name: string;
+            nextRunAt: string | null;
             scorer: string;
             webhook: boolean;
         };

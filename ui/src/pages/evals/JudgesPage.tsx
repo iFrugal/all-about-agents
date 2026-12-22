@@ -123,15 +123,28 @@ function Checks() {
               columns={[
                 { head: 'Check', cell: (c) => c.name },
                 { head: 'Judge', cell: (c) => `${c.scorer} in ${c.config}` },
-                { head: 'Schedule (UTC)', cell: (c) => <span className="mono">{c.cron}</span> },
+                {
+                  head: 'Schedule (UTC)',
+                  cell: (c) => (
+                    <>
+                      <span className="mono">{c.cron}</span>
+                      {c.nextRunAt ? <span className="under nowrap">Next: {when(c.nextRunAt)}</span> : null}
+                    </>
+                  ),
+                },
                 { head: 'Last run', cell: (c) => when(c.lastRunAt) },
                 {
                   head: 'Result',
                   cell: (c) =>
                     c.lastError ? (
-                      <Chip tone="warn">{c.lastError}</Chip>
+                      <>
+                        <Chip tone="bad">Did not finish</Chip>
+                        <span className="under wrap">{c.lastError}</span>
+                      </>
                     ) : c.lastKappa != null ? (
                       `kappa ${c.lastKappa.toFixed(2)}`
+                    ) : c.lastRunAt ? (
+                      <Chip>Started, no result yet</Chip>
                     ) : (
                       'Not run yet'
                     ),
