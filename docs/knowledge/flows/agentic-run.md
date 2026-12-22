@@ -11,6 +11,9 @@ tags: [flow, harness]
 4. A tool needing a person goes to the [approval flow](approval.md); the run shows `waiting_approval`.
 5. It ends `ok`, `step_limit`, `budget`, `cancelled` or `failed`; usage is metered, the trace saved (its root span holds the task, redacted, so it can be promoted to a dataset case), a `finished` event published.
 
+The agent is offered the tools that `agent.tools` lists: its own HTTP tools, and [platform tools](../interfaces/tool-provider.md), which include those of MCP servers.
+An attached `knowledgeBase` always adds `kb_search`; `AgentDefinition` puts it in the list when it is missing, also for versions that were saved without it.
+
 A run that waits for a rate limit stops waiting when it is cancelled.
 
 Clients follow `GET /agent-runs/{id}/events` (SSE, `Last-Event-ID` resumes) or poll `GET /agent-runs/{id}`.

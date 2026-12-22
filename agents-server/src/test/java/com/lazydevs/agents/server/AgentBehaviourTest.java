@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -49,6 +50,7 @@ class AgentBehaviourTest {
 
     @LocalServerPort int port;
     @Autowired ModelCatalog catalog;
+    @Autowired JdbcClient jdbc;
 
     static ModelReply reply(String text) {
         return new ModelReply(text, List.of(), new Usage(10, 2, 0), "m", null);
@@ -177,6 +179,34 @@ class AgentBehaviourTest {
         // A long document is cut, so the search and the trace stay small.
         id = api.ok("POST", "/agents/triage/invoke", "{\"prompt\":\"Triage this ticket\",\"data\":\"" + "customs ".repeat(2000) + "\"}").path("requestId").asString();
         assertThat(span(api.get("/traces/" + id), "retrieval").path("input").asString().length()).isBetween(1900, 2100);
+    }
+
+    @Test
+    void anAttachedKnowledgeBaseIsEnoughToSearchIt() throws Exception {
+        kb("prices", "# Price list\n\nThe blue lamp costs 41 euros.");
+        catalog.register(new ScriptedModel("test:seller", r -> r.tools().stream().noneMatch(t -> t.name().equals("kb_search"))
+                ? reply("I couldn't find the price") : toolResult(r.messages()) == null ? calls("kb_search", "{\"query\":\"blue lamp\"}")
+                : reply(toolResult(r.messages()).contains("41 euros") ? "41 euros" : "unknown")));
+        var api = TestApi.tenant(port, "prices");
+        api.ok("PUT", "/knowledge-bases/prices", "{\"folder\":\"kb/prices\"}");
+        String def = """
+                {"kind":"agentic","agent":{"name":"seller","version":"%s","route":{"fallback":["test:seller"]}%s},"knowledgeBase":{"knowledgeBase":"prices"}}""";
+        api.ok("POST", "/agents", def.formatted("1", ""));
+        assertThat(api.agentRun("seller", "{\"task\":\"What does the blue lamp cost?\"}").path("answer").asString()).isEqualTo("41 euros");
+        assertThat(api.get("/agents/seller").at("/agent/tools").toString()).as("the definition says so too").isEqualTo("[\"kb_search\"]");
+        api.ok("POST", "/agents", def.formatted("2", ",\"tools\":[\"kb_search\"]"));
+        assertThat(api.get("/agents/seller").at("/agent/tools").toString()).as("and once only").isEqualTo("[\"kb_search\"]");
+
+        // A version that was saved without it, before this was so.
+        assertThat(jdbc.sql("update agents set spec_json = replace(spec_json, '\"tools\":[\"kb_search\"]', '\"tools\":[]') where tenant_id = 'prices'").update()).isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from agents where tenant_id = 'prices' and spec_json like '%kb_search%'").query(Integer.class).single()).isZero();
+        assertThat(api.agentRun("seller", "{\"task\":\"What does the blue lamp cost?\"}").path("answer").asString()).isEqualTo("41 euros");
+
+        var taken = api.call("POST", "/agents", """
+                {"kind":"agentic","agent":{"name":"clash","version":"1","route":{"fallback":["test:seller"]}},"knowledgeBase":{"knowledgeBase":"prices"},
+                 "tools":[{"name":"kb_search","url":"https://api.example.com/x","allowedHosts":["api.example.com"]}]}""");
+        assertThat(taken.statusCode()).as(taken.body()).isEqualTo(400);
+        assertThat(taken.body()).contains("kb_search");
     }
 
     @Test

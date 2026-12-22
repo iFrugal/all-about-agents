@@ -101,7 +101,8 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   or down), see which model answered, fix a reply that is not valid JSON (`recover`), and refuse a reply (sent back as a
   repair, then `reply_rejected`) apart from refusing the request (`hook_rejected`); `replySchema` is what the model
   must return when hooks reshape it into `outputSchema`. Callers can send earlier turns in `messages` (user and assistant only).
-- **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`,
+- **Agentic**: `{"kind":"agentic","agent":{..., tools, scopes, maxSteps, maxTokens, maxCostUsd}, "tools":[HTTP contracts], "knowledgeBase":{...}}`
+  (`agent.tools` lists what it may call; a knowledge base adds its search, `kb_search`, by itself),
   then `POST /agents/<name>/runs`, follow it live with `GET /agent-runs/<id>/events` (Server-Sent Events: steps,
   streamed model text, tool calls, approvals, the result; `Last-Event-ID` resumes) or poll `GET /agent-runs/<id>`,
   cancel with `DELETE`. Runs execute on virtual threads.

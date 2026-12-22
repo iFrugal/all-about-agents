@@ -1,5 +1,6 @@
 package com.lazydevs.agents.runtime.agentic;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -16,6 +17,14 @@ public record AgentSpec(String name, String version, String instructions, RouteS
         tags = tags == null ? Set.of() : Set.copyOf(tags);
         tools = tools == null ? List.of() : List.copyOf(tools);
         scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+    }
+
+    /** This agent with one more tool, unless it lists it already. */
+    public AgentSpec withTool(String tool) {
+        if (tools.contains(tool)) return this;
+        var more = new ArrayList<>(tools);
+        more.add(tool);
+        return new AgentSpec(name, version, instructions, route, tags, more, scopes, maxSteps, maxTokens, maxCostUsd, temperature);
     }
 
     public String id() {
