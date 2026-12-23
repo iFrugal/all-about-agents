@@ -128,6 +128,9 @@ The web UI still signs in with a key; a browser OIDC login is not built yet.
   set `AGENTS_KB_EMBEDDER` to a provider embedding model such as `azure:text-embedding-3-small` or
   `openai:text-embedding-3-large` (optionally `AGENTS_KB_EMBEDDING_DIMENSIONS`) for real semantic search. OpenAI,
   OpenAI-compatible and Azure OpenAI providers serve embeddings; knowledge-base text is then sent to that provider.
+  Provider vectors are kept in the database (`kb_embeddings`, keyed by a hash of the text), so a restart rebuilds the
+  index without paying for the same text again. The index itself stays in memory per node; a remote search service
+  plugs in as a `KbIndexFactory` bean.
 - **Database tools** (`agents-tools-read-easy`): define a query in YAML with
   [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
   "Database tools" below.

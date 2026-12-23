@@ -27,6 +27,7 @@ tags: [interface, persistence]
 | `ResultNoteStore` | People's comments and outcome overrides on eval results (results stay unchanged) |
 | `CaseProposalStore` | Suggested dataset cases waiting for a person; a pending one is decided once (approve or reject) |
 | `ReviewAssignmentStore` | Which reviewers are asked to label which review items (several per item to measure agreement) |
+| `EmbeddingCacheStore` | Provider embedding vectors keyed by embedder and text hash (text not stored), so re-indexing does not pay twice |
 | `MonitorStore` | Live-scoring monitors per agent and the scores of sampled production calls |
 | `SecretStore` | Encrypted secrets (ciphertext only; the key stays in the server) |
 | `RetentionStore` | Counting and purging old traces and experiments |
