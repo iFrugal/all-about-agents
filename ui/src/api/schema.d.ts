@@ -933,6 +933,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews/agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far reviewers agree with each other on items several of them labeled */
+        get: operations["agreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give open review items to named reviewers, least-loaded first */
+        post: operations["assign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the review items given to you that you have not labeled yet */
+        get: operations["mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reviews/{id}": {
         parameters: {
             query?: never;
@@ -1327,6 +1378,14 @@ export interface components {
         ApproveRequest: {
             /** @description Any JSON value */
             proposedCase: unknown;
+        };
+        AssignRequest: {
+            judgeKey?: string | null;
+            /** Format: int32 */
+            limit?: number | null;
+            /** Format: int32 */
+            perItem?: number | null;
+            reviewers: string[];
         };
         AttributionResult: {
             externalEvidence: string[];
@@ -1875,6 +1934,12 @@ export interface components {
             /** Format: int32 */
             topK?: number | null;
         };
+        ReviewAssigned: {
+            /** Format: int32 */
+            assigned: number;
+            /** Format: int32 */
+            items: number;
+        };
         ReviewCalibration: {
             /** Format: double */
             accuracy: number;
@@ -1900,6 +1965,13 @@ export interface components {
             output: unknown;
             toolCalls: components["schemas"]["ToolCall"][];
         };
+        ReviewDisagreement: {
+            caseId: string;
+            failedBy: string[];
+            itemId: string;
+            passedBy: string[];
+            scorer: string;
+        };
         ReviewItem: {
             caseId: string;
             experimentId: string;
@@ -1921,6 +1993,29 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             humanPass: boolean;
+        };
+        ReviewPairAgreement: {
+            a: string;
+            /** Format: double */
+            agreement: number;
+            b: string;
+            /** Format: double */
+            kappa: number;
+            /** Format: int32 */
+            n: number;
+        };
+        ReviewReport: {
+            /** Format: double */
+            agreement: number | null;
+            assignedTo: {
+                [key: string]: number;
+            };
+            disagreements: components["schemas"]["ReviewDisagreement"][];
+            /** Format: double */
+            fleissKappa: number | null;
+            /** Format: int32 */
+            items: number;
+            pairs: components["schemas"]["ReviewPairAgreement"][];
         };
         Revoked: {
             revoked: string;
@@ -4393,6 +4488,101 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Enqueued"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    agreement: {
+        parameters: {
+            query?: {
+                judgeKey?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewAssigned"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewItem"][];
                 };
             };
             /** @description Error */

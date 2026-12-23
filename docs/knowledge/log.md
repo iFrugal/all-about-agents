@@ -5,6 +5,7 @@
 * 2026-12-23 - Subagents: traces made in evals are marked, untrusted content stays untrusted below the caller, and side effects count through every level.
 * 2026-12-23 - Failure clusters keep cases that a scorer could not check apart from wrong answers, and leave advisory scorers out.
 * 2026-12-23 - A judge of an ensemble that failed is never a vote or a score of 0, and `all` with a missing judge is an error unless another one failed the output.
+* 2026-12-23 - Reviewer assignment and agreement (ReviewAssignmentStore, V19 review_assignments, ReviewAssignments, ReviewerController).
 * 2026-12-23 - Suite editing (SuiteFiles, /suites; admin only; command scorer, http target and env refs stay file-only).
 * 2026-12-23 - Subagents (runtime agentic.Subagent, AgenticAgent.CALLER, cycle and depth checks in AgentRuntime).
 * 2026-12-23 - Synthetic cases with human approval (CaseProposalStore, V18 case_proposals, CaseSuggestions, /dataset-suggestions).

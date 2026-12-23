@@ -16,3 +16,8 @@ A judge call that failed or stayed rate limited, or a reply without a verdict, i
 A recheck leaves errors out and counts them.
 It measures nothing when more than 20% of the labeled items errored, or when the errors leave fewer verdicts than a judge needs to gate (`agents.calibration.min-items`).
 Then no calibration is stored, no alert is raised, the judge keeps the right to gate that it had, and the check shows why in `lastError`.
+
+# Reviewers
+Items can be given to named reviewers (`POST /reviews/assign`, several per item).
+`GET /reviews/agreement` measures how far reviewers agree with each other (pairwise kappa, Fleiss' kappa, disagreements).
+Low agreement means that the labels a judge is calibrated against are themselves unreliable.
