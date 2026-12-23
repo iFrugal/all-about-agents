@@ -132,7 +132,7 @@ class EngineAndDriftTest {
         assertThat(summary.scorerErrors()).containsOnlyKeys("judge");
         assertThat(summary.scorerErrors().get("judge").errors()).isEqualTo(2);
         assertThat(summary.scorerErrors().get("judge").runs()).isEqualTo(2);
-        assertThat(summary.scorerErrors().get("judge").example()).startsWith("scorer failed: HTTP 400");
+        assertThat(summary.scorerErrors().get("judge").example()).startsWith("judge offline:offline-heuristic failed: HTTP 400");
     }
 
     @Test
