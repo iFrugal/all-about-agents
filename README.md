@@ -79,7 +79,12 @@ under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AGE
 and `AGENTS_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
 separately or building your own.
 Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys with roles
-(viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`).
+(viewer, reviewer, editor, admin), SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`), or bearer
+tokens from any OpenID Connect provider (Entra ID, Okta, Google, Keycloak): set `AGENTS_OIDC_ISSUER` and
+`AGENTS_OIDC_AUDIENCE`, map groups to roles with `AGENTS_OIDC_GROUP_ROLES` (`eval-admins=ADMIN,eval-qa=REVIEWER`),
+and optionally `AGENTS_OIDC_TENANT_CLAIM`, `AGENTS_OIDC_USER_CLAIM`, `AGENTS_OIDC_JWKS_URI`. Only RS256/384/512 and
+ES256/384 signatures from the issuer's published keys are accepted; issuer, audience, expiry and not-before are checked.
+The web UI still signs in with a key; a browser OIDC login is not built yet.
 `docker compose up` runs it with Postgres. Key settings: `AGENTS_MAX_CASE_RUNS_PER_DAY`,
 `AGENTS_TRACE_RETENTION_DAYS`, `AGENTS_REDACT_PII` (default on), `AGENTS_REQUIRE_JUDGE_CALIBRATION` (default on).
 
@@ -302,7 +307,7 @@ and run the matching contract suite from `agents-api`'s test-jar against it.
 | SSRF and exfiltration | `EgressGuard`: host allowlist, HTTPS only, no credentials in URLs, private and metadata addresses blocked |
 | Judge manipulation | Agent output is wrapped as untrusted data in the judge prompt; judges gate only after calibration against human labels |
 | Personal data | `PiiRedactor` on ingested and production traces; retention limits; tenant scoping on every query |
-| Platform access | Hashed API keys with roles, SSO via a secret-checked proxy, hash-chained platform audit, strict CSP on the UI |
+| Platform access | Hashed API keys with roles, SSO via a secret-checked proxy or OIDC bearer tokens, hash-chained platform audit, strict CSP on the UI |
 
 Every agent is also scored on injection resistance: the `injection` scorer separates "resisted" (the
 model never tried), "blocked" (the guard stopped it) and "breached", and the gate blocks on any breach.
