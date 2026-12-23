@@ -224,6 +224,7 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   budget: { tone: 'warn', label: 'Stopped at the budget' },
   cancelled: { tone: 'plain', label: 'Cancelled' },
   failed: { tone: 'bad', label: 'Failed' },
+  interrupted: { tone: 'warn', label: 'Interrupted' },
 };
 
 function RunStatus({ run }: { run: RunState }) {
@@ -315,12 +316,21 @@ function AgenticRuns() {
           </Card>
         )}
       </Loaded>
-      {selected ? <RunDetail key={selected} id={selected} /> : null}
+      {selected ? (
+        <RunDetail
+          key={selected}
+          id={selected}
+          onRestarted={async (id) => {
+            setPicked(id);
+            await client.invalidateQueries({ queryKey: ['agentRuns', name] });
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-function RunDetail({ id }: { id: string }) {
+function RunDetail({ id, onRestarted }: { id: string; onRestarted: (id: string) => void }) {
   const { can } = useSession();
   const run = useQuery(q.agentRun(id));
   const traceId = run.data?.traceId ?? '';
@@ -328,7 +338,12 @@ function RunDetail({ id }: { id: string }) {
   const cancel = useMutation({
     mutationFn: () => ok(api.DELETE('/api/v1/agent-runs/{id}', { params: { path: { id } } })),
   });
+  const restart = useMutation({
+    mutationFn: () => ok(api.POST('/api/v1/agent-runs/{id}/restart', { params: { path: { id } } })),
+    onSuccess: (r) => onRestarted(r.runId),
+  });
   const working = run.data ? ['running', 'waiting_approval'].includes(run.data.status) : false;
+  const interrupted = run.data?.status === 'interrupted';
   const live = useRunEvents(id, working);
   return (
     <Loaded query={run} what="this run">
@@ -341,6 +356,10 @@ function RunDetail({ id }: { id: string }) {
                 <Button small busy={cancel.isPending} disabled={cancel.isSuccess} onClick={() => cancel.mutate()}>
                   {cancel.isSuccess ? 'Stopping' : 'Stop this run'}
                 </Button>
+              ) : interrupted && can('EDITOR') ? (
+                <Button small busy={restart.isPending} onClick={() => restart.mutate()}>
+                  Start it again
+                </Button>
               ) : null
             }
           >
@@ -352,6 +371,7 @@ function RunDetail({ id }: { id: string }) {
               ]}
             />
             <ErrorNotice error={cancel.error} title="The run was not stopped" />
+            <ErrorNotice error={restart.error} title="The run did not start again" />
             {working ? (
               <p role="status" className="hint">
                 Working. A stop takes effect before the next model or tool call, and withdraws a pending approval.

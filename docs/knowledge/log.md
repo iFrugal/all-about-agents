@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Durable agentic runs (DurableRuns, V31 owner/heartbeat/task columns, RunStatus.INTERRUPTED, POST /agent-runs/{id}/restart).
 * 2026-12-23 - Embedding cache (EmbeddingCacheStore, V30 kb_embeddings, api.kb.CachingEmbedder). First migration after the V20-V29 range kept for other branches.
 * 2026-12-23 - Provider embeddings (providers.SpringAiEmbedder, agents.kb.embedder in HarnessDefaults).
 * 2026-12-23 - OIDC bearer sign-in (tenancy.OidcJwtIdentity behind BearerIdentity; JDK signature checks, no new dependency).

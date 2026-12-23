@@ -224,6 +224,20 @@ public class HarnessController {
         return agents.run(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    @Operation(summary = "Start an interrupted agentic run again from its task, as a new run")
+    @ApiResponse(responseCode = "202", description = "Started. Poll the new run for its result")
+    @PostMapping("/agent-runs/{id}/restart")
+    public ResponseEntity<RunStarted> restartAgentRun(HttpServletRequest req, @PathVariable String id) {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        try {
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(new RunStarted(agents.restart(p.tenant(), p.actor(), id), RunStatus.RUNNING.value()));
+        } catch (java.util.NoSuchElementException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
+    }
+
     @Operation(summary = "Ask an agentic run to stop")
     @DeleteMapping("/agent-runs/{id}")
     public CancelResult cancelAgentRun(HttpServletRequest req, @PathVariable String id) {

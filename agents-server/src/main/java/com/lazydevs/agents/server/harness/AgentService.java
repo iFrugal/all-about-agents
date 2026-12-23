@@ -90,6 +90,10 @@ public class AgentService {
         return runtime.start(tenant, actor, name, version, task, groups);
     }
 
+    public String restart(String tenant, String actor, String id) {
+        return runtime.restart(tenant, actor, id);
+    }
+
     public Optional<RunState> run(String tenant, String id) {
         return runtime.run(tenant, id).map(RunState::of);
     }

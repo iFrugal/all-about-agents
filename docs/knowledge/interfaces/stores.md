@@ -11,7 +11,7 @@ tags: [interface, persistence]
 |---|---|
 | `ResultStore` | Experiments, case results, baselines |
 | `TraceStore` | Ingested and production traces (redacted) |
-| `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus` |
+| `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus`, with owner heartbeats, `interruptStale` and `restart` for durable runs |
 | `ApprovalStore` | Approval requests: pending, approved, denied, expired, cancelled |
 | `KnowledgeBaseStore` | Knowledge base definitions |
 | `UsageStore` | Daily usage per tenant (runs, case runs, tokens, cost) |

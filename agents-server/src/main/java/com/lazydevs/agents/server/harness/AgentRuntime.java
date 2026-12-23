@@ -66,6 +66,12 @@ public class AgentRuntime {
     private final ApiAgentHooks hooks;
     private final com.lazydevs.agents.server.secrets.SecretVault vault;
     private final com.lazydevs.agents.server.online.OnlineEvals online;
+    private DurableRuns durable;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDurable(DurableRuns durable) {
+        this.durable = durable;
+    }
 
     public AgentRuntime(AgentCatalog catalog, KnowledgeBaseService kbs, PlatformTools platformTools, AgentRunStore runs, RunExecutor executor,
                         ApprovalHandler approvals, ApprovalInbox inbox, RunEvents events, TraceStore traces, Metering metering, PlatformAudit audit,
@@ -198,7 +204,7 @@ public class AgentRuntime {
         String agentRef = def.name() + "@" + def.version();
         // Build the agent before recording the run, so a bad definition fails the request instead of leaving a run.
         agentic(tenant, def, groups, ApprovalHandler.DENY_ALL);
-        runs.started(id, tenant, agentRef, actor);
+        runs.started(id, tenant, agentRef, actor, task, groups, durable == null ? "cli" : durable.owner());
         events.open(tenant, id);
         events.publish(id, "started", Json.object().put("agent", agentRef));
         audit.record(tenant, actor, "agent.run", agentRef, Json.object().put("run", id));
@@ -233,6 +239,19 @@ public class AgentRuntime {
 
     public List<RunState> runs(String tenant, String agent, int limit) {
         return runs.list(tenant, agent, limit);
+    }
+
+    /** Starts an interrupted run again, from its stored task, as a new run. */
+    public String restart(String tenant, String actor, String id) {
+        RunState state = runs.find(tenant, id).orElseThrow(() -> new java.util.NoSuchElementException("no run " + id));
+        if (state.status() != RunStatus.INTERRUPTED) {
+            throw new IllegalStateException("only an interrupted run can be started again; this one is " + state.status().value());
+        }
+        var again = runs.restart(tenant, id).orElseThrow(() -> new IllegalStateException("this run was started before runs kept their task, so it cannot be started again"));
+        int at = state.agent().lastIndexOf('@');
+        String newId = start(tenant, actor, state.agent().substring(0, at), state.agent().substring(at + 1), again.task(), again.groups());
+        audit.record(tenant, actor, "agent.restart", state.agent(), Json.object().put("run", id).put("newRun", newId));
+        return newId;
     }
 
     public boolean cancel(String tenant, String actor, String id) {
