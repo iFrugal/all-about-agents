@@ -198,6 +198,39 @@ class ProviderRegistryTest {
         assertThat(seen).hasSize(calls);
     }
 
+    static final String EMBEDDING = """
+            {"object":"list","model":"text-embedding-3-small","data":[{"object":"embedding","index":0,"embedding":[0.25,-0.5,1.0]}],
+             "usage":{"prompt_tokens":3,"total_tokens":3}}""";
+
+    @Test
+    void knowledgeBaseEmbeddingsComeFromOpenAiAndAzure() {
+        reply = EMBEDDING;
+        var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);
+        var registry = new ProviderRegistry(new ProviderProperties(List.of(cfg)), Map.of("LOCAL_KEY", "k-local")::get);
+        var e = SpringAiEmbedder.of(registry, "local:text-embedding-3-small", 3);
+        assertThat(e.id()).isEqualTo("local:text-embedding-3-small");
+        assertThat(e.embed("refund policy")).containsExactly(0.25f, -0.5f, 1.0f);
+        assertThat(seen.get(0).path()).isEqualTo("/v1/embeddings");
+        assertThat(seen.get(0).auth()).isEqualTo("Bearer k-local");
+        assertThat(seen.get(0).body()).contains("refund policy").contains("\"dimensions\":3");
+
+        Map<String, String> env = Map.of("AZURE_OPENAI_ENDPOINT", url(), "AZURE_OPENAI_API_KEY", "test-azure-key-123",
+                "AZURE_OPENAI_DEPLOYMENTS", "gpt5mini-prod,embed-small", "AZURE_OPENAI_API_VERSION", "2024-10-21");
+        var azure = new ProviderRegistry(new ProviderProperties(List.of()), env::get);
+        assertThat(SpringAiEmbedder.of(azure, "azure:embed-small", null).embed("x")).hasSize(3);
+        Seen s = seen.get(1);
+        assertThat(s.path()).isEqualTo("/openai/deployments/embed-small/embeddings");
+        assertThat(s.query()).contains("api-version=2024-10-21");
+        assertThat(s.apiKey()).isEqualTo("test-azure-key-123");
+
+        // The same checks as chat models: unknown provider, a model outside the allowed list, a provider without embeddings.
+        assertThatThrownBy(() -> SpringAiEmbedder.of(azure, "nope:m", null)).hasMessageContaining("unknown provider");
+        assertThatThrownBy(() -> SpringAiEmbedder.of(azure, "azure:other", null)).hasMessageContaining("allowed list");
+        var anthropic = new ProviderRegistry(new ProviderProperties(List.of(new ProviderConfig("claude", ProviderConfig.ANTHROPIC, null,
+                "ANTHROPIC_API_KEY", null, null, null, null, null))), Map.of("ANTHROPIC_API_KEY", "k")::get);
+        assertThatThrownBy(() -> SpringAiEmbedder.of(anthropic, "claude:any", null)).hasMessageContaining("no embedding models");
+    }
+
     @Test
     void anyOpenAiCompatibleServerIsConfigurationOnly() {
         var cfg = new ProviderConfig("local", ProviderConfig.COMPATIBLE, url() + "/v1", "LOCAL_KEY", null, null, null, null, null);

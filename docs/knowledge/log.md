@@ -1,5 +1,6 @@
 # Log
 
+* 2026-12-23 - Provider embeddings (providers.SpringAiEmbedder, agents.kb.embedder in HarnessDefaults).
 * 2026-12-23 - OIDC bearer sign-in (tenancy.OidcJwtIdentity behind BearerIdentity; JDK signature checks, no new dependency).
 * 2026-12-23 - Reviewer assignment and agreement (ReviewAssignmentStore, V19 review_assignments, ReviewAssignments, ReviewerController).
 * 2026-12-23 - Suite editing (SuiteFiles, /suites; admin only; command scorer, http target and env refs stay file-only).

@@ -89,8 +89,8 @@ public class ProviderRegistry {
         return k == null || k.isBlank() || "not-set".equals(k) ? "environment variable " + p.apiKeyEnv() + " is not set" : null;
     }
 
-    /** "{provider}:{model}" to a chat model. Throws with a clear reason when it cannot be served. */
-    public ChatModel chatModel(String modelId) {
+    /** The provider for "{provider}:{model}", after the same checks as a chat model: known, allowed model, credentials set. */
+    public ProviderConfig servable(String modelId) {
         int i = modelId == null ? -1 : modelId.indexOf(':');
         if (i <= 0 || i == modelId.length() - 1) throw new IllegalArgumentException("model ids look like provider:model, got '" + modelId + "'");
         String name = modelId.substring(0, i), model = modelId.substring(i + 1);
@@ -101,6 +101,18 @@ public class ProviderRegistry {
         }
         String problem = problem(p);
         if (problem != null) throw new IllegalStateException("provider " + name + ": " + problem);
+        return p;
+    }
+
+    /** The API key of a provider that uses one (read from its environment variable, never stored). */
+    String apiKey(ProviderConfig p) {
+        return env.apply(p.apiKeyEnv());
+    }
+
+    /** "{provider}:{model}" to a chat model. Throws with a clear reason when it cannot be served. */
+    public ChatModel chatModel(String modelId) {
+        ProviderConfig p = servable(modelId);
+        String model = modelId.substring(modelId.indexOf(':') + 1);
         return models.computeIfAbsent(modelId, x -> build(p, model));
     }
 

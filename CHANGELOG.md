@@ -4,6 +4,7 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Provider embeddings for knowledge bases (`agents.kb.embedder`, `SpringAiEmbedder`): OpenAI, compatible servers and Azure OpenAI.
 - OIDC sign-in from standard settings (issuer, audience, discovery or JWKS URI), tested against a local issuer.
 - Reviewer assignment and agreement between reviewers (`ReviewAssignmentStore`, V19, `/reviews/assign`, `/reviews/mine`, `/reviews/agreement`).
 - Edit eval suites in the UI (`SuiteFiles`, `/suites`), with version checks and no shell, HTTP-target or env access.

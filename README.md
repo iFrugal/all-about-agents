@@ -124,7 +124,10 @@ The web UI still signs in with a key; a browser OIDC login is not built yet.
 - **Router**: rules by tag and input size, ordered fallback on rate limits, timeouts and outages, circuit breakers;
   content-filter and auth errors are never retried elsewhere.
 - **Knowledge base**: `PUT /knowledge-bases/<name>` from a workspace folder; BM25, vector or hybrid (RRF) with
-  per-document access groups. The offline embedder is a stand-in; plug a provider embedding model into `Embedder`.
+  per-document access groups. Vectors come from the offline hashing embedder by default (matches shared words only);
+  set `AGENTS_KB_EMBEDDER` to a provider embedding model such as `azure:text-embedding-3-small` or
+  `openai:text-embedding-3-large` (optionally `AGENTS_KB_EMBEDDING_DIMENSIONS`) for real semantic search. OpenAI,
+  OpenAI-compatible and Azure OpenAI providers serve embeddings; knowledge-base text is then sent to that provider.
 - **Database tools** (`agents-tools-read-easy`): define a query in YAML with
   [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
   "Database tools" below.
