@@ -23,6 +23,8 @@ import com.lazydevs.agents.api.contract.EvalRunStoreContract;
 import com.lazydevs.agents.api.contract.JudgeCheckStoreContract;
 import com.lazydevs.agents.api.contract.ResultNoteStoreContract;
 import com.lazydevs.agents.api.contract.CaseProposalStoreContract;
+import com.lazydevs.agents.api.contract.ReviewAssignmentStoreContract;
+import com.lazydevs.agents.api.store.ReviewAssignmentStore;
 import com.lazydevs.agents.api.store.CaseProposalStore;
 import com.lazydevs.agents.api.contract.SecretStoreContract;
 import com.lazydevs.agents.api.contract.ReleaseStoreContract;
@@ -178,6 +180,11 @@ class JdbcStoresContractTest {
     @Nested
     class ResultNotes extends ResultNoteStoreContract {
         @Override protected ResultNoteStore newStore() { return new JdbcResultNoteStore(freshDatabase()); }
+    }
+
+    @Nested
+    class ReviewAssignments extends ReviewAssignmentStoreContract {
+        @Override protected ReviewAssignmentStore newStore() { return new JdbcReviewAssignmentStore(freshDatabase()); }
     }
 
     @Nested

@@ -2657,6 +2657,121 @@
         "summary" : "Queue LLM judge verdicts for human review"
       }
     },
+    "/api/v1/reviews/agreement" : {
+      "get" : {
+        "operationId" : "agreement",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "judgeKey",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewReport"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "How far reviewers agree with each other on items several of them labeled"
+      }
+    },
+    "/api/v1/reviews/assign" : {
+      "post" : {
+        "operationId" : "assign",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewAssigned"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Give open review items to named reviewers, least-loaded first"
+      }
+    },
+    "/api/v1/reviews/mine" : {
+      "get" : {
+        "operationId" : "mine",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReviewItem"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the review items given to you that you have not labeled yet"
+      }
+    },
     "/api/v1/reviews/{id}" : {
       "get" : {
         "operationId" : "getReview",
@@ -3734,6 +3849,28 @@
           }
         },
         "required" : [ "proposedCase" ]
+      },
+      "AssignRequest" : {
+        "properties" : {
+          "judgeKey" : {
+            "type" : [ "string", "null" ]
+          },
+          "limit" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "perItem" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "reviewers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "reviewers" ]
       },
       "AttributionResult" : {
         "properties" : {
@@ -5213,6 +5350,19 @@
         },
         "required" : [ "knowledgeBase" ]
       },
+      "ReviewAssigned" : {
+        "properties" : {
+          "assigned" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "assigned", "items" ]
+      },
       "ReviewCalibration" : {
         "properties" : {
           "accuracy" : {
@@ -5279,6 +5429,32 @@
         },
         "required" : [ "endState", "input", "item", "judge", "labels", "output", "toolCalls" ]
       },
+      "ReviewDisagreement" : {
+        "properties" : {
+          "caseId" : {
+            "type" : "string"
+          },
+          "failedBy" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "passedBy" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "scorer" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "caseId", "failedBy", "itemId", "passedBy", "scorer" ]
+      },
       "ReviewItem" : {
         "properties" : {
           "caseId" : {
@@ -5336,6 +5512,65 @@
           }
         },
         "required" : [ "actor", "comment", "createdAt", "humanPass" ]
+      },
+      "ReviewPairAgreement" : {
+        "properties" : {
+          "a" : {
+            "type" : "string"
+          },
+          "agreement" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "b" : {
+            "type" : "string"
+          },
+          "kappa" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "n" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "a", "agreement", "b", "kappa", "n" ]
+      },
+      "ReviewReport" : {
+        "properties" : {
+          "agreement" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "assignedTo" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "disagreements" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewDisagreement"
+            }
+          },
+          "fleissKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pairs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewPairAgreement"
+            }
+          }
+        },
+        "required" : [ "agreement", "assignedTo", "disagreements", "fleissKappa", "items", "pairs" ]
       },
       "Revoked" : {
         "properties" : {

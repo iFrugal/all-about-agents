@@ -72,7 +72,8 @@ public class OpenApiConfig {
             Map.entry("NoteRequest", List.of("caseId")),
             Map.entry("JudgeCheckRequest", List.of("config", "scorer", "cron")),
             Map.entry("SuggestRequest", List.of("dataset", "generator")),
-            Map.entry("SuiteSave", List.of("path", "yaml")));
+            Map.entry("SuiteSave", List.of("path", "yaml")),
+            Map.entry("AssignRequest", List.of("reviewers")));
 
     /** Response properties that can be null, as Schema.property. Optional properties of sent schemas are nullable too. */
     static final Set<String> NULLABLE = Set.of(
@@ -104,7 +105,7 @@ public class OpenApiConfig {
             "JudgeCheckView.lastRunAt", "JudgeCheckView.lastKappa", "JudgeCheckView.lastError",
             "JudgeCheckRun.previousKappa", "JudgeCheckRun.headline", "JudgeCheckRun.alertId", "FailureCluster.reason",
             "SuggestionView.source", "SuggestionView.guidance", "SuggestionView.createdAt", "SuggestionView.decidedBy",
-            "SuggestionView.decidedAt", "SuggestionView.note");
+            "SuggestionView.decidedAt", "SuggestionView.note", "ReviewReport.agreement", "ReviewReport.fleissKappa");
 
     /** What a nested type's name is prefixed with. Without this, records such as Row or Result would collide. */
     private static final Map<String, String> PREFIX = Map.ofEntries(
@@ -113,7 +114,8 @@ public class OpenApiConfig {
             Map.entry("ApiKeyService", "ApiKey"), Map.entry("ProviderRegistry", "Provider"), Map.entry("PlatformAudit", "Audit"),
             Map.entry("ApiAgent", "Invoke"), Map.entry("RouteSpec", "Route"), Map.entry("McpServers", "Mcp"), Map.entry("OnlineEvals", "Online"),
             Map.entry("FailureClusters", "Failure"),
-            Map.entry("SuiteFiles", "Suite"));
+            Map.entry("SuiteFiles", "Suite"),
+            Map.entry("ReviewAssignments", "Review"));
 
     private static final String ANY = "Any JSON value";
 

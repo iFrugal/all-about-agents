@@ -107,6 +107,14 @@ export const q = {
       queryFn: () => ok(api.GET('/api/v1/runs/{jobId}', { params: { path: { jobId } } })),
       refetchInterval: (query) => (query.state.data?.status === 'running' && !query.state.error ? 1500 : false),
     }),
+  myReviews: queryOptions({
+    queryKey: ['reviews', 'mine'],
+    queryFn: () => ok(api.GET('/api/v1/reviews/mine', { params: { query: { limit: 200 } } })),
+  }),
+  reviewerAgreement: queryOptions({
+    queryKey: ['reviews', 'agreement'],
+    queryFn: () => ok(api.GET('/api/v1/reviews/agreement')),
+  }),
   reviews: (status: string) =>
     queryOptions({
       queryKey: ['reviews', status],

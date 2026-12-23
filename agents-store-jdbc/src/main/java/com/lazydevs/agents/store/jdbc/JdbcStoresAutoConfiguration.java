@@ -23,6 +23,7 @@ import com.lazydevs.agents.api.store.EvalRunStore;
 import com.lazydevs.agents.api.store.JudgeCheckStore;
 import com.lazydevs.agents.api.store.ResultNoteStore;
 import com.lazydevs.agents.api.store.CaseProposalStore;
+import com.lazydevs.agents.api.store.ReviewAssignmentStore;
 import com.lazydevs.agents.api.store.SecretStore;
 import com.lazydevs.agents.api.store.ReleaseStore;
 import com.lazydevs.agents.api.store.UsageStore;
@@ -122,6 +123,12 @@ public class JdbcStoresAutoConfiguration {
     @ConditionalOnMissingBean
     CaseProposalStore caseProposalStore(JdbcClient jdbc) {
         return new JdbcCaseProposalStore(jdbc);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ReviewAssignmentStore reviewAssignmentStore(JdbcClient jdbc) {
+        return new JdbcReviewAssignmentStore(jdbc);
     }
 
     @Bean

@@ -143,6 +143,9 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
   Values are bound to their tenant and name, can never be read back (`GET /secrets` lists names), and are removed
   from traces and answers once used. Tool and MCP headers take `secret://<name>` or an environment variable name.
   Without the key, secrets are off and environment variables still work.
+- **Reviewer assignment and agreement**: `POST /reviews/assign` gives review items to named reviewers (their key
+  names), `perItem` of them per item, least-loaded first; `GET /reviews/mine` is a reviewer's own queue, and
+  `GET /reviews/agreement` reports pairwise agreement and kappa, Fleiss' kappa and the items people disagree on.
 - **Edit suites in the UI**: `GET /suites/source?path=` and `PUT /suites` (admin; the workspace is shared by every
   tenant). A save names the version it replaces (`baseHash`), so concurrent edits get 409 instead of overwriting.
   Suites saved this way are checked like any config and may not use the `command` scorer, the `http` target or

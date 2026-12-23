@@ -386,3 +386,15 @@ test('creates and edits an eval suite in the browser', async ({ page }) => {
   await page.goto('/evals');
   await expect(page.getByRole('link', { name: 'Open greeting-suite.yaml' })).toBeVisible();
 });
+
+test('gives review items to several reviewers and shows their agreement', async ({ page }) => {
+  await signIn(page, '/reviews');
+  await page.getByLabel('Reviewers', { exact: true }).fill('reviewer-a, reviewer-b');
+  await page.getByLabel('Reviewers per item').fill('2');
+  await page.getByRole('button', { name: 'Give out items' }).click();
+  await expect(page.getByText(/\d+ assignments/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agreement between reviewers' })).toBeVisible();
+  await page.getByRole('button', { name: 'Given to me' }).click();
+  await expect(page.getByText('Nothing given to you')).toBeVisible();
+  await expectAccessible(page);
+});
