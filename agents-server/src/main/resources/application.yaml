@@ -67,6 +67,27 @@ agents:
     # Single sign-on through an authenticating proxy. Off unless a secret (24+ chars) is set.
     proxy-secret: ${AGENTS_SSO_PROXY_SECRET:}
     group-roles: ${AGENTS_SSO_GROUP_ROLES:}
+  oidc:
+    # Sign-in with an OpenID Connect provider (Entra ID, Okta, Keycloak...). Off unless an issuer is set, which then
+    # needs an audience and group-roles ("eval-admins=ADMIN,eval-qa=REVIEWER"). An account without a role gets no access.
+    issuer: ${AGENTS_OIDC_ISSUER:}
+    audience: ${AGENTS_OIDC_AUDIENCE:}
+    group-roles: ${AGENTS_OIDC_GROUP_ROLES:}
+    groups-claim: ${AGENTS_OIDC_GROUPS_CLAIM:groups}
+    user-claim: ${AGENTS_OIDC_USER_CLAIM:preferred_username}
+    # Claim that names the tenant. Empty: everyone belongs to the tenant "default".
+    tenant-claim: ${AGENTS_OIDC_TENANT_CLAIM:}
+    # Empty: found through the issuer's discovery document.
+    jwks-uri: ${AGENTS_OIDC_JWKS_URI:}
+    clock-skew: ${AGENTS_OIDC_CLOCK_SKEW:PT60S}
+    # Sign-in button in the web UI: the id of a public browser client (no secret). Empty: only the API accepts tokens.
+    client-id: ${AGENTS_OIDC_CLIENT_ID:}
+    scopes: ${AGENTS_OIDC_SCOPES:openid profile offline_access}
+    # The button says "Sign in with ...".
+    provider-name: ${AGENTS_OIDC_PROVIDER_NAME:single sign-on}
+    # Other origins (https://token.example.com, comma separated) the browser needs, when the provider's endpoints are
+    # not all on the issuer's host.
+    connect-origins: ${AGENTS_OIDC_CONNECT_ORIGINS:}
   calibration:
     # LLM judges below this agreement with human labels (or never measured) report but do not gate.
     kappa-threshold: 0.7
