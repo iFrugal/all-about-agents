@@ -5,10 +5,12 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.lazydevs.agents.api.health.HealthCheck;
 import com.lazydevs.agents.api.store.AgentRunStore;
 import com.lazydevs.agents.api.store.ApiKeyStore;
 import com.lazydevs.agents.api.store.ApprovalStore;
@@ -184,5 +186,12 @@ public class JdbcStoresAutoConfiguration {
     @ConditionalOnMissingBean
     RetentionStore retentionStore(JdbcClient jdbc, PlatformTransactionManager txm) {
         return new JdbcRetentionStore(jdbc, new TransactionTemplate(txm));
+    }
+
+    /** By name, not by type: an application's other health checks are reported next to this one and do not replace it. */
+    @Bean
+    @ConditionalOnMissingBean(name = "databaseHealthCheck")
+    HealthCheck databaseHealthCheck(JdbcTemplate jdbc) {
+        return new JdbcHealthCheck(jdbc);
     }
 }

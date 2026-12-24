@@ -88,6 +88,19 @@ The web UI still signs in with a key; a browser OIDC login is not built yet.
 `docker compose up` runs it with Postgres. Key settings: `AGENTS_MAX_CASE_RUNS_PER_DAY`,
 `AGENTS_TRACE_RETENTION_DAYS`, `AGENTS_REDACT_PII` (default on), `AGENTS_REQUIRE_JUDGE_CALIBRATION` (default on).
 
+### Health checks
+
+| Endpoint | Answer | Use it for |
+| --- | --- | --- |
+| `GET /health` (also `/healthz`) | 200 `{"status":"up","checks":{"database":"up"}}`, or 503 with `"down"` | Readiness: load balancers, deploy checks, monitoring |
+| `GET /health/live` | 200 `{"status":"up"}` while the process answers | Liveness: whether to restart the container |
+
+Do not use `/health` for liveness: restarting the server does not fix a stopped database.
+Both work without credentials, with the UI on or off, and say nothing beyond up or down; the reason is in the server log.
+`/health` answers within about 3 seconds, so give the probe a timeout of 5, and a change can take 2 seconds longer to show
+because results are reused. To add a check, declare a `HealthCheck` bean; one named `databaseHealthCheck` replaces the
+database check.
+
 ## Harness
 
 - **API mode**: `POST /api/v1/agents` with `{"kind":"api","api":{name, version, instructions, outputSchema, route, retrieval}}`,

@@ -9,3 +9,4 @@
 * [ToolProvider](tool-provider.md) - Platform-level tools an administrator offers to agents, such as Read-Easy database lookups.
 * [ApprovalHandler](approval-handler.md) - Decides whether a tool call that needs a person may proceed.
 * [ApiAgentHook](api-agent-hook.md) - Server code that runs before and after an API-mode agent's model call, for agents that name it.
+* [HealthCheck](health-check.md) - Something the server cannot work without, reported by `GET /health`; the database check is the default.
