@@ -37,7 +37,11 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
-        <configuration><mainClass>com.lazydevs.agents.server.AllAboutAgentsApplication</mainClass></configuration>
+        <configuration>
+          <mainClass>com.lazydevs.agents.server.AllAboutAgentsApplication</mainClass>
+          <!-- Install the plain jar, which other projects can compile against. The runnable one stays in target/. -->
+          <attach>false</attach>
+        </configuration>
       </plugin>
     </plugins>
   </build>
