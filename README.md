@@ -143,6 +143,19 @@ answers with AADSTS90009, write the scope with the bare id instead: `<client-id>
 Microsoft ends the browser's refresh tokens 24 hours after sign-in. People then click the button again, usually without
 typing a password. The `preferred_username` claim comes with the `profile` scope.
 
+### Health checks
+
+| Endpoint | Answer | Use it for |
+| --- | --- | --- |
+| `GET /health` (also `/healthz`) | 200 `{"status":"up","checks":{"database":"up"}}`, or 503 with `"down"` | Readiness: load balancers, deploy checks, monitoring |
+| `GET /health/live` | 200 `{"status":"up"}` while the process answers | Liveness: whether to restart the container |
+
+Do not use `/health` for liveness: restarting the server does not fix a stopped database.
+Both work without credentials, with the UI on or off, and say nothing beyond up or down; the reason is in the server log.
+`/health` answers within about 3 seconds, so give the probe a timeout of 5, and a change can take 2 seconds longer to show
+because results are reused. To add a check, declare a `HealthCheck` bean; one named `databaseHealthCheck` replaces the
+database check.
+
 ## Harness
 
 - **API mode**: `POST /api/v1/agents` with `{"kind":"api","api":{name, version, instructions, outputSchema, route, retrieval}}`,

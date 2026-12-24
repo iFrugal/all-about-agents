@@ -54,8 +54,9 @@ public class WebConfig {
                         protected Resource getResource(String path, Resource location) throws IOException {
                             Resource file = super.getResource(path, location);
                             if (file != null) return file;
-                            // Page URLs such as /agents/claims-intake are routes inside the UI. API paths and missing files stay 404.
-                            boolean page = !path.startsWith("api/") && !path.substring(path.lastIndexOf('/') + 1).contains(".");
+                            // Page URLs such as /agents/claims-intake are routes inside the UI. API paths, missing
+                            // files and mistyped probes, which must not look healthy, stay 404.
+                            boolean page = !path.startsWith("api/") && !path.matches("healthz?(/.*)?") && !path.substring(path.lastIndexOf('/') + 1).contains(".");
                             return page && INDEX.exists() ? INDEX : null;
                         }
                     });
