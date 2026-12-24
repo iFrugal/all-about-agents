@@ -15,4 +15,5 @@ tags: [decision, security]
 | Supply chain (tools) | External MCP tools are offered only as approved; changed definitions wait for approval; poisoned descriptions are blocked |
 | Output handling, SSRF | `OutputSanitizer`; `EgressGuard` (HTTPS, host allowlist, private addresses blocked) |
 | Cascading failures | Budgets, timeouts, circuit breakers, [LLM rate limits](../interfaces/llm-rate-limiter.md) |
+| Sign-in | [Sign-in flow](../flows/sign-in.md): PKCE without a client secret, tokens in the tab's session storage only, no default role, `connect-src` opened for the provider's origins and nothing else |
 | Rogue agents, platform access | Hash-chained audit; hashed API keys with roles; tenant scoping on every query |

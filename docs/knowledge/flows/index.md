@@ -1,4 +1,5 @@
 # Flows
+* [Sign-in](sign-in.md) - From the sign-in button to a role: the provider, the code exchange in the browser, and the token checks on the server.
 * [Agentic run](agentic-run.md) - From POST /agents/{name}/runs to a finished run with a trace, live events and audit.
 * [API-mode invoke](api-invoke.md) - One structured call: caller data in, schema-validated output out, optionally streamed.
 * [Approval](approval.md) - A tool call that needs a person pauses its run until someone approves, denies, or it expires.

@@ -12,5 +12,8 @@ tags: [module, server]
 - Platform services: `EvalService`, `Metering`, `Retention`, `ReviewService`, `CanaryService`, `AlertSink`, `ApiKeyService`, `PlatformAudit`. All reach the database through [stores](../interfaces/stores.md).
 - `ArchitectureTest` (ArchUnit) enforcing the layering.
 
+- Identity (`tenancy`): `ApiTokenFilter` tries the bootstrap token, `ApiKeyService`, then every `BearerIdentity` (`OidcJwtIdentity`); without an `Authorization` header, every `IdentityProvider` (`ProxySsoIdentity`). A valid sign-in without a role is `NoRoleException`, answered with 403. See [sign-in](../flows/sign-in.md).
+- UI hosting: `WebConfig` (static files), `UiHeadersFilter` (content policy), `UiConfigController` (`/config.json`, public values only). `BrowserSignIn` holds the browser client's settings for both.
+
 # Depends on
 Every library module through interfaces; implementations come from the [starter](agents-spring-boot-starter.md).

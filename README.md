@@ -79,14 +79,67 @@ under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AGE
 and `AGENTS_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
 separately or building your own.
 Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys with roles
-(viewer, reviewer, editor, admin), SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`), or bearer
-tokens from any OpenID Connect provider (Entra ID, Okta, Google, Keycloak): set `AGENTS_OIDC_ISSUER` and
-`AGENTS_OIDC_AUDIENCE`, map groups to roles with `AGENTS_OIDC_GROUP_ROLES` (`eval-admins=ADMIN,eval-qa=REVIEWER`),
-and optionally `AGENTS_OIDC_TENANT_CLAIM`, `AGENTS_OIDC_USER_CLAIM`, `AGENTS_OIDC_JWKS_URI`. Only RS256/384/512 and
-ES256/384 signatures from the issuer's published keys are accepted; issuer, audience, expiry and not-before are checked.
-The web UI still signs in with a key; a browser OIDC login is not built yet.
+(viewer, reviewer, editor, admin), SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`), or
+[sign-in with an OpenID Connect provider](#sign-in-with-an-openid-connect-provider), for the web UI and for API clients.
 `docker compose up` runs it with Postgres. Key settings: `AGENTS_MAX_CASE_RUNS_PER_DAY`,
 `AGENTS_TRACE_RETENTION_DAYS`, `AGENTS_REDACT_PII` (default on), `AGENTS_REQUIRE_JUDGE_CALIBRATION` (default on).
+
+### Sign-in with an OpenID Connect provider
+
+The API accepts access tokens of the provider as bearer tokens, and the web UI gets a "Sign in with ..." button beside
+the API key form. The provider must issue its access tokens as JWTs for your audience.
+
+| Setting | Meaning |
+| --- | --- |
+| `AGENTS_OIDC_ISSUER`, `AGENTS_OIDC_AUDIENCE` | The provider, and the `aud` its tokens carry for this server |
+| `AGENTS_OIDC_GROUP_ROLES` | Who gets in, and as what: `eval-admins=ADMIN,eval-qa=REVIEWER`. Required, and a mistake in it stops the server |
+| `AGENTS_OIDC_GROUPS_CLAIM` | The claim with those names (default `groups`), a list or a single string |
+| `AGENTS_OIDC_USER_CLAIM` | The person's name in the UI and the audit log (default `preferred_username`) |
+| `AGENTS_OIDC_TENANT_CLAIM`, `AGENTS_OIDC_JWKS_URI`, `AGENTS_OIDC_CLOCK_SKEW` | Optional: tenant per person, address of the signing keys, tolerated clock difference (default 60 seconds) |
+| `AGENTS_OIDC_CLIENT_ID` | A public browser client, without a secret. Leave it out for no button: then only the API accepts tokens |
+| `AGENTS_OIDC_SCOPES` | Default `openid profile offline_access`. Add the scope that makes the provider issue a token for your audience |
+| `AGENTS_OIDC_PROVIDER_NAME` | The button's text, such as `Microsoft` (default `single sign-on`) |
+| `AGENTS_OIDC_CONNECT_ORIGINS` | Extra origins the browser may call, when the token endpoint is on another host than the issuer |
+
+- An account without a mapped role is refused with 403 and a plain message. Nobody gets a default role.
+- Without the user claim the person is known by `email`, else by `sub`. The `sub` is often an opaque id, and that is then
+  the name that the UI and the audit log show.
+- Only RS256/384/512 and ES256/384 signatures from the issuer's published keys are accepted; issuer, audience, expiry and
+  not-before are checked. If the issuer cannot be reached, the last keys stay in use for up to 24 hours.
+- The browser uses the authorization code flow with PKCE and keeps the tokens in the tab's session storage. It needs
+  https, except on `localhost` and `127.0.0.1`. Sign out does not sign the person out of the provider.
+- A role that is taken away counts from the next access token on, so within the lifetime of the current one.
+
+#### Microsoft Entra ID
+
+This is tested with a local OpenID Connect provider, and not yet with a real Microsoft tenant. The steps follow
+Microsoft's documentation as of December 2026.
+
+1. **App registrations > New registration**, one app for the UI and the API, for accounts in your directory only. Under
+   **Authentication**, add the platform **Single-page application** with the redirect URI
+   `https://<host>/sign-in/callback`. Another platform type makes Microsoft refuse the browser's token request.
+2. **Expose an API**: keep the proposed Application ID URI `api://<client-id>` and add a scope, for example `access`.
+3. **Manifest**: set `requestedAccessTokenVersion` to `2` (in the `api` block). `null` and `1` give version 1 tokens,
+   whose issuer, and possibly audience, differ from the settings below, so they are refused.
+4. **App roles**: create roles for **Users/Groups**, for example with the values `Agents.Admin` and `Agents.Viewer`.
+5. **Enterprise apps > your app > Users and groups**: assign people to a role. Assigning groups needs Entra ID P1 or P2,
+   and members of nested groups are not included.
+6. **Enterprise apps > your app > Properties**: set **Assignment required** to **Yes**. People can then no longer consent
+   for themselves, so grant tenant-wide admin consent to the app. Global Administrators can sign in without an
+   assignment, but without a role this server refuses them too.
+
+```bash
+AGENTS_OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
+AGENTS_OIDC_AUDIENCE=<client-id>
+AGENTS_OIDC_CLIENT_ID=<client-id>
+AGENTS_OIDC_PROVIDER_NAME=Microsoft
+AGENTS_OIDC_GROUPS_CLAIM=roles
+AGENTS_OIDC_GROUP_ROLES=Agents.Admin=ADMIN,Agents.Viewer=VIEWER
+AGENTS_OIDC_SCOPES="openid profile offline_access api://<client-id>/access"
+```
+
+Microsoft ends the browser's refresh tokens 24 hours after sign-in. People then click the button again, usually without
+typing a password. The `preferred_username` claim comes with the `profile` scope.
 
 ## Harness
 

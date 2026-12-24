@@ -21,6 +21,27 @@ Run `./mvnw -DskipTests -Dgpg.skip=true package` first. `E2E_BROWSER=/path/to/ch
   `{"apiBaseUrl": "https://agents-api.example.com"}` in `config.json`, which is read at startup, so one build works
   everywhere. Set `AGENTS_CORS_ORIGINS=https://ui.example.com` on the server.
 
+`config.json` holds public values only. The server writes its own from `AGENTS_OIDC_*`; the file in `public/` is for a
+UI on its own host, which can offer sign-in with an OpenID Connect provider with the same block:
+
+```json
+{
+  "apiBaseUrl": "https://agents-api.example.com",
+  "signIn": {
+    "issuer": "https://login.example.com",
+    "clientId": "public-browser-client",
+    "scopes": "openid profile offline_access",
+    "providerName": "Example ID"
+  }
+}
+```
+
+## Links from other apps
+
+`/sign-in?sso&to=/agents/claims-intake` signs people in with the provider without a click and opens that page. Someone
+who is signed in already goes straight to it. `to` takes pages of this UI only. After a failure or a sign-out nothing
+starts by itself.
+
 ## Building your own UI
 
 The contract is [docs/openapi/v1.json](../docs/openapi/v1.json), also served at `/api/v1/openapi.json`. A test
@@ -34,7 +55,9 @@ cd ui && npm run api:types
 ## Rules the code keeps
 
 - Traces, tool results and judge reasons are untrusted, so they are rendered as text. Lint refuses raw HTML.
-- The API key stays in the tab's session storage. Unsaved agent edits stay in local storage until saved, discarded
+- The API key, or the tokens of a sign-in, stay in the tab's session storage and are gone when it closes. Sign out
+  removes them here and leaves the person signed in to the provider. Unsaved agent edits stay in local storage until saved, discarded
   or signed out, and hold names of environment variables, never secrets.
 - The server decides what a role may do. The UI only hides what would be refused.
-- The server's content policy allows no inline scripts or styles, so nothing may add any.
+- Every request and event stream gets its token from `session.token()`, which renews one that is about to expire.
+- The server's content policy allows no inline scripts, styles or frames, so nothing may add any.
