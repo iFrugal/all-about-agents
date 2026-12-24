@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { api, ApiError, apiOrigin, message, ok, session } from '../../api/client';
+import { api, ApiError, message, ok, openStream } from '../../api/client';
 import { q } from '../../api/queries';
 import type { InvokeResult, RunState } from '../../api/types';
 import { useSession } from '../../app/session';
@@ -26,7 +26,6 @@ import {
 import { kindOf } from '../../lib/agent';
 import { count, cost, text, when } from '../../lib/format';
 import { unparsed } from '../../lib/schema';
-import { stream } from '../../lib/sse';
 import { AgentPage, useAgent } from './workspace';
 
 export function RunsPage() {
@@ -72,9 +71,8 @@ async function invoke(
   let result: InvokeResult | undefined;
   let failure: ApiError | undefined;
   try {
-    await stream(`${apiOrigin}/api/v1/agents/${encodeURIComponent(name)}/invoke/stream`, {
+    await openStream(`/api/v1/agents/${encodeURIComponent(name)}/invoke/stream`, {
       method: 'POST',
-      token: session.get(),
       body: { prompt, data, groups },
       onEvent: (e) => {
         const d = (typeof e.data === 'object' && e.data !== null ? e.data : {}) as Record<string, unknown>;

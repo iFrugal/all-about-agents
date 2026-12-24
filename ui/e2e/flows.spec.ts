@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { expectAccessible, get, KEY, signIn } from './helpers';
 
 test('signs in with a key, returns to the page that was asked for, and signs out', async ({ page }) => {
+  // As on a server without an identity provider. signin.spec.ts has the rest.
+  await page.route('**/config.json', (r) => r.fulfill({ json: { apiBaseUrl: '' } }));
   await page.goto('/drift');
   await expect(page).toHaveURL(/sign-in/);
   await expectAccessible(page);

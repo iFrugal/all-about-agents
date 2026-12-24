@@ -1,7 +1,7 @@
 /**
  * The server the browser tests run against: the real jar with a throwaway home and workspace, seeded through the
  * public API. Models are SIMULATED: the retail demo agent has its own simulated provider, and "stub" below is a small
- * OpenAI-compatible server with canned answers. It never leaves this machine and needs no provider key.
+ * OpenAI-compatible server with canned answers. People sign in with a key or with the provider in oidc.mjs. It never leaves this machine and needs no provider key.
  *
  * "node e2e/server.mjs" also works by hand, to click around with data. It prints the address and the admin key.
  */
@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { CLIENT_ID, startProvider } from './oidc.mjs';
 
 const PORT = Number(process.env.E2E_PORT ?? 18787);
 const KEY = process.env.E2E_KEY ?? 'e2e-admin-token-for-this-machine-only';
@@ -185,8 +186,16 @@ writeFileSync(
 
 // ---- the server ----
 
+const issuer = await startProvider(PORT + 3, BASE);
+
 const env = {
   ...process.env,
+  AGENTS_OIDC_ISSUER: issuer,
+  AGENTS_OIDC_AUDIENCE: CLIENT_ID,
+  AGENTS_OIDC_CLIENT_ID: CLIENT_ID,
+  AGENTS_OIDC_PROVIDER_NAME: 'Test ID',
+  AGENTS_OIDC_GROUPS_CLAIM: 'roles',
+  AGENTS_OIDC_GROUP_ROLES: 'Agents.Admin=ADMIN,Agents.Viewer=VIEWER',
   AGENTS_HOME: home,
   AGENTS_WORKSPACE: ws,
   AGENTS_DEMO_PROVIDER_FILE: join(home, 'demo-provider.json'),

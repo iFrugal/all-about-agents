@@ -1301,6 +1301,26 @@ td .btn {
   padding: 28px;
 }
 
+.breakable {
+  overflow-wrap: anywhere;
+}
+
+/* Between the two ways to sign in. */
+.signin .or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.signin .or::before,
+.signin .or::after {
+  flex: 1;
+  border-top: 1px solid var(--line);
+  content: '';
+}
+
 @media (max-width: 1080px) {
   .split,
   .split-even {

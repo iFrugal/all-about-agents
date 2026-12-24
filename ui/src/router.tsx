@@ -6,10 +6,12 @@ import {
   useRouteError,
   type RouteObject,
 } from 'react-router';
-import { RequireSession, SignIn } from './app/session';
+import { RequireSession } from './app/session';
+import { SignIn, SignInCallback } from './app/SignIn';
 import { Shell } from './app/Shell';
 import { Page } from './components/Page';
 import { Empty, Notice, Skeleton } from './components/ui';
+import { CALLBACK } from './lib/signin';
 
 function NotFound() {
   return (
@@ -103,6 +105,7 @@ const pages: RouteObject[] = [
 
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignIn /> },
+  { path: CALLBACK, element: <SignInCallback /> },
   {
     element: <RequireSession />,
     hydrateFallbackElement: <Skeleton />,
