@@ -27,6 +27,42 @@ public class JdbcAgentRunStore implements AgentRunStore {
     }
 
     @Override
+    public void started(String id, String tenant, String agent, String actor, String task, java.util.Set<String> groups, String owner) {
+        Timestamp now = Timestamp.from(Instant.now());
+        jdbc.sql("insert into agent_runs (id, tenant_id, agent, status, created_by, task, access_groups, owner, heartbeat_at, created_at) "
+                        + "values (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)")
+                .params(id, tenant, agent, actor, task, groups == null ? "" : String.join("\n", groups), owner, now, now).update();
+    }
+
+    @Override
+    public void heartbeat(String owner, java.util.Collection<String> ids) {
+        if (ids.isEmpty()) return;
+        Timestamp now = Timestamp.from(Instant.now());
+        for (String id : ids) {
+            jdbc.sql("update agent_runs set heartbeat_at = ? where id = ? and owner = ? and finished_at is null").params(now, id, owner).update();
+        }
+    }
+
+    @Override
+    public int interruptStale(Timestamp staleBefore, String reason) {
+        // Runs started before this change have no heartbeat: they count from when they were created.
+        return jdbc.sql("update agent_runs set status = 'interrupted', answer = ?, finished_at = ? where finished_at is null "
+                        + "and status in ('running', 'waiting_approval') and coalesce(heartbeat_at, created_at) < ?")
+                .params(reason, Timestamp.from(Instant.now()), staleBefore).update();
+    }
+
+    @Override
+    public Optional<Restart> restart(String tenant, String id) {
+        return jdbc.sql("select task, access_groups, created_by from agent_runs where tenant_id = ? and id = ? and task is not null")
+                .params(tenant, id)
+                .query((rs, i) -> {
+                    String g = rs.getString("access_groups");
+                    java.util.Set<String> groups = g == null || g.isEmpty() ? java.util.Set.of() : java.util.Set.of(g.split("\n"));
+                    return new Restart(rs.getString("task"), groups, rs.getString("created_by"));
+                }).optional();
+    }
+
+    @Override
     public void status(String id, RunStatus status) {
         jdbc.sql("update agent_runs set status = ? where id = ? and finished_at is null").params(status.value(), id).update();
     }

@@ -1,5 +1,9 @@
 # Log
 
+* 2026-12-23 - Durable agentic runs (DurableRuns, V31 owner/heartbeat/task columns, RunStatus.INTERRUPTED, POST /agent-runs/{id}/restart).
+* 2026-12-23 - Embedding cache (EmbeddingCacheStore, V30 kb_embeddings, api.kb.CachingEmbedder). First migration after the V20-V29 range kept for other branches.
+* 2026-12-23 - Provider embeddings (providers.SpringAiEmbedder, agents.kb.embedder in HarnessDefaults).
+* 2026-12-23 - OIDC bearer sign-in (tenancy.OidcJwtIdentity behind BearerIdentity; JDK signature checks, no new dependency).
 * 2026-12-23 - Case suggestions are metered (`JudgeResponse.usage`), limited, and free of secrets and personal data.
 * 2026-12-23 - A run without its holdout cases and a gate run count as the same dataset in drift attribution, and scorer deltas cover shared cases only.
 * 2026-12-23 - Subagents: traces made in evals are marked, untrusted content stays untrusted below the caller, and side effects count through every level.

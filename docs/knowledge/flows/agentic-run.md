@@ -17,4 +17,6 @@ An attached `knowledgeBase` always adds `kb_search`; `AgentDefinition` puts it i
 
 A run that waits for a rate limit stops waiting when it is cancelled.
 
+6. Durable runs (`DurableRuns`): each server process has an owner id, stores the run's task and access groups with it, and heartbeats the runs it is executing (`agents.runs.agentic-heartbeat-ms`, default 30s). On startup and every tick, unfinished runs not reported for `agents.runs.agentic-stale-after` (default PT2M) are marked `interrupted`. `POST /agent-runs/{id}/restart` starts an interrupted run again from its task as a new run (audited `agent.restart`). Runs restart from the beginning; mid-run resume would need a durable executor (for example Temporal) behind `RunExecutor`.
+
 Clients follow `GET /agent-runs/{id}/events` (SSE, `Last-Event-ID` resumes) or poll `GET /agent-runs/{id}`.

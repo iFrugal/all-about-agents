@@ -4,6 +4,10 @@ All notable changes are listed here. Each release also has notes in `docs/RELEAS
 which the release workflow requires before it will publish that version.
 
 ## [Unreleased]
+- Durable agentic runs: runs left by a stopped server are marked `interrupted` (owner heartbeats, V31) and can be started again from their task (`POST /agent-runs/{id}/restart`, Start it again in the UI).
+- Persistent embedding cache for knowledge bases (`EmbeddingCacheStore`, V30, `CachingEmbedder`).
+- Provider embeddings for knowledge bases (`agents.kb.embedder`, `SpringAiEmbedder`): OpenAI, compatible servers and Azure OpenAI.
+- OIDC sign-in from standard settings (issuer, audience, discovery or JWKS URI), tested against a local issuer.
 - Reviewer assignment and agreement between reviewers (`ReviewAssignmentStore`, V19, `/reviews/assign`, `/reviews/mine`, `/reviews/agreement`).
 - Edit eval suites in the UI (`SuiteFiles`, `/suites`), with version checks and no shell, HTTP-target or env access.
 - Subagents: an agentic agent can call another as `subagent_<name>`, inside its caller's budget, scopes and cancellation.

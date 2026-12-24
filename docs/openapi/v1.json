@@ -204,6 +204,42 @@
         "summary" : "Stream an agentic run's live events (Server-Sent Events)"
       }
     },
+    "/api/v1/agent-runs/{id}/restart" : {
+      "post" : {
+        "operationId" : "restartAgentRun",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStarted"
+                }
+              }
+            },
+            "description" : "Started. Poll the new run for its result"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Start an interrupted agentic run again from its task, as a new run"
+      }
+    },
     "/api/v1/agents" : {
       "get" : {
         "operationId" : "listAgents",

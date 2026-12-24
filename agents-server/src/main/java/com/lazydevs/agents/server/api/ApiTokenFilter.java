@@ -28,6 +28,13 @@ public class ApiTokenFilter extends OncePerRequestFilter {
     private final long maxBody;
     private final com.lazydevs.agents.server.tenancy.ApiKeyService keys;
     private final java.util.List<com.lazydevs.agents.server.tenancy.IdentityProvider> sso;
+    private java.util.List<com.lazydevs.agents.server.tenancy.BearerIdentity> bearers = java.util.List.of();
+
+    /** Bearer tokens that are not API keys, such as OIDC access tokens. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBearers(java.util.List<com.lazydevs.agents.server.tenancy.BearerIdentity> bearers) {
+        this.bearers = bearers;
+    }
 
     public ApiTokenFilter(@Value("${agents.api.token:}") String token, @Value("${agents.api.max-body-bytes}") long maxBody,
                           com.lazydevs.agents.server.tenancy.ApiKeyService keys, java.util.List<com.lazydevs.agents.server.tenancy.IdentityProvider> sso) {
@@ -79,6 +86,9 @@ public class ApiTokenFilter extends OncePerRequestFilter {
             principal = com.lazydevs.agents.server.tenancy.Principal.ADMIN;
         } else {
             principal = keys.authenticate(presented).orElse(null);
+            if (principal == null && !presented.startsWith("aag_")) {
+                principal = bearers.stream().map(b -> b.authenticateBearer(presented)).flatMap(java.util.Optional::stream).findFirst().orElse(null);
+            }
         }
         if (principal == null) {
             res.sendError(401);

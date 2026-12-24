@@ -12,7 +12,7 @@ tags: [module, runtime, harness]
 - [ModelClient](../interfaces/model-client.md) and [ModelRouter](../interfaces/model-router.md).
 - [LlmRateLimiter](../interfaces/llm-rate-limiter.md) and `RateLimitedModelClient`.
 - Knowledge base: `KbSource`, `Chunker`, `Bm25Index`, `Embedder`, `KbIndex` (BM25, vector, hybrid with RRF), `KbTool`.
-- `RunExecutor` (`InProcessRunExecutor`) and telemetry (`TraceRecorder`, `OtlpExporter`).
+- `RunExecutor` (`InProcessRunExecutor`, which reports `running()` so the server can heartbeat them) and telemetry (`TraceRecorder`, `OtlpExporter`).
 
 # Depends on
 [agents-eval](agents-eval.md).

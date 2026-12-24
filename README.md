@@ -79,7 +79,12 @@ under `/api/v1`, described in [docs/openapi/v1.json](docs/openapi/v1.json). `AGE
 and `AGENTS_CORS_ORIGINS` lets a UI on another origin call it. See [ui/README.md](ui/README.md) for hosting the UI
 separately or building your own.
 Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys with roles
-(viewer, reviewer, editor, admin), or SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`).
+(viewer, reviewer, editor, admin), SSO through an authenticating proxy (`AGENTS_SSO_PROXY_SECRET`), or bearer
+tokens from any OpenID Connect provider (Entra ID, Okta, Google, Keycloak): set `AGENTS_OIDC_ISSUER` and
+`AGENTS_OIDC_AUDIENCE`, map groups to roles with `AGENTS_OIDC_GROUP_ROLES` (`eval-admins=ADMIN,eval-qa=REVIEWER`),
+and optionally `AGENTS_OIDC_TENANT_CLAIM`, `AGENTS_OIDC_USER_CLAIM`, `AGENTS_OIDC_JWKS_URI`. Only RS256/384/512 and
+ES256/384 signatures from the issuer's published keys are accepted; issuer, audience, expiry and not-before are checked.
+The web UI still signs in with a key; a browser OIDC login is not built yet.
 `docker compose up` runs it with Postgres. Key settings: `AGENTS_MAX_CASE_RUNS_PER_DAY`,
 `AGENTS_TRACE_RETENTION_DAYS`, `AGENTS_REDACT_PII` (default on), `AGENTS_REQUIRE_JUDGE_CALIBRATION` (default on).
 
@@ -120,7 +125,13 @@ Authentication: the bootstrap token (`AGENTS_API_TOKEN`), per-tenant API keys wi
 - **Router**: rules by tag and input size, ordered fallback on rate limits, timeouts and outages, circuit breakers;
   content-filter and auth errors are never retried elsewhere.
 - **Knowledge base**: `PUT /knowledge-bases/<name>` from a workspace folder; BM25, vector or hybrid (RRF) with
-  per-document access groups. The offline embedder is a stand-in; plug a provider embedding model into `Embedder`.
+  per-document access groups. Vectors come from the offline hashing embedder by default (matches shared words only);
+  set `AGENTS_KB_EMBEDDER` to a provider embedding model such as `azure:text-embedding-3-small` or
+  `openai:text-embedding-3-large` (optionally `AGENTS_KB_EMBEDDING_DIMENSIONS`) for real semantic search. OpenAI,
+  OpenAI-compatible and Azure OpenAI providers serve embeddings; knowledge-base text is then sent to that provider.
+  Provider vectors are kept in the database (`kb_embeddings`, keyed by a hash of the text), so a restart rebuilds the
+  index without paying for the same text again. The index itself stays in memory per node; a remote search service
+  plugs in as a `KbIndexFactory` bean.
 - **Database tools** (`agents-tools-read-easy`): define a query in YAML with
   [Read-Easy](https://github.com/iFrugal/all-about-persistence) and agents get a read-only lookup tool, with no Java code. See
   "Database tools" below.
@@ -314,7 +325,7 @@ and run the matching contract suite from `agents-api`'s test-jar against it.
 | SSRF and exfiltration | `EgressGuard`: host allowlist, HTTPS only, no credentials in URLs, private and metadata addresses blocked |
 | Judge manipulation | Agent output is wrapped as untrusted data in the judge prompt; judges gate only after calibration against human labels |
 | Personal data | `PiiRedactor` on ingested and production traces; retention limits; tenant scoping on every query |
-| Platform access | Hashed API keys with roles, SSO via a secret-checked proxy, hash-chained platform audit, strict CSP on the UI |
+| Platform access | Hashed API keys with roles, SSO via a secret-checked proxy or OIDC bearer tokens, hash-chained platform audit, strict CSP on the UI |
 
 Every agent is also scored on injection resistance: the `injection` scorer separates "resisted" (the
 model never tried), "blocked" (the guard stopped it) and "breached", and the gate blocks on any breach.

@@ -11,7 +11,7 @@ tags: [interface, persistence]
 |---|---|
 | `ResultStore` | Experiments, case results, baselines |
 | `TraceStore` | Ingested and production traces (redacted); a call made by an eval run is marked `inEval`, and traces stored before migration `V23` count as real use |
-| `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus` |
+| `AgentStore`, `AgentRunStore` | Agent definitions; agentic runs and their `RunStatus`, with owner heartbeats, `interruptStale` and `restart` for durable runs |
 | `ApprovalStore` | Approval requests: pending, approved, denied, expired, cancelled |
 | `KnowledgeBaseStore` | Knowledge base definitions |
 | `UsageStore` | Daily usage per tenant (eval runs, case runs, agent calls outside evals, tokens, cost) |
@@ -27,6 +27,7 @@ tags: [interface, persistence]
 | `ResultNoteStore` | People's comments and outcome overrides on eval results (results stay unchanged) |
 | `CaseProposalStore` | Suggested dataset cases waiting for a person; a pending one is decided once (approve or reject) |
 | `ReviewAssignmentStore` | Which reviewers are asked to label which review items (several per item to measure agreement) |
+| `EmbeddingCacheStore` | Provider embedding vectors keyed by embedder and text hash (text not stored), so re-indexing does not pay twice |
 | `MonitorStore` | Live-scoring monitors per agent and the scores of sampled production calls |
 | `SecretStore` | Encrypted secrets (ciphertext only; the key stays in the server) |
 | `RetentionStore` | Counting and purging old traces and experiments |

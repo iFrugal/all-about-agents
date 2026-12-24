@@ -33,6 +33,11 @@ public final class InProcessRunExecutor implements RunExecutor {
     }
 
     @Override
+    public java.util.Set<String> running() {
+        return java.util.Set.copyOf(running.keySet());
+    }
+
+    @Override
     public boolean isRunning(String runId) {
         return running.containsKey(runId);
     }
