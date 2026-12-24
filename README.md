@@ -138,6 +138,8 @@ AGENTS_OIDC_GROUP_ROLES=Agents.Admin=ADMIN,Agents.Viewer=VIEWER
 AGENTS_OIDC_SCOPES="openid profile offline_access api://<client-id>/access"
 ```
 
+Here one app asks for a token for its own API, which Microsoft's pages do not spell out for this setup. If Microsoft
+answers with AADSTS90009, write the scope with the bare id instead: `<client-id>/access`.
 Microsoft ends the browser's refresh tokens 24 hours after sign-in. People then click the button again, usually without
 typing a password. The `preferred_username` claim comes with the `profile` scope.
 
