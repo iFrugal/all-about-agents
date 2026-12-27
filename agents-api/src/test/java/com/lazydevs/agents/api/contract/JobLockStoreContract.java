@@ -41,6 +41,16 @@ public abstract class JobLockStoreContract {
         assertThat(a.tryLock("canary:t1:nightly", "server-a", next.until().plusMillis(1), Duration.ofMinutes(10))).isPresent();
     }
 
+    /** Linux clocks count nanoseconds and databases keep microseconds, so what is stored is not what was passed in. */
+    @Test
+    void aLockTakenWithAFinerClockThanTheDatabaseKeepsIsReleased() {
+        JobLockStore a = twoServers().get(0);
+        Instant now = T0.plusNanos(123_456_789);
+        var lease = a.tryLock("fine-clock", "server-a", now, Duration.ofMinutes(10)).orElseThrow();
+        a.unlock(lease, now.plusNanos(1_001));
+        assertThat(a.tryLock("fine-clock", "server-a", now.plusNanos(1_001), Duration.ofMinutes(10))).isPresent();
+    }
+
     @Test
     void exactlyOneOfManyConcurrentAttemptsWins() throws Exception {
         var servers = twoServers();

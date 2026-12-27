@@ -196,7 +196,7 @@ public class CanaryService {
      * that was down over one or more cron times runs the check once. Checks run on threads of their own, a few at a time,
      * so a slow one does not hold up the others; one that is still running is not started again.
      */
-    @Scheduled(fixedDelayString = "${agents.canary.tick-ms:30000}", initialDelay = 10000)
+    @Scheduled(fixedDelayString = "${agents.canary.tick-ms:30000}", initialDelayString = "${agents.canary.tick-ms:30000}")
     public void tick() {
         startDue();
     }

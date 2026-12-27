@@ -181,7 +181,7 @@ public class JudgeChecks {
     }
 
     /** Starts each enabled check of every tenant whose next cron time has passed. A server that was down over several of them runs it once. */
-    @Scheduled(fixedDelayString = "${agents.judge-checks.tick-ms:60000}", initialDelay = 15000)
+    @Scheduled(fixedDelayString = "${agents.judge-checks.tick-ms:60000}", initialDelayString = "${agents.judge-checks.tick-ms:60000}")
     public void tick() {
         startDue();
     }

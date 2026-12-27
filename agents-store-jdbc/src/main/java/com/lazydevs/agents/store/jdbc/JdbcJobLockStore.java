@@ -3,6 +3,7 @@ package com.lazydevs.agents.store.jdbc;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,7 +22,8 @@ public class JdbcJobLockStore implements JobLockStore {
 
     @Override
     public Optional<Lease> tryLock(String name, String owner, Instant now, Duration atMost) {
-        Instant until = now.plus(atMost);
+        // unlock finds the lease by this time, and the column keeps microseconds while a Linux clock counts nanoseconds
+        Instant until = now.plus(atMost).truncatedTo(ChronoUnit.MICROS);
         int taken = jdbc.sql("update job_locks set locked_until = ?, locked_by = ?, locked_at = ? where name = ? and locked_until <= ?")
                 .params(Timestamp.from(until), owner, Timestamp.from(now), name, Timestamp.from(now)).update();
         if (taken == 1) return Optional.of(new Lease(name, owner, until));
@@ -37,6 +39,6 @@ public class JdbcJobLockStore implements JobLockStore {
     @Override
     public void unlock(Lease lease, Instant now) {
         jdbc.sql("update job_locks set locked_until = ? where name = ? and locked_by = ? and locked_until = ?")
-                .params(Timestamp.from(now), lease.name(), lease.owner(), Timestamp.from(lease.until())).update();
+                .params(Timestamp.from(now.truncatedTo(ChronoUnit.MICROS)), lease.name(), lease.owner(), Timestamp.from(lease.until())).update();
     }
 }
