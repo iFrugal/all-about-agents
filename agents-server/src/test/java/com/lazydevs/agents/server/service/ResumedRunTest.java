@@ -170,8 +170,20 @@ class ResumedRunTest {
         servers.forEach(EvalRuns::stop);
     }
 
+    /** A database that is slow to look a run up and to end it, so whatever must not overtake those calls gets its chance to. */
+    static EvalRunStore slow(EvalRunStore store) {
+        return (EvalRunStore) java.lang.reflect.Proxy.newProxyInstance(EvalRunStore.class.getClassLoader(), new Class<?>[] {EvalRunStore.class}, (proxy, m, args) -> {
+            if (m.getName().equals("find") || m.getName().equals("finish")) sleep(200);
+            try {
+                return m.invoke(store, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
+    }
+
     EvalRuns server() {
-        var s = new EvalRuns(store, eval, workspace, audit, Duration.ofMinutes(5), Duration.ofMillis(100));
+        var s = new EvalRuns(slow(store), eval, workspace, audit, Duration.ofMinutes(5), Duration.ofMillis(100));
         servers.add(s);
         return s;
     }

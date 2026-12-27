@@ -76,10 +76,13 @@ public class EvalRuns {
         this.heartbeat = heartbeat;
     }
 
-    /** Ends the runs of a server that is stopped, so that they can be resumed at once. One that dies leaves that to {@code stale-after}. */
+    /**
+     * Ends the runs of a server that is stopped, so that they can be resumed at once. One that dies leaves that to
+     * {@code stale-after}. The runs end before their waiting calls are cut off: an execution that still held its run would
+     * record those calls as errors, and could finish the run with them.
+     */
     @PreDestroy
     void stop() {
-        stopping = true;
         beats.shutdownNow();
         for (Execution x : List.copyOf(executions)) {
             try {
@@ -88,6 +91,7 @@ public class EvalRuns {
                 log.warn("eval run {} was not marked as stopped: {}", x.id, e.getMessage());
             }
         }
+        stopping = true;
     }
 
     /** The executions that have not ended on this server. */
@@ -105,8 +109,9 @@ public class EvalRuns {
         store.create(new EvalRun(id, tenant, configPath, p.loaded().configHash(), p.dataset().hash(), Status.RUNNING, 0, total, null, null, null, null,
                 actor, owner, now, now));
         audit.record(tenant, actor, "run.start", configPath, Json.object().put("run", id));
+        View started = view(store.find(tenant, id).orElseThrow());
         launch(tenant, id, owner, p, List.of(), now.toInstant());
-        return view(store.find(tenant, id).orElseThrow());
+        return started;
     }
 
     /** Resumes a run that stopped part way: its case trials that passed or failed are kept, the rest run now. */
@@ -128,8 +133,9 @@ public class EvalRuns {
         List<CaseResult> prior = store.cases(tenant, id);
         audit.record(tenant, actor, "run.resume", run.configPath(), Json.object().put("run", id).put("kept", kept(prior)).put("errored", prior.size() - kept(prior)));
         store.progress(tenant, id, owner, kept(prior), now);
+        View resumed = view(store.find(tenant, id).orElseThrow()); // before any case runs, so it shows what was kept
         launch(tenant, id, owner, p, prior, run.startedAt().toInstant());
-        return view(store.find(tenant, id).orElseThrow());
+        return resumed;
     }
 
     public Optional<View> find(String tenant, String id) {

@@ -53,9 +53,10 @@ class ApiAgentTest {
     /** What a call reports when it first waited for the platform's own limits and then failed with {@code kind}. */
     static ApiAgent.Result afterWaiting(Kind kind) {
         var limiter = new InMemoryLlmRateLimiter(List.of(), null, Duration.ofSeconds(5));
-        limiter.backoff("p:a", Duration.ofMillis(300));
+        // Long enough that a slow machine does not use most of it up before the call starts: waits under 100 ms are not reported.
+        limiter.backoff("p:a", Duration.ofSeconds(1));
         ModelClient client = RateLimitedModelClient.wrap(new ScriptedModel("p:a", r -> { throw new ModelException(kind, "no"); }), limiter);
-        return agent(new ModelRouter(Map.of("p:a", client)::get, Clock.systemUTC(), Duration.ofMillis(900)))
+        return agent(new ModelRouter(Map.of("p:a", client)::get, Clock.systemUTC(), Duration.ofSeconds(2)))
                 .invoke(new ApiAgent.Request(null, null, "hi", null));
     }
 
