@@ -38,6 +38,7 @@ import com.lazydevs.agents.eval.privacy.PiiRedactor;
 import com.lazydevs.agents.eval.scoring.CaseScorer;
 import com.lazydevs.agents.eval.scoring.ScorerContext;
 import com.lazydevs.agents.eval.scoring.ScorerRegistry;
+import com.lazydevs.agents.eval.security.LogText;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.providers.LlmLimitProperties;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
@@ -171,7 +172,7 @@ public class OnlineEvals {
         try {
             m = store.find(tenant, agent).orElse(null);
         } catch (RuntimeException e) {
-            log.warn("online eval for {}: could not read its monitor: {}", agent, e.getMessage());
+            log.warn("online eval for {}: could not read its monitor: {}", LogText.line(agent), LogText.line(e.getMessage()));
             return;
         }
         if (m == null || !m.enabled() || !TraceStore.sampled(traceId, m.rate())) return;
@@ -184,7 +185,7 @@ public class OnlineEvals {
                 try {
                     score(tenant, m, version, traceId, input, trace);
                 } catch (RuntimeException e) {
-                    log.warn("online eval for {} failed: {}", agent, e.getMessage());
+                    log.warn("online eval for {} failed: {}", LogText.line(agent), LogText.line(e.getMessage()));
                 } finally {
                     inFlight.release();
                 }

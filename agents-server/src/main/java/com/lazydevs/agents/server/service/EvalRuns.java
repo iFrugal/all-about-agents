@@ -28,6 +28,7 @@ import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ExperimentResult;
+import com.lazydevs.agents.eval.security.LogText;
 import com.lazydevs.agents.eval.security.SecretRedactor;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 
@@ -88,7 +89,7 @@ public class EvalRuns {
             try {
                 store.finish(x.tenant, x.id, x.owner, Status.FAILED, null, null, null, "the server stopped before the run finished", now());
             } catch (RuntimeException e) {
-                log.warn("eval run {} was not marked as stopped: {}", x.id, e.getMessage());
+                log.warn("eval run {} was not marked as stopped: {}", LogText.line(x.id), LogText.line(e.getMessage()));
             }
         }
         stopping = true;
@@ -176,7 +177,7 @@ public class EvalRuns {
             try {
                 if (!beat(x)) x.lost = true;
             } catch (RuntimeException e) {
-                log.warn("eval run {} heartbeat failed: {}", id, e.getMessage());
+                log.warn("eval run {} heartbeat failed: {}", LogText.line(id), LogText.line(e.getMessage()));
             }
         }, heartbeat.toMillis(), heartbeat.toMillis(), TimeUnit.MILLISECONDS);
         Thread.ofVirtual().name("eval-run-" + id).start(() -> {
@@ -186,7 +187,7 @@ public class EvalRuns {
                     boolean saved = again.contains(key(result)) ? store.replaceCase(tenant, id, owner, result) : store.saveCase(tenant, id, owner, result);
                     x.done.set(n);
                     if (!beat(x)) throw new IllegalStateException("eval run " + id + " was ended or taken over by another execution");
-                    if (!saved) log.warn("eval run {}: case {} had a checkpoint already", id, key(result));
+                    if (!saved) log.warn("eval run {}: case {} had a checkpoint already", LogText.line(id), LogText.line(key(result)));
                 }, prior, started));
                 // The heartbeat renews the hold on the run, so nobody takes it over while the experiment is stored. It is
                 // counted last: a server that dies in between leaves it out rather than counting it again on a resume.
@@ -200,7 +201,7 @@ public class EvalRuns {
             } catch (RuntimeException e) {
                 String msg = SecretRedactor.global().redact(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 if (!store.finish(tenant, id, owner, Status.FAILED, null, null, null, msg, now())) {
-                    log.info("eval run {}: an execution that no longer holds it stopped: {}", id, msg);
+                    log.info("eval run {}: an execution that no longer holds it stopped: {}", LogText.line(id), LogText.line(msg));
                 }
             } finally {
                 beat.cancel(false);
