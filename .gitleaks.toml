@@ -1,11 +1,12 @@
-# Gitleaks settings: the default rules, plus the fake credentials that the redaction tests feed in on purpose.
+# Gitleaks settings: the default rules, plus the fake credentials that the tests use on purpose.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Fake credentials in redaction test fixtures"
+description = "Fake credentials in test fixtures"
 regexes = [
   '''AKIAABCDEFGHIJKLMNOP''',
   '''sk-ant-abcdefghijklmnopqrstuvwxyz012345''',
   '''sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123''',
+  '''^test-key-12345678$''',
 ]
