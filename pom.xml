@@ -162,19 +162,6 @@
       </plugins>
     </pluginManagement>
     <plugins>
-      <!-- Only the libraries go to Maven Central: the parent pom and the library modules. The app ships
-           as a container image and a jar on the GitHub release; the demo is a fixture. -->
-      <plugin>
-        <groupId>org.sonatype.central</groupId>
-        <artifactId>central-publishing-maven-plugin</artifactId>
-        <configuration>
-          <excludeArtifacts>
-            <excludeArtifact>agents-server</excludeArtifact>
-            <excludeArtifact>agents-demo</excludeArtifact>
-            <excludeArtifact>agents-ui</excludeArtifact>
-          </excludeArtifacts>
-        </configuration>
-      </plugin>
       <!-- As in all-about-persistence: -parameters for Spring MVC/@ConfigurationProperties binding, and proc=full
            because JDK 23+ no longer runs annotation processors found on the classpath unless asked (Lombok comes
            from ifrugal-parent). Merged on top of ifrugal-parent's compiler configuration. -->

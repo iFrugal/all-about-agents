@@ -351,7 +351,7 @@ GitHub Actions in `.github/`, following the other iFrugal repositories:
   scan, dependency hygiene, and dependency review on PRs.
 - `codeql.yml`: Java, JavaScript/TypeScript and the workflows themselves, weekly and on every PR.
 - `release.yml`, manual only and a dry run by default: full tests first, then maven-release-plugin tags the version,
-  publishes the parent pom and the library modules to Maven Central, drafts a GitHub release with the attested
+  publishes the parent pom and every module to Maven Central, drafts a GitHub release with the attested
   `all-about-agents.jar`, and pushes `ghcr.io/ifrugal/all-about-agents`. Needs `docs/RELEASE_NOTES_<version>.md`, a
   `maven-central` environment with a reviewer, and the secrets `CENTRAL_USERNAME`, `CENTRAL_TOKEN`, `GPG_PRIVATE_KEY`,
   `GPG_PASSPHRASE`.
@@ -370,7 +370,7 @@ Laid out like iFrugal/notification-service: contracts, engine, implementations, 
 | `agents-providers` | LLM providers via Spring AI: Azure OpenAI, OpenAI and compatible endpoints, Anthropic | Auto-config |
 | `agents-tools-read-easy` | Read-only database tools for agents, defined as Read-Easy queries | Auto-config |
 | `agents-spring-boot-starter` | Pulls in the defaults; every seam backs off for your own bean of the same type | Auto-config |
-| `agents-demo` | Retail demo environment and simulated provider (not shipped to Maven Central) | No |
+| `agents-demo` | Retail demo environment and simulated provider | No |
 | `ui` (`agents-ui`) | Web UI (React, TypeScript, Vite), packed into the server jar; uses only the public API | |
 | `agents-server` | Spring Boot app: REST API, MCP endpoint, CLI `agents`, UI, tenancy, metering, review | Yes |
 

@@ -33,7 +33,8 @@ Java 25. The Spring modules are built with Spring Boot 4.2.
 ## Published artifacts
 
 - Maven Central, group `com.github.ifrugal`: `all-about-agents` (parent), `agents-eval`, `agents-runtime`, `agents-api`,
-  `agents-store-jdbc`, `agents-providers`, `agents-tools-read-easy`, `agents-spring-boot-starter`.
+  `agents-store-jdbc`, `agents-providers`, `agents-tools-read-easy`, `agents-spring-boot-starter`,
+  `agents-server` (the server as a library), `agents-ui` and `agents-demo`.
 - GitHub release: `all-about-agents-1.0.0.jar` (the server and CLI).
 - Container image: `ghcr.io/ifrugal/all-about-agents:1.0.0`.
 
