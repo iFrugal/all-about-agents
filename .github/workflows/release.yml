@@ -1,6 +1,6 @@
 name: Release
 
-# Manual only, never on every push: a release tags the repo, publishes the libraries to Maven Central (which cannot be
+# Manual only, never on every push: a release tags the repo, publishes every module to Maven Central (which cannot be
 # undone), pushes the container image and drafts a GitHub release. The maven-central environment should require a
 # reviewer. Fixes two things in the older all-about-persistence workflow: tests run before releasing, and the git
 # remote is this repository, not iFrugal-parent.

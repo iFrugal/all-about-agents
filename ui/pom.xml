@@ -52,6 +52,38 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Maven Central wants a sources and a javadoc jar beside every jar. This module has no Java, so the first holds
+           the TypeScript sources and the second says where the documentation is. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>ui-sources</id>
+            <phase>package</phase>
+            <goals><goal>jar</goal></goals>
+            <configuration>
+              <classifier>sources</classifier>
+              <classesDirectory>${project.basedir}</classesDirectory>
+              <includes>
+                <include>src/**</include>
+                <include>index.html</include>
+                <include>package.json</include>
+                <include>package-lock.json</include>
+              </includes>
+            </configuration>
+          </execution>
+          <execution>
+            <id>ui-javadoc</id>
+            <phase>package</phase>
+            <goals><goal>jar</goal></goals>
+            <configuration>
+              <classifier>javadoc</classifier>
+              <classesDirectory>${project.basedir}/javadoc</classesDirectory>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 </project>
