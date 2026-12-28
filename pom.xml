@@ -55,7 +55,7 @@
     <picocli.version>4.7.7</picocli.version>
     <archunit.version>1.5.1</archunit.version>
     <!-- iFrugal/all-about-persistence: Read-Easy and its JDBC reader -->
-    <read-easy.version>1.0.55</read-easy.version>
+    <read-easy.version>1.0.57</read-easy.version>
     <azure-identity.version>1.19.1</azure-identity.version>
   </properties>
 
