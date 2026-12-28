@@ -20,7 +20,7 @@ public class AzureOpenAiChatModelFactory implements ChatModelFactory {
 
     @Override
     public ChatModel create(ProviderConfig p, String deployment, String apiKey) {
-        var b = OpenAiChatOptions.builder().model(deployment).timeout(p.timeout()).maxRetries(p.retries())
+        var b = OpenAiChatOptions.builder().model(deployment).timeout(p.timeout()).maxRetries(0)
                 .baseUrl(p.endpoint()).microsoftFoundry(true).deploymentName(deployment);
         if (p.apiVersion() != null) b.microsoftFoundryServiceVersion(AzureOpenAIServiceVersion.fromString(p.apiVersion()));
         if (p.entra()) {
@@ -28,6 +28,6 @@ public class AzureOpenAiChatModelFactory implements ChatModelFactory {
         } else {
             b.apiKey(apiKey);
         }
-        return OpenAiChatModel.builder().options(b.build()).build();
+        return new ParameterAdaptingChatModel(p.name() + ":" + deployment, new RetryingChatModel(OpenAiChatModel.builder().options(b.build()).build(), p.retries()));
     }
 }

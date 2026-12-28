@@ -6,10 +6,12 @@ import {
   useRouteError,
   type RouteObject,
 } from 'react-router';
-import { RequireSession, SignIn } from './app/session';
+import { RequireSession } from './app/session';
+import { SignIn, SignInCallback } from './app/SignIn';
 import { Shell } from './app/Shell';
 import { Page } from './components/Page';
 import { Empty, Notice, Skeleton } from './components/ui';
+import { CALLBACK } from './lib/signin';
 
 function NotFound() {
   return (
@@ -61,7 +63,12 @@ const pages: RouteObject[] = [
       },
       { path: 'routing', lazy: async () => ({ Component: (await import('./pages/agent/RoutingPage')).RoutingPage }) },
       { path: 'evals', lazy: async () => ({ Component: (await import('./pages/agent/EvalsPage')).EvalsPage }) },
+      {
+        path: 'releases',
+        lazy: async () => ({ Component: (await import('./pages/agent/ReleasesPage')).ReleasesPage }),
+      },
       { path: 'runs', lazy: async () => ({ Component: (await import('./pages/agent/RunsPage')).RunsPage }) },
+      { path: 'monitor', lazy: async () => ({ Component: (await import('./pages/agent/MonitorPage')).MonitorPage }) },
     ],
   },
   { path: 'knowledge', lazy: async () => ({ Component: (await import('./pages/admin/KnowledgePage')).KnowledgePage }) },
@@ -75,11 +82,22 @@ const pages: RouteObject[] = [
     path: 'reviews/:id',
     lazy: async () => ({ Component: (await import('./pages/evals/ReviewPages')).ReviewItemPage }),
   },
+  { path: 'suites/edit', lazy: async () => ({ Component: (await import('./pages/evals/SuitePage')).SuitePage }) },
+  { path: 'suites/new', lazy: async () => ({ Component: (await import('./pages/evals/SuitePage')).SuitePage }) },
+  {
+    path: 'suggested-cases',
+    lazy: async () => ({ Component: (await import('./pages/evals/SuggestedCasesPage')).SuggestedCasesPage }),
+  },
   { path: 'judges', lazy: async () => ({ Component: (await import('./pages/evals/JudgesPage')).JudgesPage }) },
   { path: 'approvals', lazy: async () => ({ Component: (await import('./pages/admin/ApprovalsPage')).ApprovalsPage }) },
   { path: 'traces', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracesPage }) },
   { path: 'traces/:id', lazy: async () => ({ Component: (await import('./pages/admin/TracesPages')).TracePage }) },
   { path: 'usage', lazy: async () => ({ Component: (await import('./pages/admin/UsagePage')).UsagePage }) },
+  {
+    path: 'mcp-servers',
+    lazy: async () => ({ Component: (await import('./pages/admin/McpServersPage')).McpServersPage }),
+  },
+  { path: 'secrets', lazy: async () => ({ Component: (await import('./pages/admin/SecretsPage')).SecretsPage }) },
   { path: 'keys', lazy: async () => ({ Component: (await import('./pages/admin/KeysPage')).KeysPage }) },
   { path: 'audit', lazy: async () => ({ Component: (await import('./pages/admin/AuditPage')).AuditPage }) },
   { path: '*', element: <NotFound /> },
@@ -87,6 +105,7 @@ const pages: RouteObject[] = [
 
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignIn /> },
+  { path: CALLBACK, element: <SignInCallback /> },
   {
     element: <RequireSession />,
     hydrateFallbackElement: <Skeleton />,

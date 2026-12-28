@@ -112,6 +112,19 @@ class CalibrationPrivacyAndConversationTest {
     }
 
     @Test
+    void scriptedTurnsMayBePlainStrings() throws Exception {
+        var agent = (com.lazydevs.agents.eval.conversation.ConversationalAgent) h -> TargetResponse.ofOutput(Json.text("Which one?"));
+        var target = new ConversationTarget("bot@1", agent, new ScriptedUser());
+        var c = new EvalCase("plain", Json.parse("{\"scenario\":{\"turns\":[\"Cancel my order\",{\"say\":\"The red one\"},\"Thanks\"]}}"), Map.of(), List.of());
+        var out = target.invoke(c, 1).output();
+        assertThat(out.valueStream().filter(m -> Message.USER.equals(m.path("role").asString())).map(m -> m.path("text").asString()).toList())
+                .containsExactly("Cancel my order", "The red one", "Thanks");
+        // A turn that says nothing is a mistake in the dataset, not an empty message.
+        var typo = new EvalCase("typo", Json.parse("{\"scenario\":{\"turns\":[{\"text\":\"Cancel my order\"}]}}"), Map.of(), List.of());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> target.invoke(typo, 1)).hasMessageContaining("turn 1").hasMessageContaining("say");
+    }
+
+    @Test
     void advisoryScorerReportsButNeitherGatesNorCounts() {
         var specs = List.of(new ScorerSpec("match", "exact", 1.0, null, null),
                 new ScorerSpec("judge", "contains", 1.0, true, null));

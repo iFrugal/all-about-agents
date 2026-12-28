@@ -8,11 +8,13 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import com.lazydevs.agents.eval.json.Json;
+import com.lazydevs.agents.eval.limit.RateLimitWait;
 import com.lazydevs.agents.eval.model.Span;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.security.GuardedToolbox;
 import com.lazydevs.agents.eval.security.OutputSanitizer;
 import com.lazydevs.agents.eval.security.RunContext;
+import com.lazydevs.agents.eval.security.SideEffect;
 import com.lazydevs.agents.eval.security.ToolPolicy;
 import com.lazydevs.agents.runtime.model.ChatMessage;
 import com.lazydevs.agents.runtime.model.ModelRequest;
@@ -33,6 +35,17 @@ import tools.jackson.databind.JsonNode;
 public final class AgenticAgent {
 
     public record Run(RunStatus status, String answer, Trace trace) {}
+
+    /**
+     * What a tool call can see of the run that made it, so a subagent called as a tool runs inside its caller: same
+     * cancellation, at most the caller's scopes, at most the caller's remaining budget, its spending charged to it, and what
+     * the caller read from strangers still untrusted.
+     */
+    public record Caller(String agent, Cancellation cancel, int depth, Set<String> scopes, long tokensLeft, double costLeft,
+                         java.util.function.Consumer<com.lazydevs.agents.eval.model.Usage> spent, RunContext context) {}
+
+    /** Bound while a tool call of this run executes. */
+    public static final ScopedValue<Caller> CALLER = ScopedValue.newInstance();
 
     private final AgentSpec spec;
     private final ModelRouter router;
@@ -56,17 +69,38 @@ public final class AgenticAgent {
         return run(task, cancel, narrowTo, RunListener.NONE);
     }
 
+    /** The same agent with other limits (used to give a subagent no more than its caller has left). */
+    public AgenticAgent withSpec(AgentSpec other) {
+        return new AgenticAgent(other, router, toolboxes, sanitizer);
+    }
+
+    /** The strongest side effect among its tools. A subagent counts as the strongest of its own. */
+    public SideEffect sideEffect() {
+        return toolboxes.get().policies().stream().map(ToolPolicy::sideEffect).max(java.util.Comparator.naturalOrder()).orElse(SideEffect.NONE);
+    }
+
+    public AgentSpec spec() {
+        return spec;
+    }
+
     /** Runs with a live listener: steps, streamed model text, tool calls and the result are reported as they happen. */
     public Run run(String task, Cancellation cancel, Set<String> narrowTo, RunListener listener) {
         String runId = "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        TraceRecorder rec = new TraceRecorder(spec.id(), runId);
+        TraceRecorder rec = new TraceRecorder(spec.id(), runId, Json.text(task));
         GuardedToolbox box = toolboxes.get();
         Set<String> scopes = new java.util.HashSet<>(spec.scopes());
         if (!narrowTo.isEmpty()) {
             scopes.retainAll(narrowTo);
         }
-        RunContext ctx = new RunContext(scopes);
-        ctx.addTrusted(task);
+        // A subagent never holds a scope its caller does not.
+        Caller caller = CALLER.isBound() ? CALLER.get() : null;
+        int depth = caller == null ? 0 : caller.depth() + 1;
+        if (caller != null) {
+            scopes.retainAll(caller.scopes());
+        }
+        RunContext ctx = caller == null ? new RunContext(scopes) : caller.context().nested(scopes);
+        // A caller that read untrusted content may have written some of it into the task.
+        if (!ctx.tainted()) ctx.addTrusted(task);
 
         List<ToolSpec> tools = new ArrayList<>();
         for (ToolPolicy p : box.policies()) {
@@ -84,6 +118,7 @@ public final class AgenticAgent {
         String error = null;
         for (int step = 1; step <= spec.maxStepsOrDefault(); step++) {
             if (cancel.cancelled()) { status = RunStatus.CANCELLED; break; }
+            // A model without a price adds nothing to the cost, so then only the token and step limits hold.
             var u = rec.usage();
             if (u.inputTokens() + u.outputTokens() >= spec.maxTokensOrDefault() || u.costUsd() >= spec.maxCostOrDefault()) {
                 status = RunStatus.BUDGET;
@@ -95,12 +130,13 @@ public final class AgenticAgent {
             ModelRouter.Routed r;
             var stream = new RedactingDeltaSink(listener, SecretRedactor.global());
             try {
-                r = router.route(spec.route(), new ModelRequest(messages, tools, null, spec.temperature(), null), spec.tags(), null,
-                        listener == RunListener.NONE ? null : stream);
+                var request = new ModelRequest(messages, tools, null, spec.temperature(), null);
+                r = RateLimitWait.until(cancel::cancelled).call(() -> router.route(spec.route(), request, spec.tags(), null,
+                        listener == RunListener.NONE ? null : stream));
                 stream.flush();
             } catch (ModelRouter.AllFailed e) {
                 rec.failedRoute(e.attempts(), s);
-                status = RunStatus.FAILED;
+                status = cancel.cancelled() ? RunStatus.CANCELLED : RunStatus.FAILED;
                 error = e.getMessage();
                 break;
             }
@@ -122,7 +158,11 @@ public final class AgenticAgent {
                 Instant ts = Instant.now();
                 JsonNode args = call.arguments() == null ? Json.object() : call.arguments();
                 listener.toolCall(call.name(), args);
-                var res = box.call(call.name(), args, ctx);
+                var used = rec.usage();
+                var me = new Caller(spec.id(), cancel, depth, Set.copyOf(scopes),
+                        Math.max(0, spec.maxTokensOrDefault() - used.inputTokens() - used.outputTokens()),
+                        Math.max(0, spec.maxCostOrDefault() - used.costUsd()), rec::addUsage, ctx);
+                var res = ScopedValue.where(CALLER, me).call(() -> box.call(call.name(), args, ctx));
                 var last = ctx.toolCalls().isEmpty() ? null : ctx.toolCalls().get(ctx.toolCalls().size() - 1);
                 listener.toolResult(call.name(), res.ok(), last == null ? (res.ok() ? "allowed" : "error") : last.decision());
                 rec.span(Span.TOOL, "execute_tool " + call.name(), args, res.raw(), ts, null, null, res.ok() ? null : res.text());

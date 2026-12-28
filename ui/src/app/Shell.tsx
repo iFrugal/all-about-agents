@@ -8,13 +8,18 @@ import {
   ChartNoAxesColumn,
   ClipboardCheck,
   FlaskConical,
+  Gauge,
   GitCompareArrows,
   KeyRound,
+  LockKeyhole,
   Menu,
   Plug,
+  Rocket,
+  Server,
   Route as RouteIcon,
   ScrollText,
   SlidersHorizontal,
+  Sparkles,
   Wrench,
   X,
   type LucideIcon,
@@ -53,6 +58,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/agents', label: 'Agents', icon: Bot, end: true },
       { to: '/knowledge', label: 'Knowledge', icon: BookOpen },
       { to: '/providers', label: 'Model providers', icon: Plug, role: 'EDITOR' },
+      { to: '/mcp-servers', label: 'MCP servers', icon: Server },
     ],
   },
   {
@@ -63,6 +69,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/drift', label: 'Drift', icon: Bell },
       { to: '/reviews', label: 'Review', icon: ClipboardCheck, role: 'REVIEWER' },
       { to: '/judges', label: 'Judges', icon: BadgeCheck },
+      { to: '/suggested-cases', label: 'Suggested cases', icon: Sparkles },
     ],
   },
   {
@@ -72,6 +79,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { to: '/traces', label: 'Traces', icon: Activity },
       { to: '/usage', label: 'Usage', icon: ChartNoAxesColumn },
       { to: '/keys', label: 'Access keys', icon: KeyRound, role: 'ADMIN' },
+      { to: '/secrets', label: 'Secrets', icon: LockKeyhole, role: 'EDITOR' },
       { to: '/audit', label: 'Audit log', icon: ScrollText, role: 'ADMIN' },
     ],
   },
@@ -83,7 +91,9 @@ const AGENT: Item[] = [
   { to: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { to: 'routing', label: 'Models and routing', icon: RouteIcon },
   { to: 'evals', label: 'Evals', icon: FlaskConical },
+  { to: 'releases', label: 'Releases', icon: Rocket },
   { to: 'runs', label: 'Runs', icon: Activity },
+  { to: 'monitor', label: 'Live scoring', icon: Gauge },
 ];
 
 function Links({ items, base = '' }: { items: Item[]; base?: string }) {
@@ -110,7 +120,8 @@ export function Shell() {
   const { pathname } = useLocation();
   const [openAt, setOpenAt] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
-  const agent = useMatch('/agents/:name/*')?.params.name;
+  const at = useMatch('/agents/:name/*')?.params.name;
+  const agent = at === 'new' ? undefined : at;
   // Opening the menu remembers the page it was opened on, so following a link closes it.
   const open = openAt === pathname;
 

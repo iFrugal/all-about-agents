@@ -64,7 +64,7 @@ public class ConversationTargetFactory implements TargetFactory {
             in.set("messages", msgs);
             return inner.invoke(new EvalCase("turn", in, java.util.Map.of(), List.of()), 1);
         };
-        return new ConversationTarget(spec.version() != null ? spec.version() : inner.version(), agent,
+        return new ConversationTarget(spec.version() != null ? spec.version() : inner.version(), inner.usageCounted(), agent,
                 user.create(opts, new CachingJudgeGateway(judge, cache)));
     }
 }

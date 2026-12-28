@@ -2,17 +2,20 @@ import { useQuery } from '@tanstack/react-query';
 import { q } from '../../api/queries';
 import type { UsageDay } from '../../api/types';
 import { Page } from '../../components/Page';
-import { Card, Empty, Loaded, Stats, Table } from '../../components/ui';
-import { count, dayOf, money } from '../../lib/format';
+import { Card, Empty, Loaded, Notice, Stats, Table } from '../../components/ui';
+import { cost, count, dayOf, money, plural } from '../../lib/format';
 
-const sum = (days: UsageDay[], key: 'runs' | 'caseRuns' | 'costUsd') => days.reduce((n, d) => n + d[key], 0);
+const sum = (days: UsageDay[], key: 'runs' | 'agentCalls' | 'costUsd') => days.reduce((n, d) => n + d[key], 0);
+
+/** What the daily limit is about: every case an eval ran, and every call to an agent from outside. */
+const calls = (d: UsageDay) => d.caseRuns + d.agentCalls;
 
 export function UsagePage() {
   const usage = useQuery(q.usage);
   return (
     <Page
       title="Usage"
-      lede="Eval runs, tokens and cost over the last 30 days, by UTC day."
+      lede="Eval runs, agent calls, tokens and cost over the last 30 days, by UTC day. A case run is one case of an eval; an agent call is one made outside evals."
       crumbs={[{ label: 'Usage' }]}
     >
       <Loaded query={usage} what="usage">
@@ -26,15 +29,35 @@ export function UsagePage() {
               <Stats
                 items={[
                   {
-                    label: 'Case runs today',
-                    value: count(today?.caseRuns ?? 0),
+                    label: 'Case runs and agent calls today',
+                    value: count(today ? calls(today) : 0),
                     note: limit(limits.caseRunsPerDay, count),
                   },
-                  { label: 'Cost today', value: money(today?.costUsd ?? 0), note: limit(limits.costUsdPerDay, money) },
-                  { label: 'Eval runs, 30 days', value: count(sum(days, 'runs')) },
-                  { label: 'Cost, 30 days', value: money(sum(days, 'costUsd')) },
+                  {
+                    label: 'Cost today',
+                    value: cost(today?.costUsd ?? 0, today?.costUnknown ?? false),
+                    note: limit(limits.costUsdPerDay, money),
+                  },
+                  {
+                    label: 'Eval runs, 30 days',
+                    value: count(sum(days, 'runs')),
+                    note: `and ${plural(sum(days, 'agentCalls'), 'agent call')}`,
+                  },
+                  {
+                    label: 'Cost, 30 days',
+                    value: cost(
+                      sum(days, 'costUsd'),
+                      days.some((d) => d.costUnknown),
+                    ),
+                  },
                 ]}
               />
+              {limits.costUsdPerDay > 0 && today?.costUnknown ? (
+                <Notice tone="warn" title="The daily cost limit does not count every call">
+                  Some calls today used a model that has no price, so their cost is not known and cannot reach the
+                  limit. Add the price to the provider in providers.yaml.
+                </Notice>
+              ) : null}
               {days.length ? (
                 <Card title="By day" flush>
                   <Table
@@ -57,14 +80,15 @@ export function UsagePage() {
                         ),
                       },
                       { head: 'Eval runs', num: true, cell: (d) => count(d.runs) },
+                      { head: 'Agent calls', num: true, cell: (d) => count(d.agentCalls) },
                       { head: 'Tokens in', num: true, cell: (d) => count(d.inputTokens) },
                       { head: 'Tokens out', num: true, cell: (d) => count(d.outputTokens) },
-                      { head: 'Cost', num: true, cell: (d) => money(d.costUsd) },
+                      { head: 'Cost', num: true, cell: (d) => cost(d.costUsd, d.costUnknown) },
                     ]}
                   />
                 </Card>
               ) : (
-                <Empty title="Nothing used yet">Each day with an eval run gets a line here.</Empty>
+                <Empty title="Nothing used yet">Each day with an eval run or an agent call gets a line here.</Empty>
               )}
             </>
           );

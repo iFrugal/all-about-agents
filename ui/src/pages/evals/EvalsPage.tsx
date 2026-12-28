@@ -1,22 +1,32 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { q } from '../../api/queries';
-import { ConfigsCard, RunsTable } from '../../components/EvalRuns';
+import { ConfigsCard, RunsTable, UnfinishedRuns } from '../../components/EvalRuns';
 import { Page } from '../../components/Page';
 import { TrendChart } from '../../components/TrendChart';
-import { Card, Empty, Loaded, Select } from '../../components/ui';
+import { ButtonLink, Card, Empty, Loaded, Select } from '../../components/ui';
+import { useSession } from '../../app/session';
+import { plural } from '../../lib/format';
 
 const RECENT = 40;
 
 export function EvalsPage() {
   const experiments = useQuery(q.experiments);
   const configs = useQuery(q.configs);
+  const { can } = useSession();
   const [suite, setSuite] = useState<string | null>(null);
   return (
     <Page
       title="Eval runs"
       lede="Each run tests an agent against a set of cases you have already judged. Open one to see which cases failed and why."
       crumbs={[{ label: 'Eval runs' }]}
+      actions={
+        can('ADMIN') ? (
+          <ButtonLink to="/suites/new" small>
+            New suite
+          </ButtonLink>
+        ) : null
+      }
     >
       <Loaded query={experiments} what="eval runs">
         {(rows) => {
@@ -25,7 +35,7 @@ export function EvalsPage() {
           const runs = rows.filter((r) => r.name === chosen);
           const trend = runs.slice(0, RECENT).reverse();
           return rows.length ? (
-            <Card title="Runs" hint={`The newest ${rows.length} runs across all suites.`} flush>
+            <Card title="Runs" hint={`The newest ${plural(rows.length, 'run')} across all suites.`} flush>
               <div className="card-note">
                 <div className="narrow">
                   <Select
@@ -52,6 +62,7 @@ export function EvalsPage() {
           );
         }}
       </Loaded>
+      <UnfinishedRuns />
       <Loaded query={configs} what="eval suites">
         {(rows) =>
           rows.length ? (

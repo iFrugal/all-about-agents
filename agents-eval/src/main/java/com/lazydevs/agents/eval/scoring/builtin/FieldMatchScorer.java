@@ -33,13 +33,13 @@ public final class FieldMatchScorer implements Scorer {
             if (d.isEmpty()) {
                 ok++;
             } else {
-                diffs.add(e.getKey() + ": " + d.get(0));
+                diffs.add(e.getKey() + (d.get(0).startsWith("/") ? "" : ": ") + d.get(0));
             }
         }
         double v = (double) ok / expected.size();
         boolean pass = v + 1e-9 >= Outputs.cfgNum(config, "minFraction", 1.0);
         return new ScoreResult(v, pass ? ScoreResult.PASS : ScoreResult.FAIL,
-                diffs.isEmpty() ? "all " + expected.size() + " fields match" : ok + "/" + expected.size() + " fields match; " + String.join("; ", diffs),
+                diffs.isEmpty() ? (expected.size() == 1 ? "the field matches" : "all " + expected.size() + " fields match") : ok + "/" + expected.size() + " fields match; " + String.join("; ", diffs),
                 Map.of("diffs", diffs));
     }
 }

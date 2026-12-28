@@ -46,8 +46,8 @@ public class ProvidersAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    JudgeGateway judgeGateway(ProviderRegistry providers, LlmRateLimiter limiter) {
-        return new SpringAiJudgeGateway(providers, limiter);
+    JudgeGateway judgeGateway(ProviderRegistry providers, LlmRateLimiter limiter, LlmLimitProperties limits) {
+        return new SpringAiJudgeGateway(providers, limiter, limits.maxWait());
     }
 
     /** Rate limits on every model call, from agents.llm.limits. Replace the bean to keep counts in a shared store. */

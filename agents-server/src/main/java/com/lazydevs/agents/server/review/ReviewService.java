@@ -14,14 +14,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.lazydevs.agents.server.canary.CheckRunner;
 import com.lazydevs.agents.server.service.EvalService;
 import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.server.tenancy.PlatformAudit;
 import com.lazydevs.agents.eval.calibration.Agreement;
 import com.lazydevs.agents.eval.config.JudgeSpec;
 import com.lazydevs.agents.eval.config.ScorerSpec;
+import com.lazydevs.agents.eval.drift.DriftDetector;
 import com.lazydevs.agents.eval.json.Json;
 import com.lazydevs.agents.eval.judge.JudgeGateway;
+import com.lazydevs.agents.eval.limit.LlmCallContext;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.EvalCase;
 import com.lazydevs.agents.eval.model.ExperimentResult;
@@ -48,6 +51,17 @@ public class ReviewService {
     public record Calibration(String judgeKey, int n, double accuracy, double kappa, boolean canGate, String kind,
                               java.sql.Timestamp createdAt) {}
 
+    /** The largest share of labeled items the judge may fail to grade, as for the errored cases of a drift check. */
+    private static final double MAX_ERROR_SHARE = DriftDetector.Settings.DEFAULT.maxErrorShare();
+
+    /** The judge failed to grade too many items to say how well it agrees with people. The message is safe to show. */
+    public static final class NotMeasured extends CheckRunner.CheckFailed {
+        NotMeasured(int errors, int items, String why) {
+            super(CheckRunner.reason(new RuntimeException("the judge could not grade %d of %d labeled items, so its agreement was not measured: %s"
+                    .formatted(errors, items, why))), null);
+        }
+    }
+
     private final ReviewStore store;
     private final ResultStore results;
     private final PlatformAudit audit;
@@ -69,18 +83,14 @@ public class ReviewService {
 
     /** Identifies a judge: the scorer, a hash of its config (rubric), the judge model and the prompt version. */
     public static String judgeKey(ScorerSpec spec, JudgeSpec experimentJudge) {
-        JudgeSpec j = experimentJudge;
-        if (spec.config() != null && spec.config().has("judge")) {
-            j = Json.MAPPER.treeToValue(spec.config().get("judge"), JudgeSpec.class);
-        }
+        String ids = String.join("+", LlmJudgeScorer.judges(spec.config(), experimentJudge).stream().map(JudgeSpec::id).toList());
         String cfg = spec.config() == null ? "{}" : Json.canonical(spec.config());
-        return spec.effectiveName() + "@" + Json.sha256(cfg).substring(0, 12) + "|" + j.id() + "|" + LlmJudgeScorer.PROMPT_VERSION;
+        return spec.effectiveName() + "@" + Json.sha256(cfg).substring(0, 12) + "|" + ids + "|" + LlmJudgeScorer.PROMPT_VERSION;
     }
 
     static boolean offline(ScorerSpec spec, JudgeSpec experimentJudge) {
-        JudgeSpec j = spec.config() != null && spec.config().has("judge")
-                ? Json.MAPPER.treeToValue(spec.config().get("judge"), JudgeSpec.class) : experimentJudge;
-        return "offline".equals(j.provider());
+        var js = LlmJudgeScorer.judges(spec.config(), experimentJudge);
+        return !js.isEmpty() && js.stream().allMatch(j -> "offline".equals(j.provider()));
     }
 
     // ---- queue --------------------------------------------------------------------------------------
@@ -192,8 +202,18 @@ public class ReviewService {
     /**
      * Scores every labeled item again with the judge as it answers today, bypassing the cache, and measures
      * agreement with the human labels. A drop against the last calibration means the judge changed.
+     *
+     * <p>A call that failed or was rate limited, or a reply that holds no verdict, is an error and not a disagreement: it
+     * is left out and counted. With too many of them nothing is measured or stored.
+     *
+     * @throws NotMeasured when too many calls failed to tell
      */
     public Calibration recheck(String tenant, String actor, EvalService.Prepared p, String scorerName, JudgeGateway uncached) {
+        return recheck(tenant, actor, p, scorerName, uncached, () -> { });
+    }
+
+    /** @param goOn asked before each judge call and before the measurement is stored; it throws to give up */
+    Calibration recheck(String tenant, String actor, EvalService.Prepared p, String scorerName, JudgeGateway uncached, Runnable goOn) {
         var cfg = p.loaded().config();
         ScorerSpec spec = cfg.scorers().stream().filter(s -> s.effectiveName().equals(scorerName)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no scorer named " + scorerName + " in the config"));
@@ -204,8 +224,11 @@ public class ReviewService {
         var ctx = new ScorerContext(uncached, cfg.judgeOrDefault());
         List<Agreement.Pair> pairs = new ArrayList<>();
         int flips = 0;
+        int errors = 0;
+        String lastFailure = null;
         Map<String, ExperimentResult> exps = new HashMap<>();
-        for (Labeled l : labeled(tenant, key)) {
+        List<Labeled> labeled = labeled(tenant, key);
+        for (Labeled l : labeled) {
             ExperimentResult r = exps.computeIfAbsent(l.item().experimentId(), id -> results.find(tenant, id).orElse(null));
             EvalCase c = cases.get(l.item().caseId());
             if (r == null || c == null) {
@@ -215,8 +238,20 @@ public class ReviewService {
             if (cr.isEmpty()) {
                 continue;
             }
-            ScoreResult now = scorer.score(c, cr.get().trace(), c.expectation(scorerName, spec.type()), spec.config(), ctx);
-            if (ScoreResult.ERROR.equals(now.label())) {
+            goOn.run();
+            String failed;
+            ScoreResult now = null;
+            try {
+                now = ScopedValue.where(LlmCallContext.TENANT, tenant)
+                        .call(() -> scorer.score(c, cr.get().trace(), c.expectation(scorerName, spec.type()), spec.config(), ctx));
+                failed = now.errored() ? now.reason() : null;
+            } catch (RuntimeException e) {
+                failed = CheckRunner.reason(e);
+            }
+            if (failed != null) {
+                // Stops as soon as the rest could not change that: each further call may wait for a rate limit in vain.
+                if (++errors > MAX_ERROR_SHARE * labeled.size()) throw new NotMeasured(errors, labeled.size(), failed);
+                lastFailure = failed;
                 continue;
             }
             if (now.passed() != l.item().judgePass()) {
@@ -224,9 +259,17 @@ public class ReviewService {
             }
             pairs.add(new Agreement.Pair(now.passed(), l.humanPass()));
         }
-        var detail = Json.object().put("verdictFlips", flips);
+        goOn.run();
+        Agreement a = Agreement.of(pairs);
+        if (a.n() == 0 && errors == 0) {
+            // Nothing to measure, for example because the labeled cases left the dataset. What is known about the judge stands.
+            return new Calibration(key, 0, a.accuracy(), a.kappa(), false, "recheck", null);
+        }
+        // A judge needs a number of verdicts to gate. It must not lose that right because some calls failed.
+        if (a.n() == 0 || (a.n() < minItems && a.n() + errors >= minItems)) throw new NotMeasured(errors, labeled.size(), lastFailure);
+        var detail = Json.object().put("verdictFlips", flips).put("errors", errors);
         latest(tenant, key).ifPresent(prev -> detail.put("previousKappa", prev.kappa()));
-        return store(tenant, actor, key, Agreement.of(pairs), "recheck", detail);
+        return store(tenant, actor, key, a, "recheck", detail);
     }
 
     private Calibration store(String tenant, String actor, String key, Agreement a, String kind, tools.jackson.databind.node.ObjectNode detail) {

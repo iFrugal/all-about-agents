@@ -6,4 +6,4 @@ resource: ../../../agents-eval/src/main/java/com/lazydevs/agents/eval/judge/Judg
 tags: [interface, eval, judge]
 ---
 
-`SpringAiJudgeGateway` (any provider, rate limited per tenant), `OfflineJudge` for the demo, `CachingJudgeGateway` with `JudgeCache`. A judge may gate a release only after [calibration](../flows/review-calibration.md) against human labels.
+`SpringAiJudgeGateway` (any provider, rate limited per tenant, waits for rate limits like an agent through the [router](model-router.md)), `OfflineJudge` for the demo, `CachingJudgeGateway` with `JudgeCache`. A judge may gate a release only after [calibration](../flows/review-calibration.md) against human labels.

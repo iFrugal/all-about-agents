@@ -18,4 +18,9 @@ public interface RunExecutor {
     boolean cancel(String runId);
 
     boolean isRunning(String runId);
+
+    /** The runs this executor is running now, so their owner can report them alive. */
+    default java.util.Set<String> running() {
+        return java.util.Set.of();
+    }
 }

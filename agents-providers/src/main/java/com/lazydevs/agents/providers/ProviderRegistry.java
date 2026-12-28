@@ -26,7 +26,8 @@ public class ProviderRegistry {
 
     private static final Logger log = LoggerFactory.getLogger(ProviderRegistry.class);
 
-    public record Status(String name, String type, String endpoint, String auth, boolean ready, String problem, List<String> models) {}
+    public record Status(String name, String type, String endpoint, String auth, boolean ready, String problem, List<String> models,
+                         List<String> pricedModels) {}
 
     private final Map<String, ProviderConfig> providers = new LinkedHashMap<>();
     private final Map<String, ChatModel> models = new ConcurrentHashMap<>();
@@ -48,17 +49,18 @@ public class ProviderRegistry {
         for (ChatModelFactory f : factories) {
             f.types().forEach(t -> this.factories.put(t, f));
         }
-        add(new ProviderConfig("anthropic", ProviderConfig.ANTHROPIC, null, "ANTHROPIC_API_KEY", "key", null, null, null, null));
-        add(new ProviderConfig("openai", ProviderConfig.OPENAI, null, "OPENAI_API_KEY", "key", null, null, null, null));
+        add(new ProviderConfig("anthropic", ProviderConfig.ANTHROPIC, null, "ANTHROPIC_API_KEY", "key", null, null, null, null, null));
+        add(new ProviderConfig("openai", ProviderConfig.OPENAI, null, "OPENAI_API_KEY", "key", null, null, null, null, null));
         String azure = env.apply("AZURE_OPENAI_ENDPOINT");
         if (azure != null && !azure.isBlank()) {
             String deployments = env.apply("AZURE_OPENAI_DEPLOYMENTS");
             add(new ProviderConfig("azure", ProviderConfig.AZURE, azure.strip(), "AZURE_OPENAI_API_KEY",
                     blankToNull(env.apply("AZURE_OPENAI_AUTH")), blankToNull(env.apply("AZURE_OPENAI_API_VERSION")),
-                    deployments == null || deployments.isBlank() ? List.of() : List.of(deployments.split("\\s*,\\s*")), null, null));
+                    deployments == null || deployments.isBlank() ? List.of() : List.of(deployments.split("\\s*,\\s*")), null, null, null));
         }
         for (ProviderConfig p : props.providers()) {
-            add(p);
+            ProviderConfig known = providers.get(p.name());
+            add(p.pricesOnly() && known != null ? known.withPrices(p.prices()) : p);
         }
     }
 
@@ -78,7 +80,8 @@ public class ProviderRegistry {
         List<Status> out = new ArrayList<>();
         for (ProviderConfig p : providers.values()) {
             String problem = problem(p);
-            out.add(new Status(p.name(), p.type(), p.endpoint(), p.entra() ? "entra" : "key from $" + p.apiKeyEnv(), problem == null, problem, p.models()));
+            out.add(new Status(p.name(), p.type(), p.endpoint(), p.entra() ? "entra" : "key from $" + p.apiKeyEnv(), problem == null, problem, p.models(),
+                    p.prices().stream().map(ProviderConfig.Price::model).toList()));
         }
         return out;
     }
@@ -89,8 +92,8 @@ public class ProviderRegistry {
         return k == null || k.isBlank() || "not-set".equals(k) ? "environment variable " + p.apiKeyEnv() + " is not set" : null;
     }
 
-    /** "{provider}:{model}" to a chat model. Throws with a clear reason when it cannot be served. */
-    public ChatModel chatModel(String modelId) {
+    /** The provider for "{provider}:{model}", after the same checks as a chat model: known, allowed model, credentials set. */
+    public ProviderConfig servable(String modelId) {
         int i = modelId == null ? -1 : modelId.indexOf(':');
         if (i <= 0 || i == modelId.length() - 1) throw new IllegalArgumentException("model ids look like provider:model, got '" + modelId + "'");
         String name = modelId.substring(0, i), model = modelId.substring(i + 1);
@@ -101,6 +104,18 @@ public class ProviderRegistry {
         }
         String problem = problem(p);
         if (problem != null) throw new IllegalStateException("provider " + name + ": " + problem);
+        return p;
+    }
+
+    /** The API key of a provider that uses one (read from its environment variable, never stored). */
+    String apiKey(ProviderConfig p) {
+        return env.apply(p.apiKeyEnv());
+    }
+
+    /** "{provider}:{model}" to a chat model. Throws with a clear reason when it cannot be served. */
+    public ChatModel chatModel(String modelId) {
+        ProviderConfig p = servable(modelId);
+        String model = modelId.substring(modelId.indexOf(':') + 1);
         return models.computeIfAbsent(modelId, x -> build(p, model));
     }
 
@@ -110,18 +125,85 @@ public class ProviderRegistry {
      */
     public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
                                                                          List<org.springframework.ai.tool.ToolCallback> tools) {
-        if (model.getDefaultOptions() instanceof org.springframework.ai.model.tool.ToolCallingChatOptions defaults) {
-            var b = defaults.mutate();
-            if (temperature != null) b.temperature(temperature);
-            if (maxTokens != null) b.maxTokens(maxTokens);
-            if (tools != null && !tools.isEmpty()) b.toolCallbacks(tools);
-            return b.build();
-        }
-        var b = org.springframework.ai.model.tool.ToolCallingChatOptions.builder();
+        return options(model, temperature, maxTokens, tools, null, null, false);
+    }
+
+    /**
+     * Options for one call. {@code outputSchema} asks for the provider's native structured output: on OpenAI and
+     * Azure a JSON schema response format, strict when the schema meets strict mode's rules (every object closed and
+     * every property required), else best effort; on Anthropic its output format. {@code reasoningEffort} goes to
+     * OpenAI as reasoning_effort and to Anthropic as the output effort ("none" and "minimal" become low there).
+     */
+    public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
+                                                                         List<org.springframework.ai.tool.ToolCallback> tools,
+                                                                         tools.jackson.databind.JsonNode outputSchema, String reasoningEffort) {
+        return options(model, temperature, maxTokens, tools, outputSchema, reasoningEffort, false);
+    }
+
+    /** As above; {@code jsonMode} without a schema asks OpenAI-compatible models for any valid JSON (json_object). */
+    public static org.springframework.ai.chat.prompt.ChatOptions options(ChatModel model, Double temperature, Integer maxTokens,
+                                                                         List<org.springframework.ai.tool.ToolCallback> tools,
+                                                                         tools.jackson.databind.JsonNode outputSchema, String reasoningEffort,
+                                                                         boolean jsonMode) {
+        org.springframework.ai.model.tool.ToolCallingChatOptions.Builder<?> b =
+                model.getDefaultOptions() instanceof org.springframework.ai.model.tool.ToolCallingChatOptions defaults
+                        ? defaults.mutate() : org.springframework.ai.model.tool.ToolCallingChatOptions.builder();
         if (temperature != null) b.temperature(temperature);
         if (maxTokens != null) b.maxTokens(maxTokens);
         if (tools != null && !tools.isEmpty()) b.toolCallbacks(tools);
+        if (b instanceof org.springframework.ai.openai.OpenAiChatOptions.Builder openAi) {
+            if (outputSchema != null) {
+                openAi.responseFormat(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.builder()
+                        .type(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
+                        .jsonSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema))
+                        .strict(strictCompatible(outputSchema)).build());
+            } else if (jsonMode) {
+                openAi.responseFormat(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.builder()
+                        .type(org.springframework.ai.openai.OpenAiChatModel.ResponseFormat.Type.JSON_OBJECT).build());
+            }
+            if (reasoningEffort != null) openAi.reasoningEffort(reasoningEffort);
+        } else if (b instanceof org.springframework.ai.anthropic.AnthropicChatOptions.Builder anthropic) {
+            if (outputSchema != null) anthropic.outputSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema));
+            if (reasoningEffort != null) {
+                anthropic.effort(com.anthropic.models.messages.OutputConfig.Effort.of(
+                        "none".equals(reasoningEffort) || "minimal".equals(reasoningEffort) ? "low" : reasoningEffort));
+            }
+        } else if (outputSchema != null && b instanceof org.springframework.ai.model.tool.StructuredOutputChatOptions.Builder<?> structured) {
+            structured.outputSchema(com.lazydevs.agents.eval.json.Json.write(outputSchema));
+        }
         return b.build();
+    }
+
+    /** The configured price of "{provider}:{model}", or null. */
+    ProviderConfig.Price price(String modelId) {
+        int i = modelId.indexOf(':');
+        ProviderConfig p = providers.get(modelId.substring(0, i));
+        return p == null ? null : p.price(modelId.substring(i + 1));
+    }
+
+    /** Whether OpenAI's strict mode accepts the schema: every object lists all its properties as required and allows no others. */
+    static boolean strictCompatible(tools.jackson.databind.JsonNode s) {
+        if (s == null || !s.isObject()) return true;
+        if (s.has("properties")) {
+            if (!s.path("additionalProperties").isBoolean() || s.path("additionalProperties").asBoolean()) return false;
+            java.util.Set<String> required = new java.util.HashSet<>();
+            s.path("required").forEach(r -> required.add(r.asString()));
+            for (String p : s.path("properties").propertyNames()) {
+                if (!required.contains(p) || !strictCompatible(s.path("properties").path(p))) return false;
+            }
+        }
+        if (s.has("items") && !strictCompatible(s.get("items"))) return false;
+        for (String k : List.of("anyOf", "allOf", "oneOf")) {
+            for (var sub : s.path(k)) {
+                if (!strictCompatible(sub)) return false;
+            }
+        }
+        for (String k : List.of("$defs", "definitions")) {
+            for (var sub : s.path(k)) {
+                if (!strictCompatible(sub)) return false;
+            }
+        }
+        return true;
     }
 
     public boolean has(String providerName) {

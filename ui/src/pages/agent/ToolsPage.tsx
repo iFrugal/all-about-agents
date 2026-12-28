@@ -26,8 +26,12 @@ import {
   KB_TOOL,
   kindOf,
   platformToolNames,
+  SUBAGENT_PREFIX,
+  subagentNames,
   toolProblems,
+  usableTools,
   withPlatformTools,
+  withSubagents,
   withTools,
 } from '../../lib/agent';
 import { plural } from '../../lib/format';
@@ -118,6 +122,11 @@ function Tools() {
   const [selected, setSelected] = useState(0);
   const [importing, setImporting] = useState(false);
   const tool = tools[selected];
+  const search = def.knowledgeBase ? (
+    <p className="hint">
+      <code>{KB_TOOL}</code> is added for the knowledge base {def.knowledgeBase.knowledgeBase}.
+    </p>
+  ) : null;
   const set = (next: HttpToolDef[]) => update((d) => withTools(d, next));
 
   const add = (more: HttpToolDef[]) => {
@@ -185,13 +194,7 @@ function Tools() {
                 },
               ]}
             />
-            {def.knowledgeBase ? (
-              <div className="card-note">
-                <p className="hint">
-                  <code>{KB_TOOL}</code> is added for the knowledge base {def.knowledgeBase.knowledgeBase}.
-                </p>
-              </div>
-            ) : null}
+            {search ? <div className="card-note">{search}</div> : null}
           </Card>
           {tool ? (
             <ToolEditor
@@ -207,11 +210,17 @@ function Tools() {
           ) : null}
         </div>
       ) : (
-        <Empty title="This agent has no tools yet">
-          Add one HTTP call at a time, or import the operations you need from an OpenAPI description.
-        </Empty>
+        <>
+          <Empty
+            title={usableTools(def).length ? 'This agent has no HTTP tools of its own' : 'This agent has no tools yet'}
+          >
+            Add one HTTP call at a time, or import the operations you need from an OpenAPI description.
+          </Empty>
+          {search}
+        </>
       )}
       <PlatformTools />
+      <Subagents />
     </>
   );
 }
@@ -273,6 +282,54 @@ function PlatformTools() {
             head: 'Effect',
             cell: (t) => (known.has(t.name) ? <Effect tool={t} /> : <Chip tone="bad">No longer offered</Chip>),
           },
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** Other agentic agents this one may hand a task to. Each runs with its own limits, inside this agent's budget and scopes. */
+function Subagents() {
+  const { def, name, update, editable } = useAgent();
+  const agents = useQuery(q.agents);
+  if (!agents.data) return null;
+  const chosen = subagentNames(def);
+  const candidates = [
+    ...new Set([...agents.data.filter((a) => a.kind === 'agentic' && a.name !== name).map((a) => a.name), ...chosen]),
+  ];
+  if (!candidates.length) return null;
+  return (
+    <Card
+      title="Other agents it can call"
+      hint="A called agent works with its own tools and limits, but never more than this agent's remaining budget or its permissions. Calls nest at most 3 deep."
+      flush
+    >
+      <Table
+        caption="Agents this agent can call"
+        rows={candidates}
+        rowKey={(a) => a}
+        columns={[
+          {
+            head: 'Agent',
+            cell: (a) => (
+              <label className="check mono">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(a)}
+                  disabled={!editable}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    update((d) => {
+                      const others = subagentNames(d).filter((n) => n !== a);
+                      return withSubagents(d, on ? [...others, a] : others);
+                    });
+                  }}
+                />
+                {a}
+              </label>
+            ),
+          },
+          { head: 'Called as', cell: (a) => <span className="mono">{SUBAGENT_PREFIX + a}</span> },
         ]}
       />
     </Card>

@@ -7,7 +7,9 @@ import java.util.Locale;
  * Stored and sent over the API as {@link #value()}, the lower-case name, such as {@code waiting_approval}.
  */
 public enum RunStatus {
-    RUNNING, WAITING_APPROVAL, OK, STEP_LIMIT, BUDGET, CANCELLED, FAILED;
+    RUNNING, WAITING_APPROVAL, OK, STEP_LIMIT, BUDGET, CANCELLED, FAILED,
+    /** The server running it stopped before it finished; it can be started again from its task. */
+    INTERRUPTED;
 
     public String value() {
         return name().toLowerCase(Locale.ROOT);

@@ -2,6 +2,7 @@ package com.lazydevs.agents.eval.security;
 
 import java.util.Set;
 
+import com.lazydevs.agents.eval.json.Json;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -16,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 public record ToolPolicy(String name, String description, SideEffect sideEffect, JsonNode argsSchema,
                          boolean resultTrusted, boolean requiresApproval, int maxCallsPerRun, Set<String> scopes) {
     public ToolPolicy {
+        argsSchema = Json.orNull(argsSchema);
         scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
         if (maxCallsPerRun <= 0) {
             maxCallsPerRun = 20;

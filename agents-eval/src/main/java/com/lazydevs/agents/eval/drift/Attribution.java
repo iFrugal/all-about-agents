@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import com.lazydevs.agents.eval.dataset.Dataset;
 import com.lazydevs.agents.eval.model.VersionStamp;
 
 /**
@@ -36,7 +37,8 @@ public final class Attribution {
         List<String> internal = new ArrayList<>();
         diff(internal, "agent version", base.agentVersion(), cur.agentVersion());
         diff(internal, "experiment config", base.configHash(), cur.configHash());
-        diff(internal, "dataset", base.datasetHash(), cur.datasetHash());
+        // A day-to-day run and a gate run use the same dataset, one without its holdout cases. Only shared cases are compared.
+        diff(internal, "dataset", Dataset.fullHash(base.datasetHash()), Dataset.fullHash(cur.datasetHash()));
         diff(internal, "scorers", base.scorerVersions(), cur.scorerVersions());
         diff(internal, "tool versions", base.toolVersions(), cur.toolVersions());
         diff(internal, "platform", base.platformVersion(), cur.platformVersion());

@@ -1,10 +1,11 @@
 package com.lazydevs.agents.eval.security;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,22 +30,33 @@ public final class SecretRedactor {
             Pattern.compile("(?i)bearer\\s+[A-Za-z0-9._\\-~+/]{20,}=*"),
             Pattern.compile("gh[pousr]_[A-Za-z0-9]{30,}"),
             Pattern.compile("xox[abpr]-[A-Za-z0-9-]{10,}"),
-            Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
             Pattern.compile("(?i)(api[_-]?key|secret|password|token)(\"?\\s*[:=]\\s*\"?)([A-Za-z0-9._\\-]{12,})"));
+
+    private static final Pattern KEY_BEGIN = Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----");
+    private static final Pattern KEY_END = Pattern.compile("-----END [A-Z ]*PRIVATE KEY-----");
 
     public static final String MASK = "[REDACTED]";
 
-    private final Set<String> values = ConcurrentHashMap.newKeySet();
+    /** Longest first, so that a secret that contains another one is removed as a whole. */
+    private volatile List<String> values = List.of();
 
     public static SecretRedactor global() {
         return GLOBAL;
     }
 
-    /** Registers an exact secret value. Short values are refused because they would mask ordinary text. */
-    public void register(String secret) {
-        if (secret != null && secret.length() >= 8) {
-            values.add(secret);
+    /**
+     * Registers an exact secret value, also in the form it has inside JSON text. Short values are refused because they
+     * would mask ordinary text.
+     */
+    public synchronized void register(String secret) {
+        if (secret == null || secret.length() < 8 || values.contains(secret)) {
+            return;
         }
+        String json = Json.write(Json.text(secret));
+        Set<String> all = new HashSet<>(values);
+        all.add(secret);
+        all.add(json.substring(1, json.length() - 1));
+        values = all.stream().sorted(Comparator.comparing(String::length).reversed()).toList();
     }
 
     public boolean containsSecret(String text) {
@@ -59,6 +71,7 @@ public final class SecretRedactor {
         for (String v : values) {
             out = out.replace(v, MASK);
         }
+        out = redactPrivateKeys(out);
         for (Pattern p : PATTERNS) {
             Matcher m = p.matcher(out);
             if (p.pattern().startsWith("(?i)(api")) {
@@ -68,6 +81,22 @@ public final class SecretRedactor {
             }
         }
         return out;
+    }
+
+    /**
+     * Masks PEM private keys. One pattern from the first line to the last would search the rest of the text again for each
+     * first line that has no last line, which takes minutes on a long text made of first lines. This reads the text once.
+     */
+    private static String redactPrivateKeys(String text) {
+        Matcher begin = KEY_BEGIN.matcher(text);
+        Matcher end = KEY_END.matcher(text);
+        StringBuilder out = new StringBuilder();
+        int from = 0;
+        while (begin.find(from) && end.find(begin.end())) {
+            out.append(text, from, begin.start()).append(MASK);
+            from = end.end();
+        }
+        return from == 0 ? text : out.append(text, from, text.length()).toString();
     }
 
     public JsonNode redact(JsonNode node) {

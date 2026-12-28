@@ -42,16 +42,16 @@ public abstract class AuditStoreContract {
     @Test
     void concurrentAppendsKeepOneChain() throws Exception {
         AuditStore s = newStore();
-        try (var pool = Executors.newFixedThreadPool(6)) {
+        try (var pool = Executors.newFixedThreadPool(24)) {
             List<Future<?>> fs = new ArrayList<>();
-            for (int i = 0; i < 30; i++) {
+            for (int i = 0; i < 240; i++) {
                 int n = i;
                 fs.add(pool.submit(() -> s.append("t1", "a" + n, "act", "x", null)));
             }
             for (Future<?> f : fs) f.get();
         }
         List<AuditStore.Entry> chain = s.chain("t1");
-        assertThat(chain).hasSize(30);
+        assertThat(chain).hasSize(240);
         assertChained(chain, "t1");
     }
 }

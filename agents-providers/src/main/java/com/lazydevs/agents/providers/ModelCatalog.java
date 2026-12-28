@@ -55,7 +55,7 @@ public class ModelCatalog {
             return cached;
         }
         try {
-            ModelClient c = RateLimitedModelClient.wrap(new SpringAiModelClient(id, id.substring(i + 1), providers.chatModel(id)), limiter);
+            ModelClient c = RateLimitedModelClient.wrap(new SpringAiModelClient(id, id.substring(i + 1), providers.chatModel(id), providers.price(id)), limiter);
             cache.put(id, c);
             return c;
         } catch (RuntimeException e) {

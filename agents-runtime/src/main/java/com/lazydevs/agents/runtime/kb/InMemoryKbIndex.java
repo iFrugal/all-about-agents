@@ -64,6 +64,17 @@ public final class InMemoryKbIndex implements KbIndex {
     }
 
     @Override
+    public synchronized boolean limitedFor(Set<String> groups) {
+        boolean limited = false;
+        for (Chunk c : chunks) {
+            if (c.access().isEmpty()) continue;
+            if (c.visibleTo(groups)) return false;
+            limited = true;
+        }
+        return limited;
+    }
+
+    @Override
     public synchronized List<Result> search(String query, int k, Mode mode, Set<String> groups) {
         int pool = Math.max(k * 4, 20);
         Map<String, Chunk> byId = new LinkedHashMap<>();

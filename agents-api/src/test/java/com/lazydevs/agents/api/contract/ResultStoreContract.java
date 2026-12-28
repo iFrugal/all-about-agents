@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import com.lazydevs.agents.api.store.ResultStore;
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ExperimentResult;
+import com.lazydevs.agents.eval.model.ScorerErrors;
 import com.lazydevs.agents.eval.model.Summary;
 import com.lazydevs.agents.eval.model.Trace;
 import com.lazydevs.agents.eval.model.VersionStamp;
@@ -28,7 +29,8 @@ public abstract class ResultStoreContract {
     static ExperimentResult experiment(String id, String name, Instant at, double passRate) {
         var trace = Trace.failure("c1", 1, "agent@1", Trace.ERROR, "boom", at);
         var c = new CaseResult("c1", 1, List.of("t"), CaseResult.ERROR, 0, null, Map.of(), trace);
-        var summary = new Summary(1, 0, 0, 1, passRate, Map.of(), Map.of(), 1.0, 0, 0, 0, 1, List.of());
+        var summary = new Summary(1, 0, 0, 1, passRate, Map.of(), Map.of(), 1.0, 0, 0, 0, 1, List.of(),
+                Map.of("judge", new ScorerErrors(2, 3, "boom")), false);
         var stamp = new VersionStamp("p", "d", "cfg", "agent@1", Map.of(), null, null, Map.of(), Set.of());
         return new ExperimentResult(id, name, at, at.plusSeconds(1), stamp, 1, 1.0, 0.5, List.of(c), summary);
     }
@@ -40,6 +42,7 @@ public abstract class ResultStoreContract {
         assertThat(s.find("t1", "exp_a")).get().satisfies(r -> {
             assertThat(r.name()).isEqualTo("canary");
             assertThat(r.results()).hasSize(1);
+            assertThat(r.summary().scorerErrors()).containsEntry("judge", new ScorerErrors(2, 3, "boom"));
         });
         assertThat(s.find("t2", "exp_a")).isEmpty();
         assertThat(s.list("t2", null, 10)).isEmpty();
@@ -54,6 +57,7 @@ public abstract class ResultStoreContract {
         assertThat(s.list("t1", "canary", 10)).extracting(ResultStore.ExperimentRow::id).containsExactly("exp_2", "exp_1");
         assertThat(s.list("t1", null, 2)).extracting(ResultStore.ExperimentRow::id).containsExactly("exp_3", "exp_2");
         assertThat(s.list("t1", "canary", 10).get(0).passed()).isFalse();
+        assertThat(s.list("t1", "canary", 10).get(0).scorerErrors()).isEqualTo(2);
         assertThat(s.latestId("t1", "canary")).contains("exp_2");
     }
 

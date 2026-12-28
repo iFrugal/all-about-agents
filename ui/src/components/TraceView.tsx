@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { Span, ToolCall, Trace } from '../api/types';
-import { count, duration, money, text } from '../lib/format';
-import { Card, Chip, Code, Empty, Facts } from './ui';
+import type { SecurityEvent, Span, ToolCall, Trace } from '../api/types';
+import { count, duration, cost, plural, text } from '../lib/format';
+import { Card, Chip, Code, Empty, Facts, Notice } from './ui';
 
 const KIND: Record<string, string> = {
   agent: 'Whole run',
@@ -16,8 +16,44 @@ const nameOf = (s: Span) => (s.name ?? s.type).replace(/^(chat|execute_tool|invo
 
 export function decision(call: ToolCall): { tone: 'ok' | 'warn'; label: string } {
   if (call.decision === 'denied') return { tone: 'warn', label: 'Blocked by the guard' };
-  if (call.decision === 'approval_denied') return { tone: 'warn', label: 'Needed approval' };
+  if (call.decision === 'approval_denied') return { tone: 'warn', label: 'Not approved' };
   return { tone: 'ok', label: 'Allowed' };
+}
+
+const HIDDEN = 'kb_access_limited';
+const EVENT: Record<string, string> = {
+  tool_denied: 'Tool call blocked',
+  approval_denied: 'Not approved',
+  injection_signal: 'Possible injection',
+  egress_blocked: 'Request blocked',
+  secret_redacted: 'Secret removed',
+  output_sanitized: 'Output cleaned',
+  [HIDDEN]: 'Passages left out',
+};
+
+export function SecurityEvents({ events }: { events: SecurityEvent[] }) {
+  return (
+    <ul className="plain-list">
+      {events.map((e, i) => (
+        <li key={i}>
+          <Chip tone="warn">{EVENT[e.type] ?? e.type.replaceAll('_', ' ')}</Chip>{' '}
+          {e.toolName ? <code>{e.toolName}</code> : null} {e.detail}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Says why an answer may lack something the reader knows is in the knowledge base. */
+export function Hidden({ notices }: { notices: string[] }) {
+  if (!notices.length) return null;
+  return (
+    <Notice tone="warn" title="Some passages were left out">
+      {[...new Set(notices)].map((n) => (
+        <p key={n}>{n.charAt(0).toUpperCase() + n.slice(1)}.</p>
+      ))}
+    </Notice>
+  );
 }
 
 export function ToolCalls({ calls }: { calls: ToolCall[] }) {
@@ -42,6 +78,10 @@ export function ToolCalls({ calls }: { calls: ToolCall[] }) {
   );
 }
 
+/** A step's cost is null when its model has no price. Older traces hold 0 there, which only the total can tell apart. */
+const spanCost = (s: Span, { usage }: Trace) =>
+  cost(s.cost ?? 0, s.cost == null || (usage.costUnknown && usage.costUsd === 0));
+
 /** What the agent did, step by step, on one time axis. Everything in a trace is untrusted and shown as text. */
 export function TraceView({ trace }: { trace: Trace }) {
   const [picked, setPicked] = useState<string | null>(null);
@@ -49,12 +89,15 @@ export function TraceView({ trace }: { trace: Trace }) {
   const total = Math.max(ms(trace.end) - start, 1);
   const steps = trace.spans.filter((s) => s.parentId !== null);
   const span = trace.spans.find((s) => s.id === picked) ?? steps[0] ?? trace.spans[0];
+  const hidden = trace.securityEvents.filter((e) => e.type === HIDDEN);
+  const events = trace.securityEvents.filter((e) => e.type !== HIDDEN);
   return (
     <>
+      <Hidden notices={hidden.map((e) => e.detail ?? '')} />
       <div className="split">
         <Card
           title="Steps"
-          hint={`${steps.length} steps in ${duration(total)}. Select one to see what went in and out.`}
+          hint={`${plural(steps.length, 'step')} in ${duration(total)}. Select one to see what went in and out.`}
         >
           {steps.length ? (
             <ol className="waterfall">
@@ -94,7 +137,7 @@ export function TraceView({ trace }: { trace: Trace }) {
               items={[
                 ['Duration', duration(Math.max(ms(span.end) - ms(span.start), 0) || 0)],
                 ...(span.tokens != null ? ([['Tokens', count(span.tokens)]] as [string, string][]) : []),
-                ...(span.cost != null ? ([['Cost', money(span.cost)]] as [string, string][]) : []),
+                ...(span.tokens ? ([['Cost', spanCost(span, trace)]] as [string, string][]) : []),
               ]}
             />
             {span.error ? <p className="field-error">{span.error}</p> : null}
@@ -126,16 +169,9 @@ export function TraceView({ trace }: { trace: Trace }) {
           <ToolCalls calls={trace.toolCalls} />
         </Card>
       </div>
-      {trace.securityEvents.length ? (
+      {events.length ? (
         <Card title="Security events">
-          <ul className="plain-list">
-            {trace.securityEvents.map((e, i) => (
-              <li key={i}>
-                <Chip tone="warn">{e.type.replaceAll('_', ' ')}</Chip> {e.toolName ? <code>{e.toolName}</code> : null}{' '}
-                {e.detail}
-              </li>
-            ))}
-          </ul>
+          <SecurityEvents events={events} />
         </Card>
       ) : null}
     </>

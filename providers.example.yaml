@@ -23,3 +23,14 @@ agents:
       type: openai-compatible
       endpoint: http://localhost:11434/v1
       apiKeyEnv: LOCAL_LLM_KEY
+      # Optional: what a model costs in US dollars per million tokens. Take it from your contract or the provider's price
+      # list; nothing is assumed. Without it the cost is reported as unknown, and cost limits cannot stop that model.
+      # These numbers are made up.
+      prices:
+        - model: my-model
+          inputPerMillion: 111
+          outputPerMillion: 222
+    # Prices for a built-in provider: an entry with only its name and prices.
+    # - name: azure
+    #   prices:
+    #     - {model: my-deployment, inputPerMillion: 111, outputPerMillion: 222}

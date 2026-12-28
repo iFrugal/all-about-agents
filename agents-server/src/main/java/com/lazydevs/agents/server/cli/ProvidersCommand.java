@@ -30,7 +30,8 @@ public class ProvidersCommand implements Callable<Integer> {
         System.out.printf("%-12s %-18s %-44s %-28s %s%n", "NAME", "TYPE", "ENDPOINT", "AUTH", "STATUS");
         for (var s : registry.status()) {
             System.out.printf("%-12s %-18s %-44s %-28s %s%n", s.name(), s.type(), s.endpoint() == null ? "(default)" : s.endpoint(), s.auth(),
-                    s.ready() ? "ready" + (s.models().isEmpty() ? "" : " " + s.models()) : s.problem());
+                    (s.ready() ? "ready" + (s.models().isEmpty() ? "" : " " + s.models()) : s.problem())
+                            + (s.pricedModels().isEmpty() ? ", no prices" : ", prices for " + s.pricedModels()));
         }
         if (test == null) {
             return 0;

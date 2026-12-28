@@ -17,6 +17,12 @@ public record ExperimentConfig(String name, String dataset, TargetSpec target, L
         tags = tags == null ? List.of() : List.copyOf(tags);
     }
 
+    /** The same experiment against another target, for example an agent pinned to one version. */
+    public ExperimentConfig withTarget(TargetSpec t) {
+        return new ExperimentConfig(name, dataset, t, scorers, judge, trials, concurrency, passThreshold, experimentThreshold,
+                toolVersions, tags);
+    }
+
     public int trialsOrDefault() {
         return trials == null ? 1 : Math.max(1, trials);
     }

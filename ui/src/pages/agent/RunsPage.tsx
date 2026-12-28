@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { api, ApiError, apiOrigin, message, ok, session } from '../../api/client';
+import { api, ApiError, message, ok, openStream } from '../../api/client';
 import { q } from '../../api/queries';
 import type { InvokeResult, RunState } from '../../api/types';
 import { useSession } from '../../app/session';
 import { JsonField } from '../../components/JsonField';
 import { LiveView, useRunEvents } from '../../components/LiveRun';
-import { TraceView } from '../../components/TraceView';
+import { Hidden, TraceView } from '../../components/TraceView';
 import {
   Button,
   Card,
@@ -24,9 +24,8 @@ import {
   type Tone,
 } from '../../components/ui';
 import { kindOf } from '../../lib/agent';
-import { count, money, text, when } from '../../lib/format';
+import { count, cost, text, when } from '../../lib/format';
 import { unparsed } from '../../lib/schema';
-import { stream } from '../../lib/sse';
 import { AgentPage, useAgent } from './workspace';
 
 export function RunsPage() {
@@ -37,7 +36,7 @@ export function RunsPage() {
       title="Runs"
       lede={
         isApi
-          ? 'Try the agent, and see every call made to it. Personal data is removed before a trace is stored.'
+          ? 'Try the agent, and see the calls made to it in real use. Personal data is removed before a trace is stored.'
           : 'Start a run, watch it, and see what it did at every step. Personal data is removed before a trace is stored.'
       }
     >
@@ -65,16 +64,16 @@ async function invoke(
   name: string,
   prompt: string,
   data: unknown,
+  groups: string[],
   onText: (t: string) => void,
   onRestart: () => void,
 ): Promise<InvokeResult> {
   let result: InvokeResult | undefined;
   let failure: ApiError | undefined;
   try {
-    await stream(`${apiOrigin}/api/v1/agents/${encodeURIComponent(name)}/invoke/stream`, {
+    await openStream(`/api/v1/agents/${encodeURIComponent(name)}/invoke/stream`, {
       method: 'POST',
-      token: session.get(),
-      body: { prompt, data },
+      body: { prompt, data, groups },
       onEvent: (e) => {
         const d = (typeof e.data === 'object' && e.data !== null ? e.data : {}) as Record<string, unknown>;
         if (e.event === 'text' && typeof d.text === 'string') onText(d.text);
@@ -97,12 +96,13 @@ async function invoke(
 }
 
 function ApiRuns() {
-  const { name } = useAgent();
+  const { name, def } = useAgent();
   const { can } = useSession();
   const client = useQueryClient();
   const traces = useQuery(q.traces(`agent-${name}`));
   const [prompt, setPrompt] = useState('');
   const [data, setData] = useState<unknown>(undefined);
+  const [groups, setGroups] = useState<string[]>([]);
   const [preview, setPreview] = useState('');
   const call = useMutation({
     mutationFn: () => {
@@ -111,6 +111,7 @@ function ApiRuns() {
         name,
         prompt,
         data,
+        groups,
         (t) => setPreview((p) => p + t),
         () => setPreview(''),
       );
@@ -138,6 +139,14 @@ function ApiRuns() {
                 placeholder="Extract the claim details."
               />
               <JsonField label="Data, in JSON (optional)" rows={6} value={data} onChange={setData} />
+              {def.api?.retrieval ? (
+                <ListField
+                  label="Knowledge access groups"
+                  hint="The call can read documents limited to these groups. Leave empty for documents everyone can see."
+                  value={groups}
+                  onChange={setGroups}
+                />
+              ) : null}
               <div>
                 <Button
                   type="submit"
@@ -164,13 +173,23 @@ function ApiRuns() {
                       </ul>
                     </Notice>
                   )}
+                  <Hidden notices={result.notices} />
                   <Code label="Answer">{text(result.output)}</Code>
                   <Facts
                     items={[
-                      ['Schema', result.valid ? <Chip tone="ok">Valid</Chip> : <Chip tone="bad">Not valid</Chip>],
+                      [
+                        'Schema',
+                        !def.api?.outputSchema ? (
+                          'None, any text is accepted'
+                        ) : result.valid ? (
+                          <Chip tone="ok">Valid</Chip>
+                        ) : (
+                          <Chip tone="bad">Not valid</Chip>
+                        ),
+                      ],
                       ['Answered by', <span className="mono">{result.model ?? 'No model'}</span>],
                       ['Tokens', count(result.usage.inputTokens + result.usage.outputTokens)],
-                      ['Cost', money(result.usage.costUsd)],
+                      ['Cost', cost(result.usage.costUsd, result.usage.costUnknown)],
                       ['Trace', <Link to={`/traces/${result.requestId}`}>Open the trace</Link>],
                     ]}
                   />
@@ -195,7 +214,16 @@ function ApiRuns() {
       ) : null}
       <Loaded query={traces} what="calls">
         {(rows) => (
-          <Card title="Calls" flush>
+          <Card
+            title="Calls"
+            hint={
+              <>
+                Calls that evals make are listed under{' '}
+                <Link to={`/traces?source=agent-${name}&from=evals`}>Traces from evals</Link>.
+              </>
+            }
+            flush
+          >
             {rows.length ? (
               <Table
                 caption="Calls to this agent"
@@ -224,6 +252,7 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   budget: { tone: 'warn', label: 'Stopped at the budget' },
   cancelled: { tone: 'plain', label: 'Cancelled' },
   failed: { tone: 'bad', label: 'Failed' },
+  interrupted: { tone: 'warn', label: 'Interrupted' },
 };
 
 function RunStatus({ run }: { run: RunState }) {
@@ -315,12 +344,21 @@ function AgenticRuns() {
           </Card>
         )}
       </Loaded>
-      {selected ? <RunDetail key={selected} id={selected} /> : null}
+      {selected ? (
+        <RunDetail
+          key={selected}
+          id={selected}
+          onRestarted={async (id) => {
+            setPicked(id);
+            await client.invalidateQueries({ queryKey: ['agentRuns', name] });
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
-function RunDetail({ id }: { id: string }) {
+function RunDetail({ id, onRestarted }: { id: string; onRestarted: (id: string) => void }) {
   const { can } = useSession();
   const run = useQuery(q.agentRun(id));
   const traceId = run.data?.traceId ?? '';
@@ -328,7 +366,12 @@ function RunDetail({ id }: { id: string }) {
   const cancel = useMutation({
     mutationFn: () => ok(api.DELETE('/api/v1/agent-runs/{id}', { params: { path: { id } } })),
   });
+  const restart = useMutation({
+    mutationFn: () => ok(api.POST('/api/v1/agent-runs/{id}/restart', { params: { path: { id } } })),
+    onSuccess: (r) => onRestarted(r.runId),
+  });
   const working = run.data ? ['running', 'waiting_approval'].includes(run.data.status) : false;
+  const interrupted = run.data?.status === 'interrupted';
   const live = useRunEvents(id, working);
   return (
     <Loaded query={run} what="this run">
@@ -341,6 +384,10 @@ function RunDetail({ id }: { id: string }) {
                 <Button small busy={cancel.isPending} disabled={cancel.isSuccess} onClick={() => cancel.mutate()}>
                   {cancel.isSuccess ? 'Stopping' : 'Stop this run'}
                 </Button>
+              ) : interrupted && can('EDITOR') ? (
+                <Button small busy={restart.isPending} onClick={() => restart.mutate()}>
+                  Start it again
+                </Button>
               ) : null
             }
           >
@@ -352,6 +399,7 @@ function RunDetail({ id }: { id: string }) {
               ]}
             />
             <ErrorNotice error={cancel.error} title="The run was not stopped" />
+            <ErrorNotice error={restart.error} title="The run did not start again" />
             {working ? (
               <p role="status" className="hint">
                 Working. A stop takes effect before the next model or tool call, and withdraws a pending approval.

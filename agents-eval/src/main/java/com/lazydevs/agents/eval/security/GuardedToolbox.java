@@ -3,6 +3,7 @@ package com.lazydevs.agents.eval.security;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import com.lazydevs.agents.eval.json.Json;
@@ -21,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 public final class GuardedToolbox {
 
     private final ToolGuard guard;
-    private final Map<String, Function<JsonNode, JsonNode>> impls = new LinkedHashMap<>();
+    private final Map<String, BiFunction<JsonNode, RunContext, JsonNode>> impls = new LinkedHashMap<>();
     private final UntrustedContent spotlight;
     private final ApprovalHandler approvals;
     private final SecretRedactor redactor;
@@ -37,6 +38,10 @@ public final class GuardedToolbox {
     }
 
     public GuardedToolbox register(String name, Function<JsonNode, JsonNode> impl) {
+        return add(name, (args, run) -> impl.apply(args));
+    }
+
+    private GuardedToolbox add(String name, BiFunction<JsonNode, RunContext, JsonNode> impl) {
         if (guard.policy(name) == null) {
             throw new IllegalArgumentException("tool '" + name + "' has no policy; add one before registering it");
         }
@@ -46,7 +51,7 @@ public final class GuardedToolbox {
 
     /** Registers a tool whose policy the guard already holds. */
     public GuardedToolbox register(Tool tool) {
-        return register(tool.name(), tool::call);
+        return add(tool.name(), tool::call);
     }
 
     public List<ToolPolicy> policies() {
@@ -64,19 +69,19 @@ public final class GuardedToolbox {
         JsonNode safeArgs = args == null ? Json.object() : args;
         ToolGuard.Decision d = guard.checkWithApproval(tool, safeArgs, ctx, approvals);
         if (d.verdict() != ToolGuard.Verdict.ALLOW) {
-            String decision = d.reason().startsWith("approval refused") ? ToolCall.APPROVAL_DENIED : ToolCall.DENIED;
+            String decision = d.answer() != null ? ToolCall.APPROVAL_DENIED : ToolCall.DENIED;
             ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, decision, d.reason()));
             auditEntry("tool.denied", tool, safeArgs, d.reason());
-            return new Result(false, "Tool call refused by policy: " + d.reason(), null);
+            return new Result(false, refusal(d), null);
         }
-        Function<JsonNode, JsonNode> impl = impls.get(tool);
+        BiFunction<JsonNode, RunContext, JsonNode> impl = impls.get(tool);
         if (impl == null) {
             ctx.recordCall(new ToolCall(tool, safeArgs, null, ToolCall.DENIED, "no implementation"));
             return new Result(false, "Tool '" + tool + "' is not available.", null);
         }
         JsonNode result;
         try {
-            result = impl.apply(safeArgs);
+            result = impl.apply(safeArgs, ctx);
         } catch (RuntimeException e) {
             String msg = redactor.redact(String.valueOf(e.getMessage()));
             ctx.recordCall(new ToolCall(tool, redactor.redact(safeArgs), null, ToolCall.ALLOWED, msg));
@@ -98,6 +103,17 @@ public final class GuardedToolbox {
             return new Result(true, w.text(), redacted);
         }
         return new Result(true, text, redacted);
+    }
+
+    /** What the model is told about a call that did not run, so that it can tell the user the truth about it. */
+    private static String refusal(ToolGuard.Decision d) {
+        if (d.answer() == ApprovalHandler.Answer.REFUSED) {
+            return "A person refused this call, so it did not run. The decision is final. Do not try it again; tell the user that it was refused.";
+        }
+        if (d.answer() == ApprovalHandler.Answer.EXPIRED) {
+            return "Nobody answered the approval request in time, so this call did not run. Do not try it again in this run; tell the user that nobody answered.";
+        }
+        return "Tool call refused by policy: " + d.reason();
     }
 
     private void auditEntry(String type, String tool, JsonNode args, String reason) {

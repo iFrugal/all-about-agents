@@ -25,7 +25,8 @@ const trace: Trace = {
   error: null,
   start: at(0),
   end: at(1000),
-  usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+  waitedMs: 0,
+  usage: { inputTokens: 1, outputTokens: 1, costUsd: 0, costUnknown: false },
   toolCalls: [
     { name: 'send_email', arguments: { to: ATTACK }, result: null, decision: 'denied', error: 'not allowed' },
   ],
@@ -48,6 +49,20 @@ describe('TraceView', () => {
   it('says when the guard blocked a call', () => {
     render(<TraceView trace={trace} />);
     expect(screen.getByText('Blocked by the guard')).toBeInTheDocument();
+  });
+
+  it('counts one step as one', () => {
+    render(<TraceView trace={{ ...trace, spans: trace.spans.slice(0, 2) }} />);
+    expect(screen.getByText(/^1 step in/)).toBeInTheDocument();
+  });
+
+  it('says when passages were left out, and nothing about them', () => {
+    const detail = 'knowledge base hr has passages limited to access groups, so they were left out';
+    const event = { type: 'kb_access_limited', severity: 'low', detail, toolName: null };
+    render(<TraceView trace={{ ...trace, securityEvents: [event] }} />);
+    expect(screen.getByText('Some passages were left out').closest('.notice')).toHaveTextContent(
+      'Knowledge base hr has passages limited to access groups',
+    );
   });
 
   it('still works for a sender that reports no steps', () => {

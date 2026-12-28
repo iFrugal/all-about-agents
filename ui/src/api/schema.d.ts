@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/agent-hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks */
+        get: operations["listAgentHooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-runs": {
         parameters: {
             query?: never;
@@ -56,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-runs/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an interrupted agentic run again from its task, as a new run */
+        post: operations["restartAgentRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents": {
         parameters: {
             query?: never;
@@ -91,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/{name}/force-publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish without the release gate (administrators only; the reason is kept in the history) */
+        post: operations["force"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{name}/invoke": {
         parameters: {
             query?: never;
@@ -119,6 +170,75 @@ export interface paths {
         put?: never;
         /** Call an API-mode agent and stream its reply (Server-Sent Events) */
         post: operations["invokeStream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves */
+        get: operations["get_1"];
+        /** Set an agent's live-traffic monitor */
+        put: operations["put_3"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the suite against this exact version and make it live if the release gate passes */
+        post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live version of an agent and its release history */
+        get: operations["releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{name}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a version that was published before live again */
+        post: operations["rollback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -203,7 +323,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Approve a tool call. The run continues with it */
-        post: operations["approve"];
+        post: operations["approve_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -330,6 +450,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dataset-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List suggested dataset cases, newest first */
+        get: operations["list_1"];
+        put?: never;
+        /** Ask a model to suggest new cases for a dataset; they wait for a person's approval */
+        post: operations["suggest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-suggestions/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a suggested case, optionally edited, and add it to its dataset */
+        post: operations["approve_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-suggestions/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a suggested case */
+        post: operations["reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments": {
         parameters: {
             query?: never;
@@ -358,6 +530,41 @@ export interface paths {
         get: operations["getExperiment"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experiments/{id}/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Group the failed cases of an eval run by how and why they failed, largest group first */
+        get: operations["failureClusters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experiments/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List comments and outcome overrides on an eval run's cases */
+        get: operations["list"];
+        put?: never;
+        /** Comment on a case of an eval run, or override its outcome with a reason */
+        post: operations["add"];
         delete?: never;
         options?: never;
         head?: never;
@@ -409,6 +616,58 @@ export interface paths {
         put?: never;
         /** Run the release gate and wait for the verdict */
         post: operations["runGate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scheduled judge drift checks */
+        get: operations["list_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or replace a scheduled judge drift check */
+        put: operations["put_2"];
+        post?: never;
+        /** Remove a judge drift check */
+        delete: operations["delete_2"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/judge-checks/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a judge drift check now and wait for the result */
+        post: operations["run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -518,6 +777,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List MCP servers and their tools */
+        get: operations["list_3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one MCP server and its tools */
+        get: operations["get"];
+        /** Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty) */
+        put: operations["put_1"];
+        post?: never;
+        /** Remove an MCP server. Agents that list its tools stop working until they are changed */
+        delete: operations["delete_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offer pending tools to agents. Blocked tools cannot be approved */
+        post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List the server's tools again. New and changed tools wait for approval; removed ones go */
+        post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -621,6 +950,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews/agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far reviewers agree with each other on items several of them labeled */
+        get: operations["agreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give open review items to named reviewers, least-loaded first */
+        post: operations["assign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the review items given to you that you have not labeled yet */
+        get: operations["mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reviews/{id}": {
         parameters: {
             query?: never;
@@ -662,7 +1042,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List eval runs started through the API, newest first, with any that stopped part way */
+        get: operations["listEvalRuns"];
         put?: never;
         /** Start an eval run from a config in the workspace */
         post: operations["startEvalRun"];
@@ -689,6 +1070,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{jobId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored */
+        post: operations["resumeEvalRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schedules": {
         parameters: {
             query?: never;
@@ -696,7 +1094,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List scheduled canaries */
+        /** List scheduled canaries. Of a webhook, only the scheme and host are shown */
         get: operations["listSchedules"];
         put?: never;
         post?: never;
@@ -740,6 +1138,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List secret names (never values) */
+        get: operations["list_2"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a secret. The value is encrypted and can never be read back */
+        put: operations["put"];
+        post?: never;
+        /** Delete a secret. Tools that use it fail until it is set again */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or change an eval suite; refused if the file changed since it was read */
+        put: operations["save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suites/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an eval suite's YAML, with the hash to send back when saving */
+        get: operations["read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/traces": {
         parameters: {
             query?: never;
@@ -747,7 +1214,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List stored traces, newest first */
+        /** List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those */
         get: operations["listTraces"];
         put?: never;
         /** Import OpenTelemetry traces (OTLP/HTTP JSON) */
@@ -854,6 +1321,9 @@ export interface components {
             baselineId: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @enum {string|null} */
+            delivery: "NONE" | "SENT" | "REFUSED" | "FAILED" | null;
+            deliveryDetail: string | null;
             experimentId: string | null;
             headline: string | null;
             id: string;
@@ -862,7 +1332,11 @@ export interface components {
         };
         ApiAgentSpec: {
             callerInstructions?: boolean | null;
+            hooks?: string[] | null;
             instructions?: string | null;
+            jsonMode?: boolean | null;
+            /** Format: int32 */
+            maxHookCalls?: number | null;
             /** Format: int32 */
             maxRepairs?: number | null;
             /** Format: int32 */
@@ -870,8 +1344,13 @@ export interface components {
             name: string;
             /** @description Any JSON value */
             outputSchema?: unknown;
+            promptMode?: string | null;
+            reasoningEffort?: string | null;
+            /** @description Any JSON value */
+            replySchema?: unknown;
             retrieval?: components["schemas"]["Retrieval"] | null;
             route: components["schemas"]["RouteSpec"];
+            structuredOutput?: boolean | null;
             tags?: string[] | null;
             /** Format: double */
             temperature?: number | null;
@@ -912,6 +1391,18 @@ export interface components {
             sideEffect: string;
             status: string;
             tool: string;
+        };
+        ApproveRequest: {
+            /** @description Any JSON value */
+            proposedCase: unknown;
+        };
+        AssignRequest: {
+            judgeKey?: string | null;
+            /** Format: int32 */
+            limit?: number | null;
+            /** Format: int32 */
+            perItem?: number | null;
+            reviewers: string[];
         };
         AttributionResult: {
             externalEvidence: string[];
@@ -961,6 +1452,8 @@ export interface components {
             experimentId: string;
             flipped: string[];
             headline: string;
+            /** @enum {string} */
+            verdict: "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE";
         };
         CancelResult: {
             cancelRequested: boolean;
@@ -968,13 +1461,13 @@ export interface components {
         };
         CaseDelta: {
             /** Format: double */
-            baselineRate: number;
+            baselineRate: number | null;
             baselineReason: string | null;
             caseId: string;
             /** @enum {string} */
-            change: "REGRESSED" | "IMPROVED" | "SAME" | "NEW" | "REMOVED";
+            change: "REGRESSED" | "IMPROVED" | "SAME" | "NEW" | "REMOVED" | "ERRORED";
             /** Format: double */
-            currentRate: number;
+            currentRate: number | null;
             currentReason: string | null;
         };
         CaseResult: {
@@ -1001,13 +1494,20 @@ export interface components {
         Comparison: {
             alert: boolean;
             attribution: components["schemas"]["AttributionResult"];
+            /** Format: int32 */
+            baselineErrors: number;
+            /** Format: int32 */
+            currentErrors: number;
             dependencyDrift: components["schemas"]["ToolChange"][];
+            errored: components["schemas"]["CaseDelta"][];
             headline: string;
             improved: components["schemas"]["CaseDelta"][];
             regressed: components["schemas"]["CaseDelta"][];
             scorerDeltas: {
                 [key: string]: number;
             };
+            /** @enum {string} */
+            verdict: "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE";
         };
         ConfigRow: {
             agent: string | null;
@@ -1064,8 +1564,20 @@ export interface components {
             /** Format: double */
             passRate: number;
             passed: boolean;
+            /** Format: int32 */
+            scorerErrors: number;
             /** Format: date-time */
             startedAt: string | null;
+        };
+        FailureCluster: {
+            cases: string[];
+            label: string;
+            reason: string | null;
+            scorers: string[];
+            /** Format: int32 */
+            size: number;
+            status: string;
+            words: string[];
         };
         GateVerdict: {
             experimentId: string;
@@ -1104,16 +1616,67 @@ export interface components {
             data?: unknown;
             groups?: string[] | null;
             instructions?: string | null;
+            messages?: components["schemas"]["InvokeTurn"][] | null;
             prompt: string;
         };
         InvokeResult: {
             errors: string[];
+            failure: string | null;
             model: string | null;
+            notices: string[];
             /** @description Any JSON value */
             output: unknown;
             requestId: string;
             usage: components["schemas"]["Usage"];
             valid: boolean;
+        };
+        InvokeTurn: {
+            content: string;
+            role: string;
+        };
+        JudgeCheckRequest: {
+            config: string;
+            cron: string;
+            enabled?: boolean | null;
+            /** Format: double */
+            maxDrop?: number | null;
+            scorer: string;
+            webhookUrl?: string | null;
+        };
+        JudgeCheckRun: {
+            alert: boolean;
+            alertId: string | null;
+            canGate: boolean;
+            headline: string | null;
+            /** Format: double */
+            kappa: number;
+            /** Format: int32 */
+            n: number;
+            /** Format: double */
+            previousKappa: number | null;
+        };
+        JudgeCheckView: {
+            config: string;
+            cron: string;
+            enabled: boolean;
+            lastError: string | null;
+            /** Format: double */
+            lastKappa: number | null;
+            lastRunAt: string | null;
+            /** Format: double */
+            maxDrop: number;
+            name: string;
+            nextRunAt: string | null;
+            scorer: string;
+            webhook: boolean;
+        };
+        JudgeSpec: {
+            /** Format: int32 */
+            maxTokens?: number | null;
+            model: string;
+            provider: string;
+            /** Format: double */
+            temperature?: number | null;
         };
         KbRequest: {
             access?: string[] | null;
@@ -1162,6 +1725,53 @@ export interface components {
             item: string;
             pass: boolean;
         };
+        McpApproval: {
+            tools: string[];
+        };
+        McpRefreshView: {
+            added: string[];
+            changed: string[];
+            removed: string[];
+            server: components["schemas"]["McpServerView"];
+        };
+        McpRegistration: {
+            headersFromEnv?: {
+                [key: string]: string;
+            } | null;
+            /** Format: int32 */
+            maxCallsPerRun?: number | null;
+            requiresApproval?: boolean | null;
+            /** @enum {string|null} */
+            sideEffect?: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE" | null;
+            tools?: string[] | null;
+            url: string;
+        };
+        McpServerView: {
+            headersFromEnv: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
+            maxCallsPerRun: number;
+            name: string;
+            requiresApproval: boolean;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            tools: components["schemas"]["McpToolView"][];
+            updatedAt: string | null;
+            updatedBy: string;
+            url: string;
+        };
+        McpToolView: {
+            description: string;
+            /** @description Any JSON value */
+            inputSchema: unknown;
+            name: string;
+            reason: string | null;
+            remoteName: string;
+            /** @enum {string} */
+            sideEffect: "NONE" | "READ" | "WRITE" | "EXTERNAL" | "IRREVERSIBLE";
+            status: string;
+        };
         Me: {
             name: string;
             /** @enum {string} */
@@ -1172,6 +1782,82 @@ export interface components {
             fingerprint: string | null;
             reported: string | null;
             requested: string | null;
+        };
+        MonitorReport: {
+            monitor: components["schemas"]["MonitorView"] | null;
+            recent: components["schemas"]["OnlineScoreView"][];
+            summary: components["schemas"]["OnlineSummary"];
+        };
+        MonitorRequest: {
+            enabled?: boolean | null;
+            judge?: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold?: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+        };
+        MonitorView: {
+            agent: string;
+            enabled: boolean;
+            judge: components["schemas"]["JudgeSpec"] | null;
+            /** Format: double */
+            passThreshold: number | null;
+            /** Format: double */
+            rate: number;
+            scorers: components["schemas"]["ScorerSpec"][];
+            updatedAt: string | null;
+            updatedBy: string;
+        };
+        NoteRequest: {
+            caseId: string;
+            comment?: string | null;
+            outcome?: string | null;
+            /** Format: int32 */
+            trial?: number | null;
+        };
+        NoteView: {
+            actor: string;
+            caseId: string;
+            comment: string | null;
+            createdAt: string | null;
+            outcome: string | null;
+            /** Format: int64 */
+            seq: number;
+            /** Format: int32 */
+            trial: number;
+        };
+        OnlineScoreView: {
+            createdAt: string;
+            error: string | null;
+            gateFailed: string | null;
+            outcome: string;
+            /** Format: double */
+            score: number | null;
+            /** @description Any JSON value */
+            scores: unknown;
+            /** Format: int64 */
+            seq: number;
+            traceId: string;
+            version: string | null;
+        };
+        OnlineSummary: {
+            /** Format: int32 */
+            errors: number;
+            errorsByScorer: {
+                [key: string]: number;
+            };
+            meanByScorer: {
+                [key: string]: number;
+            };
+            /** Format: double */
+            meanScore: number | null;
+            /** Format: double */
+            passRate: number | null;
+            /** Format: int32 */
+            scored: number;
+            /** Format: int64 */
+            skippedWhenBusy: number;
         };
         PlatformTool: {
             /** @description Any JSON value */
@@ -1193,9 +1879,53 @@ export interface components {
             endpoint: string | null;
             models: string[];
             name: string;
+            pricedModels: string[];
             problem: string | null;
             ready: boolean;
             type: string;
+        };
+        PublishRequest: {
+            baseline?: string | null;
+            config: string;
+            version: string;
+        };
+        PublishResult: {
+            agent: string;
+            experimentId: string;
+            published: boolean;
+            reasons: string[];
+            release: components["schemas"]["ReleaseView"] | null;
+            version: string;
+        };
+        RejectRequest: {
+            note: string;
+        };
+        ReleaseChange: {
+            note?: string | null;
+            version: string;
+        };
+        ReleaseView: {
+            action: string;
+            actor: string;
+            agent: string;
+            createdAt: string | null;
+            experimentId: string | null;
+            note: string | null;
+            /** Format: int64 */
+            seq: number;
+            version: string;
+        };
+        Releases: {
+            agent: string;
+            history: components["schemas"]["ReleaseView"][];
+            liveVersion: string | null;
+        };
+        ResultNotes: {
+            notes: components["schemas"]["NoteView"][];
+            /** Format: int32 */
+            overrides: number;
+            /** Format: double */
+            passRateWithOverrides: number | null;
         };
         RetentionPlan: {
             /** Format: int32 */
@@ -1220,6 +1950,12 @@ export interface components {
             mode?: "BM25" | "VECTOR" | "HYBRID" | null;
             /** Format: int32 */
             topK?: number | null;
+        };
+        ReviewAssigned: {
+            /** Format: int32 */
+            assigned: number;
+            /** Format: int32 */
+            items: number;
         };
         ReviewCalibration: {
             /** Format: double */
@@ -1246,6 +1982,13 @@ export interface components {
             output: unknown;
             toolCalls: components["schemas"]["ToolCall"][];
         };
+        ReviewDisagreement: {
+            caseId: string;
+            failedBy: string[];
+            itemId: string;
+            passedBy: string[];
+            scorer: string;
+        };
         ReviewItem: {
             caseId: string;
             experimentId: string;
@@ -1268,6 +2011,29 @@ export interface components {
             createdAt: string;
             humanPass: boolean;
         };
+        ReviewPairAgreement: {
+            a: string;
+            /** Format: double */
+            agreement: number;
+            b: string;
+            /** Format: double */
+            kappa: number;
+            /** Format: int32 */
+            n: number;
+        };
+        ReviewReport: {
+            /** Format: double */
+            agreement: number | null;
+            assignedTo: {
+                [key: string]: number;
+            };
+            disagreements: components["schemas"]["ReviewDisagreement"][];
+            /** Format: double */
+            fleissKappa: number | null;
+            /** Format: int32 */
+            items: number;
+            pairs: components["schemas"]["ReviewPairAgreement"][];
+        };
         Revoked: {
             revoked: string;
         };
@@ -1287,13 +2053,22 @@ export interface components {
             rules?: components["schemas"]["RouteRule"][] | null;
         };
         RunJob: {
+            config: string;
+            /** Format: int32 */
+            done: number;
             error: string | null;
             experimentId: string | null;
             id: string;
             /** Format: double */
             passRate: number | null;
+            resumable: boolean;
+            /** Format: int32 */
+            scorerErrors: number | null;
+            startedAt: string;
             status: string;
             tenant: string;
+            /** Format: int32 */
+            total: number;
         };
         RunStarted: {
             runId: string;
@@ -1320,9 +2095,14 @@ export interface components {
             configPath: string;
             cron: string;
             enabled: boolean;
+            lastError: string | null;
+            /** @enum {string|null} */
+            lastOutcome: "STARTED" | "FAILED" | "NONE" | "DROPPED" | "IMPROVED" | "INCONCLUSIVE" | null;
             /** Format: date-time */
             lastRunAt: string | null;
             name: string;
+            /** Format: date-time */
+            nextRunAt: string | null;
             webhookUrl: string | null;
         };
         ScheduleRequest: {
@@ -1344,12 +2124,42 @@ export interface components {
             /** Format: double */
             value: number;
         };
+        ScorerErrors: {
+            /** Format: int32 */
+            errors: number;
+            example: string | null;
+            /** Format: int32 */
+            runs: number;
+        };
         ScorerRow: {
             gate: boolean;
             name: string;
             type: string;
             /** Format: double */
             weight: number;
+        };
+        ScorerSpec: {
+            /** @description Any JSON value */
+            config?: unknown;
+            gate?: boolean | null;
+            name?: string | null;
+            type: string;
+            /** Format: double */
+            weight?: number | null;
+        };
+        SecretRow: {
+            name: string;
+            readable: boolean;
+            reference: string;
+            updatedAt: string | null;
+            updatedBy: string;
+        };
+        SecretValue: {
+            value: string;
+        };
+        Secrets: {
+            enabled: boolean;
+            secrets: components["schemas"]["SecretRow"][];
         };
         SecurityEvent: {
             detail: string | null;
@@ -1380,7 +2190,43 @@ export interface components {
             /** Format: int64 */
             timeout: number;
         };
+        SuggestRequest: {
+            /** Format: int32 */
+            count?: number | null;
+            dataset: string;
+            generator: components["schemas"]["JudgeSpec"];
+            guidance?: string | null;
+        };
+        Suggested: {
+            dropped: string[];
+            suggestions: components["schemas"]["SuggestionView"][];
+        };
+        SuggestionView: {
+            createdAt: string | null;
+            dataset: string;
+            decidedAt: string | null;
+            decidedBy: string | null;
+            guidance: string | null;
+            id: string;
+            note: string | null;
+            /** @description Any JSON value */
+            proposedCase: unknown;
+            source: string | null;
+            status: string;
+            suggestedBy: string;
+        };
+        SuiteSave: {
+            baseHash?: string | null;
+            path: string;
+            yaml: string;
+        };
+        SuiteSource: {
+            hash: string;
+            path: string;
+            yaml: string;
+        };
         Summary: {
+            costUnknown: boolean;
             /** Format: int32 */
             errors: number;
             /** Format: int32 */
@@ -1396,6 +2242,9 @@ export interface components {
             passRateCiLow: number;
             /** Format: int32 */
             passed: number;
+            scorerErrors: {
+                [key: string]: components["schemas"]["ScorerErrors"];
+            };
             scorerMeans: {
                 [key: string]: number;
             };
@@ -1447,16 +2296,20 @@ export interface components {
             /** Format: int32 */
             trial: number;
             usage: components["schemas"]["Usage"];
+            /** Format: int64 */
+            waitedMs: number;
         };
         TraceRow: {
             caseId: string;
             externalId: string | null;
             id: string;
+            inEval: boolean;
             /** Format: date-time */
             receivedAt: string;
             source: string;
         };
         Usage: {
+            costUnknown: boolean;
             /** Format: double */
             costUsd: number;
             /** Format: int64 */
@@ -1466,7 +2319,10 @@ export interface components {
         };
         UsageDay: {
             /** Format: int32 */
+            agentCalls: number;
+            /** Format: int32 */
             caseRuns: number;
+            costUnknown: boolean;
             /** Format: double */
             costUsd: number;
             /** Format: int64 */
@@ -1512,6 +2368,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAgentHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listAgentRuns: {
         parameters: {
             query?: {
@@ -1639,6 +2524,37 @@ export interface operations {
             };
         };
     };
+    restartAgentRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. Poll the new run for its result */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunStarted"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listAgents: {
         parameters: {
             query?: never;
@@ -1734,6 +2650,41 @@ export interface operations {
             };
         };
     };
+    force: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReleaseView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     invokeAgent: {
         parameters: {
             query?: {
@@ -1760,8 +2711,35 @@ export interface operations {
                     "*/*": components["schemas"]["InvokeResult"];
                 };
             };
-            /** @description The output failed its schema: see errors */
+            /** @description The model answered but the output failed its schema: see errors */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description Every model refused for rate limits. Retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description The providers rejected the request (authentication, bad request, content filter) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["InvokeResult"];
+                };
+            };
+            /** @description No model was reachable (outage, timeout, circuit open). Retry later */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1804,6 +2782,186 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["SseEmitter"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MonitorView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Published */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishResult"];
+                };
+            };
+            /** @description Blocked by the release gate: see reasons */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PublishResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    releases: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Releases"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReleaseView"];
                 };
             };
             /** @description Error */
@@ -1947,7 +3105,7 @@ export interface operations {
             };
         };
     };
-    approve: {
+    approve_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -2235,6 +3393,142 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query?: {
+                dataset?: string;
+                status?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Suggested"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approve_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RejectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuggestionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listExperiments: {
         parameters: {
             query?: {
@@ -2285,6 +3579,105 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    failureClusters: {
+        parameters: {
+            query?: {
+                similarity?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["FailureCluster"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ResultNotes"];
                 };
             };
             /** @description Error */
@@ -2394,6 +3787,130 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["GateVerdict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_4: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgeCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["JudgeCheckRun"];
                 };
             };
             /** @description Error */
@@ -2632,6 +4149,196 @@ export interface operations {
             };
         };
     };
+    list_3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpRegistration"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpApproval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["McpRefreshView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -2842,6 +4549,101 @@ export interface operations {
             };
         };
     };
+    agreement: {
+        parameters: {
+            query?: {
+                judgeKey?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewAssigned"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReviewItem"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getReview: {
         parameters: {
             query?: never;
@@ -2908,6 +4710,37 @@ export interface operations {
             };
         };
     };
+    listEvalRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     startEvalRun: {
         parameters: {
             query?: never;
@@ -2954,6 +4787,46 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resumeEvalRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumed. Poll the run for its result */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["RunJob"];
+                };
+            };
+            /** @description Not resumable: finished, still running, or the suite changed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3067,10 +4940,166 @@ export interface operations {
             };
         };
     };
+    list_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Secrets"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretValue"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuiteSave"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuiteSource"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    read: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SuiteSource"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listTraces: {
         parameters: {
             query?: {
                 source?: string;
+                inEval?: boolean;
                 limit?: number;
             };
             header?: never;

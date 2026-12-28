@@ -17,7 +17,7 @@ public class ScheduleCommand implements Callable<Integer> {
     @Option(names = "--config", description = "Canary config, relative to the workspace") String config;
     @Option(names = "--baseline") String baseline;
     @Option(names = "--cron", defaultValue = "0 0 6 * * *", description = "Spring cron (sec min hour day month weekday), default daily 06:00 UTC") String cron;
-    @Option(names = "--webhook") String webhook;
+    @Option(names = "--webhook", description = "Gets each alert; without it a stored one is kept, and an empty one removes it") String webhook;
     @Option(names = "--tenant", defaultValue = ResultStore.DEFAULT_TENANT, hidden = true) String tenant;
 
     private final CanaryService canaries;
@@ -29,14 +29,15 @@ public class ScheduleCommand implements Callable<Integer> {
     @Override
     public Integer call() throws Exception {
         if (name == null) {
-            canaries.list(tenant).forEach(s -> System.out.printf("%-20s %-28s baseline=%-16s cron='%s' last=%s%n",
-                    s.name(), s.configPath(), s.baseline(), s.cron(), s.lastRunAt()));
+            canaries.list(tenant).forEach(s -> System.out.printf("%-20s %-28s baseline=%-16s cron='%s' last=%s next=%s%s%n",
+                    s.name(), s.configPath(), s.baseline(), s.cron(), s.lastRunAt() == null ? "never" : s.lastRunAt() + " " + s.lastOutcome(),
+                    s.nextRunAt() == null ? "off" : s.nextRunAt(), s.lastError() == null ? "" : " error: " + s.lastError()));
             return 0;
         }
         if (config == null || baseline == null) {
             throw new IllegalArgumentException("--config and --baseline are required");
         }
-        canaries.upsert(tenant, new CanaryService.Schedule(name, config, baseline, cron, webhook, true, null));
+        canaries.upsert(tenant, new CanaryService.Settings(name, config, baseline, cron, webhook, true));
         System.out.println("scheduled " + name);
         return 0;
     }

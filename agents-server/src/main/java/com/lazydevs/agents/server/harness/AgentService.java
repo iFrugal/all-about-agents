@@ -51,6 +51,11 @@ public class AgentService {
         return new Saved(s.name(), s.version(), s.kind());
     }
 
+    /** The version callers get by name: the live one, see {@link AgentCatalog#callable}. */
+    public Optional<AgentDefinition> callable(String tenant, String name) {
+        return catalog.callable(tenant, name, null);
+    }
+
     public Optional<AgentDefinition> find(String tenant, String name, String version) {
         return catalog.find(tenant, name, version);
     }
@@ -77,12 +82,20 @@ public class AgentService {
         return runtime.invoke(tenant, actor, name, version, req, sink);
     }
 
-    public AgenticAgent.Run runNow(String tenant, String name, String version, String task) {
-        return runtime.runNow(tenant, name, version, task);
+    public ApiAgent.Result invokeNow(String tenant, String name, String version, ApiAgent.Request req) {
+        return runtime.invokeNow(tenant, name, version, req);
+    }
+
+    public AgenticAgent.Run runNow(String tenant, String name, String version, String task, Set<String> groups) {
+        return runtime.runNow(tenant, name, version, task, groups);
     }
 
     public String start(String tenant, String actor, String name, String version, String task, Set<String> groups) {
         return runtime.start(tenant, actor, name, version, task, groups);
+    }
+
+    public String restart(String tenant, String actor, String id) {
+        return runtime.restart(tenant, actor, id);
     }
 
     public Optional<RunState> run(String tenant, String id) {

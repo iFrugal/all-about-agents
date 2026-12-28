@@ -27,8 +27,27 @@ services:
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-}
       AZURE_OPENAI_AUTH: ${AZURE_OPENAI_AUTH:-}
       AGENTS_SSO_PROXY_SECRET: ${AGENTS_SSO_PROXY_SECRET:-}
+      # Sign-in with an OpenID Connect provider, see "Sign-in with an OpenID Connect provider" in README.md. None of these is a secret.
+      AGENTS_OIDC_ISSUER: ${AGENTS_OIDC_ISSUER:-}
+      AGENTS_OIDC_AUDIENCE: ${AGENTS_OIDC_AUDIENCE:-}
+      AGENTS_OIDC_GROUP_ROLES: ${AGENTS_OIDC_GROUP_ROLES:-}
+      AGENTS_OIDC_GROUPS_CLAIM: ${AGENTS_OIDC_GROUPS_CLAIM:-}
+      AGENTS_OIDC_USER_CLAIM: ${AGENTS_OIDC_USER_CLAIM:-}
+      AGENTS_OIDC_TENANT_CLAIM: ${AGENTS_OIDC_TENANT_CLAIM:-}
+      AGENTS_OIDC_JWKS_URI: ${AGENTS_OIDC_JWKS_URI:-}
+      AGENTS_OIDC_CLIENT_ID: ${AGENTS_OIDC_CLIENT_ID:-}
+      AGENTS_OIDC_SCOPES: ${AGENTS_OIDC_SCOPES:-}
+      AGENTS_OIDC_PROVIDER_NAME: ${AGENTS_OIDC_PROVIDER_NAME:-}
+      AGENTS_OIDC_CONNECT_ORIGINS: ${AGENTS_OIDC_CONNECT_ORIGINS:-}
     volumes: ["./workspace:/workspace:ro"]
     ports: ["127.0.0.1:8787:8787"]
+    healthcheck:
+      # The runtime image has neither curl nor wget, so bash asks over its own TCP support.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8787 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && read -r _ status _ <&3 && [ \"$$status\" = 200 ]"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]

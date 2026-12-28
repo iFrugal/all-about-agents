@@ -1,13 +1,25 @@
 import createClient, { type Middleware } from 'openapi-fetch';
+import { stream, type StreamOptions } from '../lib/sse';
+import { accessToken, clearSignIn, configureSignIn } from '../lib/signin';
 import type { paths } from './schema';
 
 /** The key lives in this tab only and is gone when the tab closes. */
 const KEY = 'agents.token';
 
+/** Who this tab is: an API key, or the tokens of a sign-in with the identity provider. */
 export const session = {
-  get: () => sessionStorage.getItem(KEY),
-  set: (key: string) => sessionStorage.setItem(KEY, key),
-  clear: () => sessionStorage.removeItem(KEY),
+  /** What to send as the bearer token. Renews an access token that is about to expire. */
+  token: async () => sessionStorage.getItem(KEY) ?? (await accessToken()),
+  setKey: (key: string) => {
+    clearSignIn();
+    sessionStorage.setItem(KEY, key);
+  },
+  /** Makes room for a sign-in with the provider. */
+  clearKey: () => sessionStorage.removeItem(KEY),
+  clear: () => {
+    sessionStorage.removeItem(KEY);
+    clearSignIn();
+  },
 };
 
 export class ApiError extends Error {
@@ -23,9 +35,9 @@ export class ApiError extends Error {
 export const SIGNED_OUT = 'agents:signed-out';
 
 const auth: Middleware = {
-  onRequest({ request }) {
-    const key = session.get();
-    if (key) request.headers.set('Authorization', `Bearer ${key}`);
+  async onRequest({ request }) {
+    const token = await session.token();
+    if (token) request.headers.set('Authorization', `Bearer ${token}`);
     return request;
   },
   onResponse({ request, response }) {
@@ -50,6 +62,7 @@ export async function loadConfig() {
   try {
     const res = await fetch('/config.json', { cache: 'no-store' });
     const config: unknown = res.ok ? await res.json() : {};
+    configureSignIn((config as { signIn?: unknown }).signIn);
     const url = (config as { apiBaseUrl?: unknown }).apiBaseUrl;
     if (typeof url === 'string' && url) {
       apiOrigin = url.replace(/\/+$/, '');
@@ -57,6 +70,16 @@ export async function loadConfig() {
     }
   } catch {
     // No config file: the API is on this origin.
+  }
+}
+
+/** Reads a stream of events from the API, signed in the same way as every other request. */
+export async function openStream(path: string, opts: Omit<StreamOptions, 'token'>): Promise<void> {
+  try {
+    await stream(apiOrigin + path, { ...opts, token: await session.token() });
+  } catch (e) {
+    if ((e as { status?: number }).status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
+    throw e;
   }
 }
 

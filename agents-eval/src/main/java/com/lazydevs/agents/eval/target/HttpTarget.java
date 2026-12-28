@@ -108,8 +108,10 @@ public final class HttpTarget implements Target {
         JsonNode endState = m.containsKey("endState") ? Json.at(reply, m.get("endState")) : null;
         ModelInfo model = new ModelInfo(spec.options() == null ? null : spec.options().path("model").asString(null),
                 text(reply, m.get("model")), text(reply, m.get("modelFingerprint")));
+        // An agent that does not report its cost may well have one.
+        boolean costKnown = m.containsKey("costUsd") && Json.at(reply, m.get("costUsd")).isNumber();
         Usage usage = new Usage((long) num(reply, m.get("inputTokens")), (long) num(reply, m.get("outputTokens")),
-                num(reply, m.get("costUsd")));
+                num(reply, m.get("costUsd")), !costKnown);
         return new TargetResponse(output.isMissingNode() ? null : output, calls,
                 endState == null || endState.isMissingNode() ? null : endState, model, usage, List.of(), List.of());
     }

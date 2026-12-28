@@ -4,7 +4,8 @@ import java.util.Map;
 
 /**
  * The fixed result shape every scorer returns: a value in [0, 1], a label, a human-readable reason,
- * and metadata (judge model, prompt version, raw judge output, diffs).
+ * and metadata (judge model, prompt version, raw judge output, diffs). The value of a skipped or errored result means
+ * nothing: check {@link #counted} and {@link #errored} before using or showing it.
  */
 public record ScoreResult(double value, String label, String reason, Map<String, Object> metadata) {
     public static final String PASS = "pass";
@@ -47,6 +48,11 @@ public record ScoreResult(double value, String label, String reason, Map<String,
 
     public boolean passed() {
         return PASS.equals(label);
+    }
+
+    /** The scorer could not give a verdict: it failed, or its judge did. */
+    public boolean errored() {
+        return ERROR.equals(label);
     }
 
     public boolean counted() {

@@ -13,6 +13,7 @@ tags: [module, eval, security]
 - Judges: [JudgeGateway](../interfaces/judge-gateway.md), `CachingJudgeGateway`, `Agreement` (Cohen's kappa) for calibration.
 - Security: `ToolGuard`, `GuardedToolbox`, `UntrustedContent`, `EgressGuard`, `SecretRedactor`, `PiiRedactor`, `OutputSanitizer`, `AuditLog`. See [security model](../decisions/security-model.md).
 - `LlmCallContext`: the tenant of the current LLM call as a `ScopedValue`.
+- `RateLimitWait`: how long model calls may wait for rate limits, and how long they did, also as a `ScopedValue`.
 
 # Depends on
 Nothing in the project. Every other Java module depends on it.

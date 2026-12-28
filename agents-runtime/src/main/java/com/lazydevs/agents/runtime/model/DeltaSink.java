@@ -9,7 +9,10 @@ public interface DeltaSink {
     /** More text of the current reply. */
     void delta(String text);
 
-    /** The current model failed mid-reply and {@code nextModel} is trying from the start: drop the text so far. */
+    /**
+     * {@code failedModel} failed mid-reply: drop the text so far. The next attempt, on another model or later on the same
+     * one, sends its text from the start.
+     */
     default void restart(String failedModel, String reason) {}
 
     DeltaSink NONE = t -> {};

@@ -7,7 +7,9 @@ import java.util.TreeMap;
 
 import com.lazydevs.agents.eval.model.CaseResult;
 import com.lazydevs.agents.eval.model.ScoreResult;
+import com.lazydevs.agents.eval.model.ScorerErrors;
 import com.lazydevs.agents.eval.model.Summary;
+import com.lazydevs.agents.eval.model.Usage;
 
 /** Rolls scores up from scorer to case, to tag slice, to experiment. */
 public final class Summaries {
@@ -32,17 +34,25 @@ public final class Summaries {
         int passed = 0;
         int errors = 0;
         Map<String, double[]> scorer = new LinkedHashMap<>();
+        Map<String, ScorerErrors> tried = new LinkedHashMap<>();
         Map<String, int[]> tags = new TreeMap<>();
         double latency = 0;
-        double cost = 0;
+        Usage usage = Usage.ZERO;
         int security = 0;
         for (CaseResult r : results) {
             if (r.passed()) passed++;
-            if (CaseResult.ERROR.equals(r.outcome())) errors++;
+            if (r.errored()) errors++;
             for (Map.Entry<String, ScoreResult> e : r.scores().entrySet()) {
-                if (e.getValue() != null && e.getValue().counted() && !ScoreResult.ERROR.equals(e.getValue().label())) {
+                ScoreResult s = e.getValue();
+                if (s == null || !s.counted()) {
+                    continue;
+                }
+                ScorerErrors t = tried.getOrDefault(e.getKey(), new ScorerErrors(0, 0, null));
+                tried.put(e.getKey(), new ScorerErrors(t.errors() + (s.errored() ? 1 : 0), t.runs() + 1,
+                        t.example() == null && s.errored() ? s.reason() : t.example()));
+                if (!s.errored()) {
                     double[] acc = scorer.computeIfAbsent(e.getKey(), k -> new double[2]);
-                    acc[0] += e.getValue().value();
+                    acc[0] += s.value();
                     acc[1]++;
                 }
             }
@@ -52,7 +62,7 @@ public final class Summaries {
                 if (r.passed()) acc[0]++;
             }
             latency += r.trace().latencyMs();
-            cost += r.trace().usage().costUsd();
+            usage = usage.plus(r.trace().usage());
             security += r.trace().securityEvents().size();
         }
         Map<String, Double> means = new LinkedHashMap<>();
@@ -69,8 +79,11 @@ public final class Summaries {
         perCase.forEach((k, v) -> {
             if (v[0] > 0 && v[0] < v[1]) flaky.add(k);
         });
+        Map<String, ScorerErrors> failed = new LinkedHashMap<>(tried);
+        failed.values().removeIf(t -> t.errors() == 0);
         double[] ci = wilson(passed, total);
         return new Summary(total, passed, total - passed - errors, errors, total == 0 ? 0 : (double) passed / total,
-                means, tagRates, total == 0 ? 0 : latency / total, cost, security, ci[0], ci[1], flaky);
+                means, tagRates, total == 0 ? 0 : latency / total, usage.costUsd(), security, ci[0], ci[1], flaky, failed,
+                usage.costUnknown());
     }
 }

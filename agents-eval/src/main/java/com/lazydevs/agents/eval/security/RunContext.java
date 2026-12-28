@@ -31,6 +31,18 @@ public final class RunContext {
         this.grantedScopes = Set.copyOf(grantedScopes);
     }
 
+    /**
+     * The context of a run that a call of this one starts. It knows which text was trusted and untrusted here and starts out
+     * tainted when this one is, so a value from a stranger stays one when it is handed on.
+     */
+    public synchronized RunContext nested(Set<String> scopes) {
+        RunContext c = new RunContext(scopes);
+        c.trustedText.addAll(trustedText);
+        c.untrustedText.addAll(untrustedText);
+        c.taintSources.addAll(taintSources);
+        return c;
+    }
+
     public Set<String> grantedScopes() {
         return grantedScopes;
     }

@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router';
 import { q } from '../../api/queries';
 import type { CaseDelta, Comparison, ExperimentRow } from '../../api/types';
 import { Page } from '../../components/Page';
-import { Card, Chip, Empty, Facts, Loaded, Notice, Select, Table } from '../../components/ui';
-import { headline, pct, plural, points, when } from '../../lib/format';
+import { Verdict } from '../../components/Verdict';
+import { Card, Chip, Empty, Facts, Loaded, Select, Table } from '../../components/ui';
+import { pct, plural, points, when } from '../../lib/format';
 
 const CAUSE = {
   INTERNAL: 'Something on your side changed: the agent, its prompt, its tools or the test itself.',
@@ -75,10 +76,8 @@ function Result({ c }: { c: Comparison }) {
   const scorers = Object.entries(c.scorerDeltas).sort((a, b) => a[1] - b[1]);
   return (
     <>
-      <Notice tone={c.alert ? 'bad' : 'ok'} title={c.alert ? 'This is a real drop, not noise' : 'No significant drop'}>
-        {headline(c.headline)}
-      </Notice>
-      {c.alert || evidence.length ? (
+      <Verdict c={c} />
+      {c.alert || c.verdict === 'IMPROVED' || evidence.length ? (
         <Card title="Where the difference comes from">
           <p>{CAUSE[cause.label]}</p>
           {evidence.length ? (
@@ -92,6 +91,13 @@ function Result({ c }: { c: Comparison }) {
       ) : null}
       <Changed title="Cases that got worse" rows={c.regressed} none="No case got worse." />
       <Changed title="Cases that got better" rows={c.improved} none="No case got better." />
+      {c.errored.length ? (
+        <Changed
+          title="Cases that errored"
+          hint="They have no result on at least one side, so they count neither as better nor as worse."
+          rows={c.errored}
+        />
+      ) : null}
       <div className="split-even">
         <Card title="Change by scorer" flush>
           <Table
@@ -123,9 +129,17 @@ function Result({ c }: { c: Comparison }) {
   );
 }
 
-function Changed({ title, rows, none }: { title: string; rows: CaseDelta[]; none: string }) {
+const rate = (r: number | null) => (r === null ? 'Error' : pct(r, 0));
+
+/** The reason that explains the row, which is on the side that failed or errored. */
+const why = (r: CaseDelta) => {
+  const before = r.change === 'IMPROVED' || (r.baselineRate === null && r.currentRate !== null);
+  return (before ? r.baselineReason : r.currentReason) ?? r.baselineReason ?? '';
+};
+
+function Changed({ title, hint, rows, none }: { title: string; hint?: string; rows: CaseDelta[]; none?: string }) {
   return (
-    <Card title={title} actions={<Chip>{rows.length}</Chip>} flush>
+    <Card title={title} hint={hint} actions={<Chip>{rows.length}</Chip>} flush>
       {rows.length ? (
         <Table
           caption={title}
@@ -133,9 +147,9 @@ function Changed({ title, rows, none }: { title: string; rows: CaseDelta[]; none
           rowKey={(r) => r.caseId}
           columns={[
             { head: 'Case', cell: (r) => r.caseId },
-            { head: 'Before', num: true, cell: (r) => pct(r.baselineRate, 0) },
-            { head: 'After', num: true, cell: (r) => pct(r.currentRate, 0) },
-            { head: 'Why', cell: (r) => <span className="wrap">{r.currentReason ?? r.baselineReason ?? ''}</span> },
+            { head: 'Before', num: true, cell: (r) => rate(r.baselineRate) },
+            { head: 'After', num: true, cell: (r) => rate(r.currentRate) },
+            { head: 'Why', cell: (r) => <span className="wrap">{why(r)}</span> },
           ]}
         />
       ) : (

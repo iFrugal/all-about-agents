@@ -1,41 +1,41 @@
 package com.lazydevs.agents.providers;
 
-import com.lazydevs.agents.eval.limit.LlmCallContext;
-import com.lazydevs.agents.runtime.limit.LlmRateLimiter;
-import com.lazydevs.agents.runtime.model.ModelException;
-
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
-
-import org.springframework.ai.chat.messages.SystemMessage;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.chat.prompt.Prompt;
+import java.util.Set;
 
 import com.lazydevs.agents.eval.judge.JudgeGateway;
 import com.lazydevs.agents.eval.judge.JudgeRequest;
 import com.lazydevs.agents.eval.judge.JudgeResponse;
 import com.lazydevs.agents.eval.judge.OfflineJudge;
+import com.lazydevs.agents.runtime.limit.LlmRateLimiter;
+import com.lazydevs.agents.runtime.limit.RateLimitedModelClient;
+import com.lazydevs.agents.runtime.model.ChatMessage;
+import com.lazydevs.agents.runtime.model.ModelRequest;
+import com.lazydevs.agents.runtime.router.ModelRouter;
+import com.lazydevs.agents.runtime.router.RouteSpec;
 
 /**
  * Judge calls through Spring AI. The model id is pinned per request and the provider-reported model is
- * captured, so a judge that changes behind its name shows up in drift attribution.
+ * captured, so a judge that changes behind its name shows up in drift attribution. Judges and simulated users share the
+ * rate limits with agents, and wait for them in the same way: each is a route with one model.
  */
 public class SpringAiJudgeGateway implements JudgeGateway {
 
     private final ProviderRegistry providers;
     private final OfflineJudge offline = new OfflineJudge();
-
-    private final LlmRateLimiter limiter;
+    private final ModelRouter router;
 
     public SpringAiJudgeGateway(ProviderRegistry providers) {
-        this(providers, LlmRateLimiter.NONE);
+        this(providers, LlmRateLimiter.NONE, Duration.ofSeconds(10));
     }
 
-    public SpringAiJudgeGateway(ProviderRegistry providers, LlmRateLimiter limiter) {
+    /** @param maxWait how long a call may wait for rate limits, unless an eval allows longer */
+    public SpringAiJudgeGateway(ProviderRegistry providers, LlmRateLimiter limiter, Duration maxWait) {
         this.providers = providers;
-        this.limiter = limiter;
+        this.router = new ModelRouter(id -> RateLimitedModelClient.wrap(
+                new SpringAiModelClient(id, id.substring(id.indexOf(':') + 1), providers.chatModel(id), providers.price(id)), limiter), Clock.systemUTC(), maxWait);
     }
 
     /** Judge provider names are the same as everywhere else: anthropic, openai, azure, or any configured one. */
@@ -46,25 +46,16 @@ public class SpringAiJudgeGateway implements JudgeGateway {
             return offline.complete(req);
         }
         String id = provider + ":" + req.judge().model();
-        ChatModel model = providers.chatModel(id);
-        ChatOptions options = ProviderRegistry.options(model, req.judge().temperatureOrDefault(), req.judge().maxTokensOrDefault(), null);
-        long chars = (req.system() == null ? 0 : req.system().length()) + (req.prompt() == null ? 0 : req.prompt().length());
-        ChatResponse resp;
-        // Judges and simulated users share the limits with agents.
-        try (var permit = limiter.acquire(id, LlmCallContext.tenant(), LlmRateLimiter.estimateTokens(chars, req.judge().maxTokensOrDefault()))) {
-            try {
-                resp = model.call(new Prompt(List.of(new SystemMessage(req.system()), new UserMessage(req.prompt())), options));
-            } catch (RuntimeException e) {
-                if (SpringAiModelClient.classify(e).kind() == ModelException.Kind.RATE_LIMITED) limiter.backoff(id, SpringAiModelClient.retryAfter(e));
-                throw e;
-            }
-            var u = resp.getMetadata() == null ? null : resp.getMetadata().getUsage();
-            if (u != null) permit.used((u.getPromptTokens() == null ? 0 : u.getPromptTokens()) + (u.getCompletionTokens() == null ? 0 : u.getCompletionTokens()));
-        } catch (ModelException e) {
+        providers.chatModel(id); // Says what is wrong with an id or its configuration.
+        // There is no other model to protect or to turn to, so no circuit breaker: every score that can be had counts.
+        var route = new RouteSpec(List.of(), List.of(id), Integer.MAX_VALUE, null);
+        var request = new ModelRequest(List.of(ChatMessage.system(req.system()), ChatMessage.user(req.prompt())), List.of(), null,
+                req.judge().temperatureOrDefault(), req.judge().maxTokensOrDefault());
+        try {
+            var reply = router.route(route, request, Set.of(), null).reply();
+            return new JudgeResponse(reply.text(), reply.reportedModel(), false, reply.usage());
+        } catch (ModelRouter.AllFailed e) {
             throw new IllegalStateException(e.getMessage(), e);
         }
-        String text = resp.getResult() == null ? "" : resp.getResult().getOutput().getText();
-        String reported = resp.getMetadata() == null ? null : resp.getMetadata().getModel();
-        return new JudgeResponse(text, reported, false);
     }
 }

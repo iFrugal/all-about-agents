@@ -1,4 +1,12 @@
-import type { AgentDefinition, AgentKind, AgentSpec, ApiAgentSpec, HttpToolDef, RouteSpec } from '../api/types';
+import type {
+  AgentDefinition,
+  AgentKind,
+  AgentSpec,
+  ApiAgentSpec,
+  HttpToolDef,
+  ProviderStatus,
+  RouteSpec,
+} from '../api/types';
 import { unparsed } from './schema';
 
 export const KB_TOOL = 'kb_search';
@@ -57,16 +65,38 @@ export function patchRetrieval(def: AgentDefinition, retrieval: AgentDefinition[
 
 /** An agentic agent may only call tools it lists, so the list always follows the definitions. */
 export function withTools(def: AgentDefinition, tools: HttpToolDef[]): AgentDefinition {
-  return listTools(def, tools, platformToolNames(def));
+  return listTools(def, tools, otherToolNames(def));
 }
 
-/** The listed tools that come from the platform: neither defined by this agent nor the knowledge base search. */
-export function platformToolNames(def: AgentDefinition): string[] {
+/** Tools listed by name only: neither defined by this agent nor the knowledge base search. These are platform tools and subagents. */
+function otherToolNames(def: AgentDefinition): string[] {
   const own = new Set([KB_TOOL, ...(def.tools ?? []).map((t) => t.name)]);
   return (def.agent?.tools ?? []).filter((name) => !own.has(name));
 }
 
-export const withPlatformTools = (def: AgentDefinition, names: string[]) => listTools(def, def.tools ?? [], names);
+/** Every tool the agent can use: its own, the platform's (also those of MCP servers), and the search of its knowledge base. */
+export function usableTools(def: AgentDefinition): string[] {
+  if (kindOf(def) === 'api') return [];
+  return [...new Set([...(def.agent?.tools ?? []), ...(def.knowledgeBase ? [KB_TOOL] : [])])];
+}
+
+/** Another agentic agent called as a tool. */
+export const SUBAGENT_PREFIX = 'subagent_';
+
+export const platformToolNames = (def: AgentDefinition) =>
+  otherToolNames(def).filter((name) => !name.startsWith(SUBAGENT_PREFIX));
+
+/** The agents this agent may hand tasks to. */
+export const subagentNames = (def: AgentDefinition) =>
+  otherToolNames(def)
+    .filter((name) => name.startsWith(SUBAGENT_PREFIX))
+    .map((name) => name.slice(SUBAGENT_PREFIX.length));
+
+export const withPlatformTools = (def: AgentDefinition, names: string[]) =>
+  listTools(def, def.tools ?? [], [...names, ...subagentNames(def).map((n) => SUBAGENT_PREFIX + n)]);
+
+export const withSubagents = (def: AgentDefinition, agents: string[]) =>
+  listTools(def, def.tools ?? [], [...platformToolNames(def), ...agents.map((n) => SUBAGENT_PREFIX + n)]);
 
 function listTools(def: AgentDefinition, tools: HttpToolDef[], platform: string[]): AgentDefinition {
   const names = [...new Set([...tools.map((t) => t.name), ...platform])];
@@ -124,4 +154,15 @@ export function problems(def: AgentDefinition): Problem[] {
     }
   }
   return out;
+}
+
+/** The models an agent may use that belong to a configured provider which has no price for them. */
+export function unpriced(def: AgentDefinition, providers: ProviderStatus[] | undefined) {
+  const { route } = shared(def);
+  const models = new Set([...(route.fallback ?? []), ...(route.rules ?? []).flatMap((r) => r.use)]);
+  return [...models].filter((m) => {
+    const at = m.indexOf(':');
+    const p = providers?.find((x) => x.name === m.slice(0, at));
+    return p && !p.pricedModels.includes(m.slice(at + 1));
+  });
 }

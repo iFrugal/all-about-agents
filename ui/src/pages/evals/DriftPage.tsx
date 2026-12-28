@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ok } from '../../api/client';
 import { q } from '../../api/queries';
-import type { Schedule } from '../../api/types';
+import type { Alert, Schedule } from '../../api/types';
 import { useSession } from '../../app/session';
 import { Page } from '../../components/Page';
+import { Verdict } from '../../components/Verdict';
 import {
   Button,
   Card,
@@ -13,14 +14,13 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  Notice,
   Select,
   Table,
   TextField,
   Toggle,
   type Tone,
 } from '../../components/ui';
-import { headline, plural, when } from '../../lib/format';
+import { headline, plural, wasRise, when } from '../../lib/format';
 
 const SOURCE: Record<string, { tone: Tone; label: string }> = {
   EXTERNAL: { tone: 'bad', label: 'From outside' },
@@ -35,6 +35,49 @@ const TIMES = [
   { value: '0 0 6 * * *', label: 'Every day at 06:00 UTC' },
   { value: '0 0 6 * * MON', label: 'Every Monday at 06:00 UTC' },
 ];
+/** How the last check ended. */
+const ENDED: Record<NonNullable<Schedule['lastOutcome']>, { tone: Tone; label: string }> = {
+  STARTED: { tone: 'plain', label: 'Started, no result yet' },
+  FAILED: { tone: 'bad', label: 'Did not finish' },
+  NONE: { tone: 'ok', label: 'No drift' },
+  IMPROVED: { tone: 'ok', label: 'Improved' },
+  DROPPED: { tone: 'bad', label: 'Dropped' },
+  INCONCLUSIVE: { tone: 'warn', label: 'Could not tell' },
+};
+
+const DELIVERY: Record<NonNullable<Alert['delivery']>, { tone: Tone; label: string }> = {
+  SENT: { tone: 'ok', label: 'Sent' },
+  REFUSED: { tone: 'bad', label: 'Not allowed' },
+  FAILED: { tone: 'bad', label: 'Not delivered' },
+  NONE: { tone: 'plain', label: 'No webhook' },
+};
+
+function Delivery({ a }: { a: Alert }) {
+  if (!a.delivery) return <>Not recorded</>;
+  const d = DELIVERY[a.delivery];
+  return (
+    <>
+      <Chip tone={d.tone}>{d.label}</Chip>
+      {a.deliveryDetail && a.delivery !== 'SENT' ? <span className="under wrap">{a.deliveryDetail}</span> : null}
+    </>
+  );
+}
+
+function LastRun({ s }: { s: Schedule }) {
+  const end = s.lastOutcome ? ENDED[s.lastOutcome] : null;
+  return (
+    <>
+      <span className="nowrap">{when(s.lastRunAt)}</span>
+      {end ? (
+        <span className="under">
+          <Chip tone={end.tone}>{end.label}</Chip>
+        </span>
+      ) : null}
+      {s.lastError ? <span className="under wrap">{s.lastError}</span> : null}
+    </>
+  );
+}
+
 const timeOf = (cron: string) => TIMES.find((t) => t.value === cron)?.label ?? cron;
 
 export function DriftPage() {
@@ -45,7 +88,7 @@ export function DriftPage() {
   return (
     <Page
       title="Drift"
-      lede="Models change behind the same name. Scheduled checks rerun a suite on an agent you have not touched, and alert you when results drop by more than noise."
+      lede="Models change behind the same name. Scheduled checks rerun a suite on an agent you have not touched, and alert you when results drop by more than noise, or when too many cases errored to tell."
       crumbs={[{ label: 'Drift' }]}
       actions={
         can('EDITOR') && !editing ? (
@@ -79,11 +122,16 @@ export function DriftPage() {
                     head: 'Cause',
                     cell: (a) => {
                       const s = SOURCE[a.label ?? ''];
-                      return s ? <Chip tone={s.tone}>{s.label}</Chip> : (a.label ?? 'Not known');
+                      return s ? (
+                        <Chip tone={wasRise(a.headline) ? 'ok' : s.tone}>{s.label}</Chip>
+                      ) : (
+                        (a.label ?? 'Not known, the check could not tell')
+                      );
                     },
                   },
                   { head: 'Check', cell: (a) => a.scheduleName ?? 'Run by hand' },
-                  { head: 'When', cell: (a) => when(a.createdAt) },
+                  { head: 'When', cell: (a) => <span className="nowrap">{when(a.createdAt)}</span> },
+                  { head: 'Webhook', cell: (a) => <Delivery a={a} /> },
                   {
                     head: 'Actions',
                     quiet: true,
@@ -96,7 +144,7 @@ export function DriftPage() {
               />
             ) : (
               <Empty title="No alerts">
-                When a scheduled check finds a real drop, it is listed here with its cause.
+                When a scheduled check finds a real drop, or cannot tell, it is listed here.
               </Empty>
             )}
           </Card>
@@ -137,8 +185,16 @@ function Schedules({ rows, onEdit }: { rows: Schedule[]; onEdit: (s: Schedule) =
               ),
             },
             { head: 'Compared with', cell: (s) => s.baseline },
-            { head: 'Runs', cell: (s) => timeOf(s.cron) },
-            { head: 'Last run', cell: (s) => when(s.lastRunAt) },
+            {
+              head: 'Runs',
+              cell: (s) => (
+                <>
+                  {timeOf(s.cron)}
+                  {s.nextRunAt ? <span className="under nowrap">Next: {when(s.nextRunAt)}</span> : null}
+                </>
+              ),
+            },
+            { head: 'Last run', cell: (s) => <LastRun s={s} /> },
             { head: 'State', cell: (s) => (s.enabled ? <Chip tone="ok">On</Chip> : <Chip>Off</Chip>) },
             {
               head: 'Actions',
@@ -170,16 +226,12 @@ function Schedules({ rows, onEdit }: { rows: Schedule[]; onEdit: (s: Schedule) =
       )}
       {run.error || run.data ? (
         <div className="card-note">
-          <ErrorNotice error={run.error} title="The check did not run" />
+          <ErrorNotice error={run.error} title="The check did not finish" />
           {run.data ? (
-            <Notice
-              tone={run.data.alert ? 'bad' : 'ok'}
-              title={run.data.alert ? 'A real drop was found' : 'No significant drop'}
-            >
-              <p>{headline(run.data.headline)}</p>
-              {run.data.flipped.length ? <p>{plural(run.data.flipped.length, 'case')} changed result.</p> : null}
+            <Verdict c={run.data}>
+              {run.data.flipped.length ? <p>{plural(run.data.flipped.length, 'case')} got worse.</p> : null}
               <Link to={`/evals/${run.data.experimentId}`}>Open the run</Link>
-            </Notice>
+            </Verdict>
           ) : null}
         </div>
       ) : null}
@@ -202,7 +254,7 @@ function ScheduleForm({ initial, onClose }: { initial: Schedule | null; onClose:
       ok(
         api.PUT('/api/v1/schedules/{name}', {
           params: { path: { name: name.trim() } },
-          body: { configPath, baseline, cron, webhookUrl: webhookUrl.trim() || null, enabled },
+          body: { configPath, baseline, cron, webhookUrl: webhookUrl.trim(), enabled },
         }),
       ),
     onSuccess: async () => {
@@ -284,7 +336,11 @@ function ScheduleForm({ initial, onClose }: { initial: Schedule | null; onClose:
             value={webhookUrl}
             onChange={setWebhook}
             placeholder="https://hooks.example.com/alerts"
-            hint="Gets a POST with each alert."
+            hint={
+              initial?.webhookUrl && webhookUrl === initial.webhookUrl
+                ? 'The rest of the address is hidden. Leave it to keep the webhook, clear it to remove it, or enter a new address.'
+                : 'Gets a POST with each alert. The server only sends to hosts listed in AGENTS_ALERT_HOSTS.'
+            }
           />
         </div>
         <Toggle label="On" checked={enabled} onChange={setEnabled} />

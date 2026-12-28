@@ -44,15 +44,15 @@ public final class ReliabilityReport {
         h.append("<section class=\"tiles\">")
                 .append(tile("Pass rate", pct(s.passRate()), "95% CI " + pct(s.passRateCiLow()) + " to " + pct(s.passRateCiHigh())))
                 .append(tile("Flaky cases", String.valueOf(s.flakyCases() == null ? 0 : s.flakyCases().size()), "trials disagree"))
-                .append(tile("Errors", String.valueOf(s.errors()), "agent errors or timeouts"))
+                .append(tile("Errors", String.valueOf(s.errors()), "case runs without a verdict"))
                 .append(tile("Trials per case", String.valueOf(r.trials()), "threshold " + pct(r.experimentThreshold())))
                 .append(tile("Mean latency", String.format("%.0f ms", s.meanLatencyMs()), "per run"))
-                .append(tile("Agent cost", String.format("$%.4f", s.totalCostUsd()), "all runs"))
+                .append(tile("Agent cost", com.lazydevs.agents.eval.model.Usage.cost(s.totalCostUsd(), s.costUnknown()), "all runs"))
                 .append(tile("Security events", String.valueOf(s.securityEvents()), "guard decisions and signals"))
                 .append("</section>");
 
         if (drift != null) {
-            h.append("<section><h2>Drift against baseline</h2><p class=\"lead ").append(drift.alert() ? "bad" : "ok").append("\">")
+            h.append("<section><h2>Drift against baseline</h2><p class=\"lead ").append(drift.alert() || drift.verdict() == DriftDetector.Verdict.INCONCLUSIVE ? "bad" : "ok").append("\">")
                     .append(Html.esc(drift.headline())).append("</p><p>Attribution: <strong>")
                     .append(Html.esc(drift.attribution().label())).append("</strong>. ")
                     .append(Html.esc(drift.attribution().summary())).append("</p>");
@@ -74,6 +74,9 @@ public final class ReliabilityReport {
                     .append("</td><td>").append(String.format("%.3f", e.getValue())).append("</td></tr>");
         }
         h.append("</tbody></table>");
+        s.scorerErrors().forEach((k, v) -> h.append("<p class=\"lead bad\">The scorer ").append(Html.esc(k)).append(" failed on ")
+                .append(v.errors()).append(" of ").append(v.runs()).append(" case runs, so those have no score from it. Example: ")
+                .append(Html.esc(v.example())).append("</p>"));
         if (!s.tagPassRates().isEmpty()) {
             h.append("<h3>Pass rate by slice</h3><table><thead><tr><th>Tag</th><th>Pass rate</th></tr></thead><tbody>");
             s.tagPassRates().forEach((k, v) -> h.append("<tr><td>").append(Html.esc(k)).append("</td><td>").append(pct(v)).append("</td></tr>"));

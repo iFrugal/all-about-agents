@@ -3,8 +3,6 @@ package com.lazydevs.agents.server.api;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.lazydevs.agents.server.canary.AlertSink;
 import com.lazydevs.agents.server.canary.CanaryService;
+import com.lazydevs.agents.server.canary.CheckRunner;
 import com.lazydevs.agents.server.platform.Metering;
 import com.lazydevs.agents.server.platform.Retention;
 import com.lazydevs.agents.server.review.ReviewService;
@@ -72,7 +71,7 @@ public class ApiController {
     private final Workspace workspace;
     private final ApiKeyService keys;
     private final PlatformAudit audit;
-    private final Map<String, RunJob> jobs = new ConcurrentHashMap<>();
+    private final com.lazydevs.agents.server.service.EvalRuns evalRuns;
     private final ReviewService reviews;
     private final Promoter promoter;
     private final ConfigCatalog configs;
@@ -81,7 +80,8 @@ public class ApiController {
 
     public ApiController(EvalService eval, ResultStore store, TraceStore traces, CanaryService canaries, Workspace workspace,
                          ApiKeyService keys, PlatformAudit audit, ReviewService reviews, Promoter promoter, ConfigCatalog configs,
-                         Metering metering, Retention retention) {
+                         Metering metering, Retention retention, com.lazydevs.agents.server.service.EvalRuns evalRuns) {
+        this.evalRuns = evalRuns;
         this.configs = configs;
         this.metering = metering;
         this.retention = retention;
@@ -126,6 +126,14 @@ public class ApiController {
         return find(p, id).results().stream().filter(c -> (!failed || !c.passed()) && (tag == null || c.tags().contains(tag))).toList();
     }
 
+    @Operation(summary = "Group the failed cases of an eval run by how and why they failed, largest group first")
+    @GetMapping("/experiments/{id}/clusters")
+    public List<com.lazydevs.agents.eval.analysis.FailureClusters.Cluster> failureClusters(HttpServletRequest req, @PathVariable String id,
+                                                                                           @RequestParam(defaultValue = "0.5") double similarity) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return new com.lazydevs.agents.eval.analysis.FailureClusters(similarity).of(find(p, id).results());
+    }
+
     @Operation(summary = "Download a self-contained HTML reliability report")
     @GetMapping(value = "/experiments/{id}/report", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> getReport(HttpServletRequest req, @PathVariable String id, @RequestParam(required = false) String baseline) {
@@ -143,12 +151,15 @@ public class ApiController {
     public Comparison compare(HttpServletRequest req, @RequestParam String baseline, @RequestParam String current) {
         Principal p = Principal.of(req).require(Role.VIEWER);
         DriftDetector.Report rep = new DriftDetector(DriftDetector.Settings.DEFAULT).compare(find(p, baseline), find(p, current));
-        return new Comparison(rep.headline(), rep.alert(), rep.attribution(), rep.comparison().regressions(), rep.comparison().improvements(),
+        return new Comparison(rep.headline(), rep.verdict(), rep.alert(), rep.baselineErrors(), rep.currentErrors(), rep.attribution(),
+                rep.comparison().regressions(), rep.comparison().improvements(), rep.comparison().errored(),
                 rep.scorerDeltas(), DependencyDrift.compare(find(p, baseline), find(p, current)));
     }
 
-    public record Comparison(String headline, boolean alert, Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
-                             List<RunComparison.CaseDelta> improved, Map<String, Double> scorerDeltas,
+    /** {@code alert} is true only for a drop. Case runs that errored are counted per side and left out of the comparison. */
+    public record Comparison(String headline, DriftDetector.Verdict verdict, boolean alert, int baselineErrors, int currentErrors,
+                             Attribution.Result attribution, List<RunComparison.CaseDelta> regressed,
+                             List<RunComparison.CaseDelta> improved, List<RunComparison.CaseDelta> errored, Map<String, Double> scorerDeltas,
                              List<DependencyDrift.ToolChange> dependencyDrift) {}
 
     // ---- runs and the gate --------------------------------------------------------------------------
@@ -156,17 +167,20 @@ public class ApiController {
     /** {@code config} is a path inside the workspace. */
     public record EvalRunRequest(String config, String baseline) {}
 
-    /** {@code status} is running, done or failed. */
-    /** Status of an eval run job, sent as the lower-case name. */
-    enum JobStatus {
-        RUNNING, DONE, FAILED;
-
-        String value() {
-            return name().toLowerCase(java.util.Locale.ROOT);
+    /**
+     * An eval run started through the API. {@code status}: running, done, failed, or interrupted (it stopped sending
+     * heartbeats, for example because the server restarted). A {@code resumable} run keeps the cases that passed or failed.
+     * {@code done} counts finished cases, with those that errored.
+     * {@code scorerErrors} is how many times a scorer failed in the finished run.
+     */
+    public record RunJob(String id, String status, String tenant, String config, String experimentId, Double passRate, Integer scorerErrors,
+                         String error, int done, int total, boolean resumable, String startedAt) {
+        static RunJob of(com.lazydevs.agents.server.service.EvalRuns.View v) {
+            var r = v.run();
+            return new RunJob(r.id(), v.status(), r.tenant(), r.configPath(), r.experimentId(), r.passRate(), r.scorerErrors(), r.error(),
+                    r.done(), r.total(), v.resumable(), r.startedAt().toInstant().toString());
         }
     }
-
-    public record RunJob(String id, String status, String tenant, String experimentId, Double passRate, String error) {}
 
     public record GateVerdict(boolean pass, String experimentId, List<String> reasons) {}
 
@@ -175,31 +189,33 @@ public class ApiController {
     @PostMapping("/runs")
     public ResponseEntity<RunJob> startEvalRun(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        var prepared = eval.prepare(workspace.resolve(body.config()));
-        String jobId = "job_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        RunJob job = new RunJob(jobId, JobStatus.RUNNING.value(), p.tenant(), null, null, null);
-        jobs.put(jobId, job);
-        audit.record(p.tenant(), p.actor(), "run.start", body.config(), null);
-        Thread.ofVirtual().start(() -> {
-            try {
-                ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
-                jobs.put(jobId, new RunJob(jobId, JobStatus.DONE.value(), p.tenant(), r.id(), r.summary().passRate(), null));
-            } catch (RuntimeException e) {
-                jobs.put(jobId, new RunJob(jobId, JobStatus.FAILED.value(), p.tenant(), null, null, SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
-            }
-        });
-        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + jobId).body(job);
+        RunJob job = RunJob.of(evalRuns.start(p.tenant(), p.actor(), body.config()));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + job.id()).body(job);
     }
 
     @Operation(summary = "Get the progress of an eval run started through the API")
     @GetMapping("/runs/{jobId}")
     public RunJob getEvalRun(HttpServletRequest req, @PathVariable String jobId) {
         Principal p = Principal.of(req).require(Role.VIEWER);
-        RunJob job = jobs.get(jobId);
-        if (job == null || !p.tenant().equals(job.tenant())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        return job;
+        return evalRuns.find(p.tenant(), jobId).map(RunJob::of).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Operation(summary = "List eval runs started through the API, newest first, with any that stopped part way")
+    @GetMapping("/runs")
+    public List<RunJob> listEvalRuns(HttpServletRequest req, @RequestParam(defaultValue = "20") int limit) {
+        Principal p = Principal.of(req).require(Role.VIEWER);
+        return evalRuns.list(p.tenant(), Math.clamp(limit, 1, 200)).stream().map(RunJob::of).toList();
+    }
+
+    @Operation(summary = "Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored")
+    @ApiResponse(responseCode = "202", description = "Resumed. Poll the run for its result")
+    @ApiResponse(responseCode = "409", description = "Not resumable: finished, still running, or the suite changed")
+    @PostMapping("/runs/{jobId}/resume")
+    public ResponseEntity<RunJob> resumeEvalRun(HttpServletRequest req, @PathVariable String jobId) throws Exception {
+        Principal p = Principal.of(req).require(Role.EDITOR);
+        if (evalRuns.find(p.tenant(), jobId).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        RunJob job = RunJob.of(evalRuns.resume(p.tenant(), p.actor(), jobId));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).header(HttpHeaders.LOCATION, "/api/v1/runs/" + job.id()).body(job);
     }
 
     @Operation(summary = "Run the release gate and wait for the verdict")
@@ -209,7 +225,7 @@ public class ApiController {
     public ResponseEntity<GateVerdict> runGate(HttpServletRequest req, @RequestBody EvalRunRequest body) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
         ExperimentResult base = body.baseline() == null ? null : find(p, body.baseline());
-        var prepared = eval.prepare(workspace.resolve(body.config()));
+        var prepared = eval.prepareForGate(workspace.resolve(body.config()));
         ExperimentResult r = eval.run(p.tenant(), prepared, Runner.Listener.NONE);
         var v = new ReleaseGate(ReleaseGate.Settings.DEFAULT).evaluate(r, base, eval.injectionScorers(prepared));
         audit.record(p.tenant(), p.actor(), "gate.evaluate", body.config(), Json.object().put("pass", v.pass()).put("experiment", r.id()));
@@ -281,11 +297,12 @@ public class ApiController {
         return traces.findAny(p.tenant(), id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    @Operation(summary = "List stored traces, newest first")
+    @Operation(summary = "List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those")
     @GetMapping("/traces")
     public List<TraceStore.Row> listTraces(HttpServletRequest req, @RequestParam(required = false) String source,
+                                           @RequestParam(required = false) Boolean inEval,
                                            @RequestParam(defaultValue = "50") int limit) {
-        return traces.list(Principal.of(req).require(Role.VIEWER).tenant(), source, Math.min(limit, 500));
+        return traces.list(Principal.of(req).require(Role.VIEWER).tenant(), source, inEval, Math.min(limit, 500));
     }
 
     public record PromoteRequest(String dataset, String caseId, List<String> expect) {}
@@ -368,7 +385,7 @@ public class ApiController {
 
     // ---- canaries and alerts ------------------------------------------------------------------------
 
-    @Operation(summary = "List scheduled canaries")
+    @Operation(summary = "List scheduled canaries. Of a webhook, only the scheme and host are shown")
     @GetMapping("/schedules")
     public List<CanaryService.Schedule> listSchedules(HttpServletRequest req) {
         return canaries.list(Principal.of(req).require(Role.VIEWER).tenant());
@@ -378,18 +395,25 @@ public class ApiController {
     @PutMapping("/schedules/{name}")
     public ScheduleSaved putSchedule(HttpServletRequest req, @PathVariable String name, @RequestBody ScheduleRequest s) throws Exception {
         Principal p = Principal.of(req).require(Role.EDITOR);
-        var schedule = new CanaryService.Schedule(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled() == null || s.enabled(), null);
-        canaries.upsert(p.tenant(), schedule);
-        audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.tree(schedule));
+        if (s.configPath() == null || s.baseline() == null || s.cron() == null) {
+            throw new IllegalArgumentException("configPath, baseline and cron are required");
+        }
+        boolean enabled = s.enabled() == null || s.enabled();
+        canaries.upsert(p.tenant(), new CanaryService.Settings(name, s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), enabled));
+        // A webhook's URL is its credential, so the audit log only says that one was sent.
+        audit.record(p.tenant(), p.actor(), "schedule.put", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline())
+                .put("cron", s.cron()).put("webhook", s.webhookUrl() != null && !s.webhookUrl().isBlank()).put("enabled", enabled));
         return new ScheduleSaved(name);
     }
 
-    /** {@code cron} is a six-field Spring cron expression in UTC; {@code enabled} defaults to true. */
+    /** {@code cron} is a six-field Spring cron expression in UTC; {@code enabled} defaults to true. A {@code webhookUrl} that is
+     * missing or masked, as GET /schedules returns it, keeps the stored one; an empty one removes it. */
     public record ScheduleRequest(String configPath, String baseline, String cron, String webhookUrl, Boolean enabled) {}
 
     public record ScheduleSaved(String schedule) {}
 
-    public record CanaryOutcome(String experimentId, boolean alert, String headline, String attribution, String alertId, List<String> flipped) {}
+    /** {@code alert} is true only for a drop. */
+    public record CanaryOutcome(String experimentId, DriftDetector.Verdict verdict, boolean alert, String headline, String attribution, String alertId, List<String> flipped) {}
 
     @Operation(summary = "Run a canary now and wait for the result")
     @PostMapping("/schedules/{name}/run")
@@ -397,8 +421,9 @@ public class ApiController {
         Principal p = Principal.of(req).require(Role.EDITOR);
         var s = canaries.list(p.tenant()).stream().filter(x -> x.name().equals(name)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var o = canaries.runOnce(p.tenant(), s);
-        return new CanaryOutcome(o.result().id(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
+        audit.record(p.tenant(), p.actor(), "schedule.run", name, Json.object().put("configPath", s.configPath()).put("baseline", s.baseline()));
+        var o = canaries.runNow(p.tenant(), name);
+        return new CanaryOutcome(o.result().id(), o.report().verdict(), o.report().alert(), o.report().headline(), o.report().attribution().summary(), o.alertId(),
                 o.report().comparison().regressions().stream().map(RunComparison.CaseDelta::caseId).toList());
     }
 
@@ -459,6 +484,11 @@ public class ApiController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    @ExceptionHandler(com.lazydevs.agents.server.service.EvalRuns.NotResumable.class)
+    public ResponseEntity<Map<String, String>> notResumable(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("error", SecretRedactor.global().redact(String.valueOf(e.getMessage()))));
@@ -467,6 +497,16 @@ public class ApiController {
     @ExceptionHandler(Metering.QuotaExceeded.class)
     public ResponseEntity<Map<String, String>> quota(RuntimeException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(CheckRunner.AlreadyRunning.class)
+    public ResponseEntity<Map<String, String>> alreadyRunning(CheckRunner.AlreadyRunning e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(CheckRunner.CheckFailed.class)
+    public ResponseEntity<Map<String, String>> checkFailed(CheckRunner.CheckFailed e) {
+        return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
     }
 
     // ---- usage and retention ------------------------------------------------------------------------
@@ -507,6 +547,9 @@ public class ApiController {
 
     @ExceptionHandler(java.io.IOException.class)
     public ResponseEntity<Map<String, String>> io(java.io.IOException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", "could not read the config or dataset"));
+        // Only the name: the rest of the path is where the workspace is on this server.
+        String missing = e instanceof java.nio.file.NoSuchFileException n && n.getFile() != null
+                ? ": there is no file " + java.nio.file.Path.of(n.getFile()).getFileName() : "";
+        return ResponseEntity.badRequest().body(Map.of("error", "could not read the config or dataset" + missing));
     }
 }

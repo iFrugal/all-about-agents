@@ -11,8 +11,8 @@ import com.lazydevs.agents.api.store.ScheduleStore;
 
 public class JdbcScheduleStore implements ScheduleStore {
 
-    private static final String COLS = "tenant_id as tenant, name, config_path, baseline, cron, webhook_url, enabled, last_run_at";
-    private static final String ALERT = "id, tenant_id as tenant, schedule_name, experiment_id, baseline_id, label, headline, detail_json, created_at";
+    private static final String COLS = "tenant_id as tenant, name, config_path, baseline, cron, webhook_url, enabled, counts_from, last_run_at, last_outcome, last_error";
+    private static final String ALERT = "id, tenant_id as tenant, schedule_name, experiment_id, baseline_id, label, headline, detail_json, created_at, delivery, delivery_detail";
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
@@ -25,9 +25,12 @@ public class JdbcScheduleStore implements ScheduleStore {
     @Override
     public void put(Schedule s) {
         tx.executeWithoutResult(t -> {
-            jdbc.sql("delete from canary_schedules where tenant_id = ? and name = ?").params(s.tenant(), s.name()).update();
-            jdbc.sql("insert into canary_schedules (tenant_id, name, config_path, baseline, cron, webhook_url, enabled, last_run_at) values (?, ?, ?, ?, ?, ?, ?, ?)")
-                    .params(s.tenant(), s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(), s.lastRunAt()).update();
+            int known = jdbc.sql("update canary_schedules set config_path = ?, baseline = ?, cron = ?, webhook_url = ?, enabled = ?, counts_from = ? where tenant_id = ? and name = ?")
+                    .params(s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(), s.countsFrom(), s.tenant(), s.name()).update();
+            if (known > 0) return;
+            jdbc.sql("insert into canary_schedules (tenant_id, name, config_path, baseline, cron, webhook_url, enabled, counts_from, last_run_at, last_outcome, last_error) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                    .params(s.tenant(), s.name(), s.configPath(), s.baseline(), s.cron(), s.webhookUrl(), s.enabled(), s.countsFrom(), s.lastRunAt(),
+                            s.lastOutcome(), s.lastError()).update();
         });
     }
 
@@ -42,8 +45,25 @@ public class JdbcScheduleStore implements ScheduleStore {
     }
 
     @Override
-    public void ran(String tenant, String name, Instant at) {
-        jdbc.sql("update canary_schedules set last_run_at = ? where tenant_id = ? and name = ?").params(Timestamp.from(at), tenant, name).update();
+    public boolean claim(String tenant, String name, Instant due, Instant at) {
+        return jdbc.sql("update canary_schedules set last_run_at = ?, last_outcome = 'STARTED', last_error = null where tenant_id = ? and name = ? and enabled = true and (last_run_at is null or last_run_at < ?)")
+                .params(Timestamp.from(at), tenant, name, Timestamp.from(due)).update() == 1;
+    }
+
+    @Override
+    public void started(String tenant, String name, Instant at) {
+        jdbc.sql("update canary_schedules set last_run_at = ?, last_outcome = 'STARTED', last_error = null where tenant_id = ? and name = ?")
+                .params(Timestamp.from(at), tenant, name).update();
+    }
+
+    @Override
+    public void finished(String tenant, String name, String outcome, String error) {
+        jdbc.sql("update canary_schedules set last_outcome = ?, last_error = ? where tenant_id = ? and name = ?").params(outcome, error, tenant, name).update();
+    }
+
+    @Override
+    public void delivered(String tenant, String alertId, String delivery, String detail) {
+        jdbc.sql("update alerts set delivery = ?, delivery_detail = ? where tenant_id = ? and id = ?").params(delivery, detail, tenant, alertId).update();
     }
 
     @Override

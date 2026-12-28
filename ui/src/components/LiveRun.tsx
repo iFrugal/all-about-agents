@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { apiOrigin, session } from '../api/client';
+import { openStream } from '../api/client';
 import { applyEvent, emptyRun, waitingOn, type LiveRun } from '../lib/live';
-import { stream } from '../lib/sse';
 import { text } from '../lib/format';
 import { DecideButtons, SideEffectChip } from './Approvals';
 import { Card, Chip, Code, Notice } from './ui';
@@ -22,8 +21,7 @@ export function useRunEvents(id: string, active: boolean): LiveRun {
     void (async () => {
       for (let attempt = 0; attempt < 5 && !done && !abort.signal.aborted; attempt++) {
         try {
-          await stream(`${apiOrigin}/api/v1/agent-runs/${encodeURIComponent(id)}/events`, {
-            token: session.get(),
+          await openStream(`/api/v1/agent-runs/${encodeURIComponent(id)}/events`, {
             lastEventId: lastId,
             signal: abort.signal,
             onEvent: (e) => {

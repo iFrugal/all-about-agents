@@ -71,6 +71,8 @@ class HarnessPlatformTest {
     @Autowired ModelCatalog catalog;
     @Autowired EvalService eval;
     @Autowired TraceStore traces;
+    @Autowired com.lazydevs.agents.api.store.AgentRunStore runStore;
+    @Autowired com.lazydevs.agents.server.harness.DurableRuns durable;
     final HttpClient http = HttpClient.newHttpClient();
     static final String ADMIN = "test-admin-token-123456";
 
@@ -166,5 +168,81 @@ class HarnessPlatformTest {
         var t = traces.find("default", state.path("traceId").asString()).orElseThrow();
         assertThat(t.toolCalls()).extracting(c -> c.name()).containsExactly("kb_search");
         assertThat(call("GET", "/api/v1/agent-runs/nope", ADMIN, null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void agentsCallOtherAgentsAsSubagents() throws Exception {
+        catalog.register(new ScriptedModel("test:researcher", r -> new ModelReply("Refunds take 5 business days.", List.of(), new Usage(20, 5, 0.01), "p", null)));
+        catalog.register(new ScriptedModel("test:lead", r -> "tool".equals(r.messages().get(r.messages().size() - 1).role())
+                ? new ModelReply("Per the researcher: " + r.messages().get(r.messages().size() - 1).content(), List.of(), new Usage(30, 8, 0.01), "p", null)
+                : new ModelReply(null, List.of(new RequestedCall("c1", "subagent_researcher", Json.parse("{\"task\":\"How long do refunds take?\"}"))),
+                        new Usage(30, 5, 0.01), "p", null)));
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"lead","version":"1","route":{"fallback":["test:lead"]},"tools":["subagent_researcher"]}}""")
+                .statusCode()).isEqualTo(200);
+        // The subagent is looked up when a run starts: until it exists, runs are refused.
+        assertThat(call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"x\"}").statusCode()).isEqualTo(400);
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"researcher","version":"1","instructions":"Look things up.","route":{"fallback":["test:researcher"]}}}""")
+                .statusCode()).isEqualTo(200);
+        String id = Json.parse(call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"Answer the customer.\"}").body()).path("runId").asString();
+        JsonNode state = null;
+        for (int i = 0; i < 50; i++) {
+            state = Json.parse(call("GET", "/api/v1/agent-runs/" + id, ADMIN, null).body());
+            if (!"running".equals(state.path("status").asString())) break;
+            Thread.sleep(100);
+        }
+        assertThat(state.path("status").asString()).as(state.toString()).isEqualTo("ok");
+        assertThat(state.path("answer").asString()).contains("5 business days");
+        var t = traces.find("default", state.path("traceId").asString()).orElseThrow();
+        assertThat(t.toolCalls()).extracting(c -> c.name()).containsExactly("subagent_researcher");
+        assertThat(t.usage().costUsd()).isCloseTo(0.03, org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(traces.list("default", "agent-researcher", 10)).isNotEmpty();
+
+        // A cycle is refused when a run starts; a hand-written tool cannot take a subagent name.
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"researcher","version":"2","route":{"fallback":["test:researcher"]},"tools":["subagent_lead"]}}""")
+                .statusCode()).isEqualTo(200);
+        var cyc = call("POST", "/api/v1/agents/lead/runs", ADMIN, "{\"task\":\"x\"}");
+        assertThat(cyc.statusCode()).isEqualTo(400);
+        assertThat(cyc.body()).contains("cycle");
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"x","version":"1","route":{"fallback":["test:lead"]},"tools":["subagent_y"]},
+                 "tools":[{"name":"subagent_y","url":"https://api.example.com/x","allowedHosts":["api.example.com"]}]}""").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void runsLeftByAStoppedServerAreMarkedAndCanBeStartedAgain() throws Exception {
+        catalog.register(new ScriptedModel("test:worker", r -> new ModelReply("did: " + r.messages().get(r.messages().size() - 1).content(),
+                List.of(), new Usage(10, 3, 0.01), "p", null)));
+        assertThat(call("POST", "/api/v1/agents", ADMIN, """
+                {"kind":"agentic","agent":{"name":"worker","version":"1","route":{"fallback":["test:worker"]}}}""").statusCode()).isEqualTo(200);
+        // A run another server process started and never finished: that process stopped.
+        runStore.started("run_dead1", "default", "worker@1", "admin", "Restock shelf 4", java.util.Set.of(), "node-gone");
+        // A run this process is executing keeps reporting itself alive.
+        assertThat(durable.owner()).startsWith("node-").isNotEqualTo("node-gone");
+        Thread.sleep(30);
+        durable.tick();
+        assertThat(runStore.interruptStale(java.sql.Timestamp.from(java.time.Instant.now()), com.lazydevs.agents.server.harness.DurableRuns.REASON))
+                .isEqualTo(1);
+        JsonNode dead = Json.parse(call("GET", "/api/v1/agent-runs/run_dead1", ADMIN, null).body());
+        assertThat(dead.path("status").asString()).isEqualTo("interrupted");
+        assertThat(dead.path("answer").asString()).contains("stopped");
+
+        var again = call("POST", "/api/v1/agent-runs/run_dead1/restart", ADMIN, null);
+        assertThat(again.statusCode()).as(again.body()).isEqualTo(202);
+        String id = Json.parse(again.body()).path("runId").asString();
+        assertThat(id).isNotEqualTo("run_dead1");
+        JsonNode state = null;
+        for (int i = 0; i < 50; i++) {
+            state = Json.parse(call("GET", "/api/v1/agent-runs/" + id, ADMIN, null).body());
+            if (!"running".equals(state.path("status").asString())) break;
+            Thread.sleep(100);
+        }
+        assertThat(state.path("status").asString()).as(state.toString()).isEqualTo("ok");
+        assertThat(state.path("answer").asString()).contains("Restock shelf 4");
+        // Only interrupted runs start again; unknown runs are 404.
+        assertThat(call("POST", "/api/v1/agent-runs/" + id + "/restart", ADMIN, null).statusCode()).isEqualTo(409);
+        assertThat(call("POST", "/api/v1/agent-runs/nope/restart", ADMIN, null).statusCode()).isEqualTo(404);
     }
 }

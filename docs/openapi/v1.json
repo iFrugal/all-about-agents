@@ -12,6 +12,37 @@
     "apiKey" : [ ]
   } ],
   "paths" : {
+    "/api/v1/agent-hooks" : {
+      "get" : {
+        "operationId" : "listAgentHooks",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the hooks this server has for API-mode agents. An agent runs the ones it names in api.hooks"
+      }
+    },
     "/api/v1/agent-runs" : {
       "get" : {
         "operationId" : "listAgentRuns",
@@ -173,6 +204,42 @@
         "summary" : "Stream an agentic run's live events (Server-Sent Events)"
       }
     },
+    "/api/v1/agent-runs/{id}/restart" : {
+      "post" : {
+        "operationId" : "restartAgentRun",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunStarted"
+                }
+              }
+            },
+            "description" : "Started. Poll the new run for its result"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Start an interrupted agentic run again from its task, as a new run"
+      }
+    },
     "/api/v1/agents" : {
       "get" : {
         "operationId" : "listAgents",
@@ -283,6 +350,52 @@
         "summary" : "Get an agent definition, the newest version unless one is given"
       }
     },
+    "/api/v1/agents/{name}/force-publish" : {
+      "post" : {
+        "operationId" : "force",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReleaseChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Publish without the release gate (administrators only; the reason is kept in the history)"
+      }
+    },
     "/api/v1/agents/{name}/invoke" : {
       "post" : {
         "operationId" : "invokeAgent",
@@ -330,7 +443,37 @@
                 }
               }
             },
-            "description" : "The output failed its schema: see errors"
+            "description" : "The model answered but the output failed its schema: see errors"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "Every model refused for rate limits. Retry later"
+          },
+          "502" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "The providers rejected the request (authentication, bad request, content filter)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvokeResult"
+                }
+              }
+            },
+            "description" : "No model was reachable (outage, timeout, circuit open). Retry later"
           },
           "default" : {
             "content" : {
@@ -397,6 +540,242 @@
           }
         },
         "summary" : "Call an API-mode agent and stream its reply (Server-Sent Events)"
+      }
+    },
+    "/api/v1/agents/{name}/monitor" : {
+      "get" : {
+        "operationId" : "get_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorReport"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Get an agent's live-traffic monitor, a summary of recent scores and the scores themselves"
+      },
+      "put" : {
+        "operationId" : "put_3",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MonitorRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Set an agent's live-traffic monitor"
+      }
+    },
+    "/api/v1/agents/{name}/publish" : {
+      "post" : {
+        "operationId" : "publish",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublishResult"
+                }
+              }
+            },
+            "description" : "Published"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublishResult"
+                }
+              }
+            },
+            "description" : "Blocked by the release gate: see reasons"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Run the suite against this exact version and make it live if the release gate passes"
+      }
+    },
+    "/api/v1/agents/{name}/releases" : {
+      "get" : {
+        "operationId" : "releases",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Releases"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Live version of an agent and its release history"
+      }
+    },
+    "/api/v1/agents/{name}/rollback" : {
+      "post" : {
+        "operationId" : "rollback",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReleaseChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Make a version that was published before live again"
       }
     },
     "/api/v1/agents/{name}/runs" : {
@@ -574,7 +953,7 @@
     },
     "/api/v1/approvals/{id}/approve" : {
       "post" : {
-        "operationId" : "approve",
+        "operationId" : "approve_2",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -918,6 +1297,187 @@
         "summary" : "List the eval configs in the workspace"
       }
     },
+    "/api/v1/dataset-suggestions" : {
+      "get" : {
+        "operationId" : "list_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "dataset",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 100
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/SuggestionView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List suggested dataset cases, newest first"
+      },
+      "post" : {
+        "operationId" : "suggest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuggestRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Suggested"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Ask a model to suggest new cases for a dataset; they wait for a person's approval"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApproveRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Approve a suggested case, optionally edited, and add it to its dataset"
+      }
+    },
+    "/api/v1/dataset-suggestions/{id}/reject" : {
+      "post" : {
+        "operationId" : "reject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RejectRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuggestionView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Reject a suggested case"
+      }
+    },
     "/api/v1/experiments" : {
       "get" : {
         "operationId" : "listExperiments",
@@ -1000,6 +1560,134 @@
           }
         },
         "summary" : "Get one eval run with its summary and version stamp"
+      }
+    },
+    "/api/v1/experiments/{id}/clusters" : {
+      "get" : {
+        "operationId" : "failureClusters",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "similarity",
+          "required" : false,
+          "schema" : {
+            "type" : "number",
+            "format" : "double",
+            "default" : 0.5
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FailureCluster"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Group the failed cases of an eval run by how and why they failed, largest group first"
+      }
+    },
+    "/api/v1/experiments/{id}/notes" : {
+      "get" : {
+        "operationId" : "list",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResultNotes"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List comments and outcome overrides on an eval run's cases"
+      },
+      "post" : {
+        "operationId" : "add",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResultNotes"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Comment on a case of an eval run, or override its outcome with a reason"
       }
     },
     "/api/v1/experiments/{id}/report" : {
@@ -1145,6 +1833,146 @@
           }
         },
         "summary" : "Run the release gate and wait for the verdict"
+      }
+    },
+    "/api/v1/judge-checks" : {
+      "get" : {
+        "operationId" : "list_4",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/JudgeCheckView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List scheduled judge drift checks"
+      }
+    },
+    "/api/v1/judge-checks/{name}" : {
+      "delete" : {
+        "operationId" : "delete_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Remove a judge drift check"
+      },
+      "put" : {
+        "operationId" : "put_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JudgeCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JudgeCheckView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Create or replace a scheduled judge drift check"
+      }
+    },
+    "/api/v1/judge-checks/{name}/run" : {
+      "post" : {
+        "operationId" : "run",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JudgeCheckRun"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Run a judge drift check now and wait for the result"
       }
     },
     "/api/v1/keys" : {
@@ -1414,6 +2242,226 @@
         "summary" : "MCP endpoint (Streamable HTTP): API-mode agents as tools"
       }
     },
+    "/api/v1/mcp-servers" : {
+      "get" : {
+        "operationId" : "list_3",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/McpServerView"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List MCP servers and their tools"
+      }
+    },
+    "/api/v1/mcp-servers/{name}" : {
+      "delete" : {
+        "operationId" : "delete_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Remove an MCP server. Agents that list its tools stop working until they are changed"
+      },
+      "get" : {
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Get one MCP server and its tools"
+      },
+      "put" : {
+        "operationId" : "put_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/McpRegistration"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Add or replace an MCP server: connects, lists its tools and offers the ones chosen (all when tools is empty)"
+      }
+    },
+    "/api/v1/mcp-servers/{name}/approve" : {
+      "post" : {
+        "operationId" : "approve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/McpApproval"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Offer pending tools to agents. Blocked tools cannot be approved"
+      }
+    },
+    "/api/v1/mcp-servers/{name}/refresh" : {
+      "post" : {
+        "operationId" : "refresh",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/McpRefreshView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the server's tools again. New and changed tools wait for approval; removed ones go"
+      }
+    },
     "/api/v1/me" : {
       "get" : {
         "operationId" : "getMe",
@@ -1645,6 +2693,121 @@
         "summary" : "Queue LLM judge verdicts for human review"
       }
     },
+    "/api/v1/reviews/agreement" : {
+      "get" : {
+        "operationId" : "agreement",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "judgeKey",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewReport"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "How far reviewers agree with each other on items several of them labeled"
+      }
+    },
+    "/api/v1/reviews/assign" : {
+      "post" : {
+        "operationId" : "assign",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewAssigned"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Give open review items to named reviewers, least-loaded first"
+      }
+    },
+    "/api/v1/reviews/mine" : {
+      "get" : {
+        "operationId" : "mine",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReviewItem"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List the review items given to you that you have not labeled yet"
+      }
+    },
     "/api/v1/reviews/{id}" : {
       "get" : {
         "operationId" : "getReview",
@@ -1728,6 +2891,45 @@
       }
     },
     "/api/v1/runs" : {
+      "get" : {
+        "operationId" : "listEvalRuns",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/RunJob"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List eval runs started through the API, newest first, with any that stopped part way"
+      },
       "post" : {
         "operationId" : "startEvalRun",
         "requestBody" : {
@@ -1801,6 +3003,52 @@
         "summary" : "Get the progress of an eval run started through the API"
       }
     },
+    "/api/v1/runs/{jobId}/resume" : {
+      "post" : {
+        "operationId" : "resumeEvalRun",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "jobId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunJob"
+                }
+              }
+            },
+            "description" : "Resumed. Poll the run for its result"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunJob"
+                }
+              }
+            },
+            "description" : "Not resumable: finished, still running, or the suite changed"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Resume an eval run that stopped part way. Cases that passed or failed are kept; the rest run now, with those that errored"
+      }
+    },
     "/api/v1/schedules" : {
       "get" : {
         "operationId" : "listSchedules",
@@ -1829,7 +3077,7 @@
             "description" : "Error"
           }
         },
-        "summary" : "List scheduled canaries"
+        "summary" : "List scheduled canaries. Of a webhook, only the scheme and host are shown"
       }
     },
     "/api/v1/schedules/{name}" : {
@@ -1914,6 +3162,174 @@
         "summary" : "Run a canary now and wait for the result"
       }
     },
+    "/api/v1/secrets" : {
+      "get" : {
+        "operationId" : "list_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Secrets"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "List secret names (never values)"
+      }
+    },
+    "/api/v1/secrets/{name}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Delete a secret. Tools that use it fail until it is set again"
+      },
+      "put" : {
+        "operationId" : "put",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SecretValue"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Set a secret. The value is encrypted and can never be read back"
+      }
+    },
+    "/api/v1/suites" : {
+      "put" : {
+        "operationId" : "save",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SuiteSave"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Create or change an eval suite; refused if the file changed since it was read"
+      }
+    },
+    "/api/v1/suites/source" : {
+      "get" : {
+        "operationId" : "read",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuiteSource"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "summary" : "Read an eval suite's YAML, with the hash to send back when saving"
+      }
+    },
     "/api/v1/traces" : {
       "get" : {
         "operationId" : "listTraces",
@@ -1923,6 +3339,13 @@
           "required" : false,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "inEval",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
           }
         }, {
           "in" : "query",
@@ -1959,7 +3382,7 @@
             "description" : "Error"
           }
         },
-        "summary" : "List stored traces, newest first"
+        "summary" : "List stored traces, newest first. inEval=false leaves out the calls that evals made, inEval=true shows only those"
       },
       "post" : {
         "operationId" : "ingestTraces",
@@ -2275,6 +3698,13 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "delivery" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "NONE", "SENT", "REFUSED", "FAILED", null ]
+          },
+          "deliveryDetail" : {
+            "type" : [ "string", "null" ]
+          },
           "experimentId" : {
             "type" : [ "string", "null" ]
           },
@@ -2291,15 +3721,28 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "baselineId", "createdAt", "experimentId", "headline", "id", "label", "scheduleName" ]
+        "required" : [ "baselineId", "createdAt", "delivery", "deliveryDetail", "experimentId", "headline", "id", "label", "scheduleName" ]
       },
       "ApiAgentSpec" : {
         "properties" : {
           "callerInstructions" : {
             "type" : [ "boolean", "null" ]
           },
+          "hooks" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
           "instructions" : {
             "type" : [ "string", "null" ]
+          },
+          "jsonMode" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "maxHookCalls" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
           },
           "maxRepairs" : {
             "type" : [ "integer", "null" ],
@@ -2315,6 +3758,15 @@
           "outputSchema" : {
             "description" : "Any JSON value"
           },
+          "promptMode" : {
+            "type" : [ "string", "null" ]
+          },
+          "reasoningEffort" : {
+            "type" : [ "string", "null" ]
+          },
+          "replySchema" : {
+            "description" : "Any JSON value"
+          },
           "retrieval" : {
             "anyOf" : [ {
               "$ref" : "#/components/schemas/Retrieval"
@@ -2324,6 +3776,9 @@
           },
           "route" : {
             "$ref" : "#/components/schemas/RouteSpec"
+          },
+          "structuredOutput" : {
+            "type" : [ "boolean", "null" ]
           },
           "tags" : {
             "type" : [ "array", "null" ],
@@ -2436,6 +3891,36 @@
           }
         },
         "required" : [ "agent", "arguments", "decidedAt", "decidedBy", "expiresAt", "id", "note", "reason", "requestedAt", "requestedBy", "runId", "sideEffect", "status", "tool" ]
+      },
+      "ApproveRequest" : {
+        "properties" : {
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          }
+        },
+        "required" : [ "proposedCase" ]
+      },
+      "AssignRequest" : {
+        "properties" : {
+          "judgeKey" : {
+            "type" : [ "string", "null" ]
+          },
+          "limit" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "perItem" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "reviewers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "reviewers" ]
       },
       "AttributionResult" : {
         "properties" : {
@@ -2577,9 +4062,13 @@
           },
           "headline" : {
             "type" : "string"
+          },
+          "verdict" : {
+            "type" : "string",
+            "enum" : [ "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE" ]
           }
         },
-        "required" : [ "alert", "alertId", "attribution", "experimentId", "flipped", "headline" ]
+        "required" : [ "alert", "alertId", "attribution", "experimentId", "flipped", "headline", "verdict" ]
       },
       "CancelResult" : {
         "properties" : {
@@ -2595,7 +4084,7 @@
       "CaseDelta" : {
         "properties" : {
           "baselineRate" : {
-            "type" : "number",
+            "type" : [ "number", "null" ],
             "format" : "double"
           },
           "baselineReason" : {
@@ -2606,10 +4095,10 @@
           },
           "change" : {
             "type" : "string",
-            "enum" : [ "REGRESSED", "IMPROVED", "SAME", "NEW", "REMOVED" ]
+            "enum" : [ "REGRESSED", "IMPROVED", "SAME", "NEW", "REMOVED", "ERRORED" ]
           },
           "currentRate" : {
-            "type" : "number",
+            "type" : [ "number", "null" ],
             "format" : "double"
           },
           "currentReason" : {
@@ -2687,10 +4176,24 @@
           "attribution" : {
             "$ref" : "#/components/schemas/AttributionResult"
           },
+          "baselineErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currentErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "dependencyDrift" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ToolChange"
+            }
+          },
+          "errored" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CaseDelta"
             }
           },
           "headline" : {
@@ -2714,9 +4217,13 @@
               "type" : "number",
               "format" : "double"
             }
+          },
+          "verdict" : {
+            "type" : "string",
+            "enum" : [ "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE" ]
           }
         },
-        "required" : [ "alert", "attribution", "dependencyDrift", "headline", "improved", "regressed", "scorerDeltas" ]
+        "required" : [ "alert", "attribution", "baselineErrors", "currentErrors", "dependencyDrift", "errored", "headline", "improved", "regressed", "scorerDeltas", "verdict" ]
       },
       "ConfigRow" : {
         "properties" : {
@@ -2858,12 +4365,52 @@
           "passed" : {
             "type" : "boolean"
           },
+          "scorerErrors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "startedAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time"
           }
         },
-        "required" : [ "agentVersion", "id", "name", "passRate", "passed", "startedAt" ]
+        "required" : [ "agentVersion", "id", "name", "passRate", "passed", "scorerErrors", "startedAt" ]
+      },
+      "FailureCluster" : {
+        "properties" : {
+          "cases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "words" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "cases", "label", "reason", "scorers", "size", "status", "words" ]
       },
       "GateVerdict" : {
         "properties" : {
@@ -2972,6 +4519,12 @@
           "instructions" : {
             "type" : [ "string", "null" ]
           },
+          "messages" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "$ref" : "#/components/schemas/InvokeTurn"
+            }
+          },
           "prompt" : {
             "type" : "string"
           }
@@ -2986,8 +4539,17 @@
               "type" : "string"
             }
           },
+          "failure" : {
+            "type" : [ "string", "null" ]
+          },
           "model" : {
             "type" : [ "string", "null" ]
+          },
+          "notices" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           },
           "output" : {
             "description" : "Any JSON value"
@@ -3002,7 +4564,130 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "errors", "model", "output", "requestId", "usage", "valid" ]
+        "required" : [ "errors", "failure", "model", "notices", "output", "requestId", "usage", "valid" ]
+      },
+      "InvokeTurn" : {
+        "properties" : {
+          "content" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "content", "role" ]
+      },
+      "JudgeCheckRequest" : {
+        "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "cron" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "maxDrop" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "scorer" : {
+            "type" : "string"
+          },
+          "webhookUrl" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "config", "cron", "scorer" ]
+      },
+      "JudgeCheckRun" : {
+        "properties" : {
+          "alert" : {
+            "type" : "boolean"
+          },
+          "alertId" : {
+            "type" : [ "string", "null" ]
+          },
+          "canGate" : {
+            "type" : "boolean"
+          },
+          "headline" : {
+            "type" : [ "string", "null" ]
+          },
+          "kappa" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "n" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "previousKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "alert", "alertId", "canGate", "headline", "kappa", "n", "previousKappa" ]
+      },
+      "JudgeCheckView" : {
+        "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "cron" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "lastRunAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "maxDrop" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nextRunAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "scorer" : {
+            "type" : "string"
+          },
+          "webhook" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "config", "cron", "enabled", "lastError", "lastKappa", "lastRunAt", "maxDrop", "name", "nextRunAt", "scorer", "webhook" ]
+      },
+      "JudgeSpec" : {
+        "properties" : {
+          "maxTokens" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "temperature" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "model", "provider" ]
       },
       "KbRequest" : {
         "properties" : {
@@ -3134,6 +4819,141 @@
         },
         "required" : [ "item", "pass" ]
       },
+      "McpApproval" : {
+        "properties" : {
+          "tools" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "tools" ]
+      },
+      "McpRefreshView" : {
+        "properties" : {
+          "added" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "changed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "removed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "server" : {
+            "$ref" : "#/components/schemas/McpServerView"
+          }
+        },
+        "required" : [ "added", "changed", "removed", "server" ]
+      },
+      "McpRegistration" : {
+        "properties" : {
+          "headersFromEnv" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "maxCallsPerRun" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "requiresApproval" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "sideEffect" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE", null ]
+          },
+          "tools" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "url" ]
+      },
+      "McpServerView" : {
+        "properties" : {
+          "headersFromEnv" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "maxCallsPerRun" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "requiresApproval" : {
+            "type" : "boolean"
+          },
+          "sideEffect" : {
+            "type" : "string",
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE" ]
+          },
+          "tools" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/McpToolView"
+            }
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "headersFromEnv", "maxCallsPerRun", "name", "requiresApproval", "sideEffect", "tools", "updatedAt", "updatedBy", "url" ]
+      },
+      "McpToolView" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "inputSchema" : {
+            "description" : "Any JSON value"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : [ "string", "null" ]
+          },
+          "remoteName" : {
+            "type" : "string"
+          },
+          "sideEffect" : {
+            "type" : "string",
+            "enum" : [ "NONE", "READ", "WRITE", "EXTERNAL", "IRREVERSIBLE" ]
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "description", "inputSchema", "name", "reason", "remoteName", "sideEffect", "status" ]
+      },
       "Me" : {
         "properties" : {
           "name" : {
@@ -3162,6 +4982,213 @@
           }
         },
         "required" : [ "fingerprint", "reported", "requested" ]
+      },
+      "MonitorReport" : {
+        "properties" : {
+          "monitor" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/MonitorView"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "recent" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OnlineScoreView"
+            }
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/OnlineSummary"
+          }
+        },
+        "required" : [ "monitor", "recent", "summary" ]
+      },
+      "MonitorRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "judge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/JudgeSpec"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "passThreshold" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "rate" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScorerSpec"
+            }
+          }
+        },
+        "required" : [ "rate", "scorers" ]
+      },
+      "MonitorView" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "judge" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/JudgeSpec"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "passThreshold" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "rate" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "scorers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScorerSpec"
+            }
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agent", "enabled", "judge", "passThreshold", "rate", "scorers", "updatedAt", "updatedBy" ]
+      },
+      "NoteRequest" : {
+        "properties" : {
+          "caseId" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : [ "string", "null" ]
+          },
+          "trial" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          }
+        },
+        "required" : [ "caseId" ]
+      },
+      "NoteView" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "caseId" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : [ "string", "null" ]
+          },
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : [ "string", "null" ]
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "trial" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "actor", "caseId", "comment", "createdAt", "outcome", "seq", "trial" ]
+      },
+      "OnlineScoreView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : "string"
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "gateFailed" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "score" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "scores" : {
+            "description" : "Any JSON value"
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "traceId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "createdAt", "error", "gateFailed", "outcome", "score", "scores", "seq", "traceId", "version" ]
+      },
+      "OnlineSummary" : {
+        "properties" : {
+          "errors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "errorsByScorer" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "meanByScorer" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "number",
+              "format" : "double"
+            }
+          },
+          "meanScore" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "passRate" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "scored" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "skippedWhenBusy" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "errors", "errorsByScorer", "meanByScorer", "meanScore", "passRate", "scored", "skippedWhenBusy" ]
       },
       "PlatformTool" : {
         "properties" : {
@@ -3225,6 +5252,12 @@
           "name" : {
             "type" : "string"
           },
+          "pricedModels" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "problem" : {
             "type" : [ "string", "null" ]
           },
@@ -3235,7 +5268,136 @@
             "type" : "string"
           }
         },
-        "required" : [ "auth", "endpoint", "models", "name", "problem", "ready", "type" ]
+        "required" : [ "auth", "endpoint", "models", "name", "pricedModels", "problem", "ready", "type" ]
+      },
+      "PublishRequest" : {
+        "properties" : {
+          "baseline" : {
+            "type" : [ "string", "null" ]
+          },
+          "config" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "config", "version" ]
+      },
+      "PublishResult" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "experimentId" : {
+            "type" : "string"
+          },
+          "published" : {
+            "type" : "boolean"
+          },
+          "reasons" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "release" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ReleaseView"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agent", "experimentId", "published", "reasons", "release", "version" ]
+      },
+      "RejectRequest" : {
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "note" ]
+      },
+      "ReleaseChange" : {
+        "properties" : {
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "version" ]
+      },
+      "ReleaseView" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "actor" : {
+            "type" : "string"
+          },
+          "agent" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "experimentId" : {
+            "type" : [ "string", "null" ]
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "action", "actor", "agent", "createdAt", "experimentId", "note", "seq", "version" ]
+      },
+      "Releases" : {
+        "properties" : {
+          "agent" : {
+            "type" : "string"
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReleaseView"
+            }
+          },
+          "liveVersion" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "agent", "history", "liveVersion" ]
+      },
+      "ResultNotes" : {
+        "properties" : {
+          "notes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NoteView"
+            }
+          },
+          "overrides" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "passRateWithOverrides" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "notes", "overrides", "passRateWithOverrides" ]
       },
       "RetentionPlan" : {
         "properties" : {
@@ -3292,6 +5454,19 @@
           }
         },
         "required" : [ "knowledgeBase" ]
+      },
+      "ReviewAssigned" : {
+        "properties" : {
+          "assigned" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "assigned", "items" ]
       },
       "ReviewCalibration" : {
         "properties" : {
@@ -3359,6 +5534,32 @@
         },
         "required" : [ "endState", "input", "item", "judge", "labels", "output", "toolCalls" ]
       },
+      "ReviewDisagreement" : {
+        "properties" : {
+          "caseId" : {
+            "type" : "string"
+          },
+          "failedBy" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "passedBy" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "scorer" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "caseId", "failedBy", "itemId", "passedBy", "scorer" ]
+      },
       "ReviewItem" : {
         "properties" : {
           "caseId" : {
@@ -3416,6 +5617,65 @@
           }
         },
         "required" : [ "actor", "comment", "createdAt", "humanPass" ]
+      },
+      "ReviewPairAgreement" : {
+        "properties" : {
+          "a" : {
+            "type" : "string"
+          },
+          "agreement" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "b" : {
+            "type" : "string"
+          },
+          "kappa" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "n" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "a", "agreement", "b", "kappa", "n" ]
+      },
+      "ReviewReport" : {
+        "properties" : {
+          "agreement" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "assignedTo" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "disagreements" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewDisagreement"
+            }
+          },
+          "fleissKappa" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pairs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewPairAgreement"
+            }
+          }
+        },
+        "required" : [ "agreement", "assignedTo", "disagreements", "fleissKappa", "items", "pairs" ]
       },
       "Revoked" : {
         "properties" : {
@@ -3476,6 +5736,13 @@
       },
       "RunJob" : {
         "properties" : {
+          "config" : {
+            "type" : "string"
+          },
+          "done" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "error" : {
             "type" : [ "string", "null" ]
           },
@@ -3489,14 +5756,28 @@
             "type" : [ "number", "null" ],
             "format" : "double"
           },
+          "resumable" : {
+            "type" : "boolean"
+          },
+          "scorerErrors" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
           "status" : {
             "type" : "string"
           },
           "tenant" : {
             "type" : "string"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
-        "required" : [ "error", "experimentId", "id", "passRate", "status", "tenant" ]
+        "required" : [ "config", "done", "error", "experimentId", "id", "passRate", "resumable", "scorerErrors", "startedAt", "status", "tenant", "total" ]
       },
       "RunStarted" : {
         "properties" : {
@@ -3565,6 +5846,13 @@
           "enabled" : {
             "type" : "boolean"
           },
+          "lastError" : {
+            "type" : [ "string", "null" ]
+          },
+          "lastOutcome" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "STARTED", "FAILED", "NONE", "DROPPED", "IMPROVED", "INCONCLUSIVE", null ]
+          },
           "lastRunAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time"
@@ -3572,11 +5860,15 @@
           "name" : {
             "type" : "string"
           },
+          "nextRunAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
           "webhookUrl" : {
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "baseline", "configPath", "cron", "enabled", "lastRunAt", "name", "webhookUrl" ]
+        "required" : [ "baseline", "configPath", "cron", "enabled", "lastError", "lastOutcome", "lastRunAt", "name", "nextRunAt", "webhookUrl" ]
       },
       "ScheduleRequest" : {
         "properties" : {
@@ -3627,6 +5919,22 @@
         },
         "required" : [ "label", "metadata", "reason", "value" ]
       },
+      "ScorerErrors" : {
+        "properties" : {
+          "errors" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "example" : {
+            "type" : [ "string", "null" ]
+          },
+          "runs" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "errors", "example", "runs" ]
+      },
       "ScorerRow" : {
         "properties" : {
           "gate" : {
@@ -3644,6 +5952,69 @@
           }
         },
         "required" : [ "gate", "name", "type", "weight" ]
+      },
+      "ScorerSpec" : {
+        "properties" : {
+          "config" : {
+            "description" : "Any JSON value"
+          },
+          "gate" : {
+            "type" : [ "boolean", "null" ]
+          },
+          "name" : {
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "weight" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        },
+        "required" : [ "type" ]
+      },
+      "SecretRow" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "readable" : {
+            "type" : "boolean"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name", "readable", "reference", "updatedAt", "updatedBy" ]
+      },
+      "SecretValue" : {
+        "properties" : {
+          "value" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "value" ]
+      },
+      "Secrets" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "secrets" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SecretRow"
+            }
+          }
+        },
+        "required" : [ "enabled", "secrets" ]
       },
       "SecurityEvent" : {
         "properties" : {
@@ -3713,8 +6084,112 @@
         },
         "required" : [ "timeout" ]
       },
+      "SuggestRequest" : {
+        "properties" : {
+          "count" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "generator" : {
+            "$ref" : "#/components/schemas/JudgeSpec"
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "dataset", "generator" ]
+      },
+      "Suggested" : {
+        "properties" : {
+          "dropped" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "suggestions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SuggestionView"
+            }
+          }
+        },
+        "required" : [ "dropped", "suggestions" ]
+      },
+      "SuggestionView" : {
+        "properties" : {
+          "createdAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "decidedAt" : {
+            "type" : [ "string", "null" ]
+          },
+          "decidedBy" : {
+            "type" : [ "string", "null" ]
+          },
+          "guidance" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : [ "string", "null" ]
+          },
+          "proposedCase" : {
+            "description" : "Any JSON value"
+          },
+          "source" : {
+            "type" : [ "string", "null" ]
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "suggestedBy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "createdAt", "dataset", "decidedAt", "decidedBy", "guidance", "id", "note", "proposedCase", "source", "status", "suggestedBy" ]
+      },
+      "SuiteSave" : {
+        "properties" : {
+          "baseHash" : {
+            "type" : [ "string", "null" ]
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "path", "yaml" ]
+      },
+      "SuiteSource" : {
+        "properties" : {
+          "hash" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "yaml" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "hash", "path", "yaml" ]
+      },
       "Summary" : {
         "properties" : {
+          "costUnknown" : {
+            "type" : "boolean"
+          },
           "errors" : {
             "type" : "integer",
             "format" : "int32"
@@ -3749,6 +6224,12 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "scorerErrors" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/ScorerErrors"
+            }
+          },
           "scorerMeans" : {
             "type" : "object",
             "additionalProperties" : {
@@ -3776,7 +6257,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
+        "required" : [ "costUnknown", "errors", "failed", "flakyCases", "meanLatencyMs", "passRate", "passRateCiHigh", "passRateCiLow", "passed", "scorerErrors", "scorerMeans", "securityEvents", "tagPassRates", "total", "totalCostUsd" ]
       },
       "ToolCall" : {
         "properties" : {
@@ -3878,9 +6359,13 @@
           },
           "usage" : {
             "$ref" : "#/components/schemas/Usage"
+          },
+          "waitedMs" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
-        "required" : [ "caseId", "end", "endState", "error", "model", "output", "schemaVersion", "securityEvents", "spans", "start", "status", "targetVersion", "toolCalls", "trial", "usage" ]
+        "required" : [ "caseId", "end", "endState", "error", "model", "output", "schemaVersion", "securityEvents", "spans", "start", "status", "targetVersion", "toolCalls", "trial", "usage", "waitedMs" ]
       },
       "TraceRow" : {
         "properties" : {
@@ -3893,6 +6378,9 @@
           "id" : {
             "type" : "string"
           },
+          "inEval" : {
+            "type" : "boolean"
+          },
           "receivedAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -3901,10 +6389,13 @@
             "type" : "string"
           }
         },
-        "required" : [ "caseId", "externalId", "id", "receivedAt", "source" ]
+        "required" : [ "caseId", "externalId", "id", "inEval", "receivedAt", "source" ]
       },
       "Usage" : {
         "properties" : {
+          "costUnknown" : {
+            "type" : "boolean"
+          },
           "costUsd" : {
             "type" : "number",
             "format" : "double"
@@ -3918,13 +6409,20 @@
             "format" : "int64"
           }
         },
-        "required" : [ "costUsd", "inputTokens", "outputTokens" ]
+        "required" : [ "costUnknown", "costUsd", "inputTokens", "outputTokens" ]
       },
       "UsageDay" : {
         "properties" : {
+          "agentCalls" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "caseRuns" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "costUnknown" : {
+            "type" : "boolean"
           },
           "costUsd" : {
             "type" : "number",
@@ -3947,7 +6445,7 @@
             "format" : "date"
           }
         },
-        "required" : [ "caseRuns", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
+        "required" : [ "agentCalls", "caseRuns", "costUnknown", "costUsd", "inputTokens", "outputTokens", "runs", "usageDay" ]
       },
       "UsageLimits" : {
         "properties" : {

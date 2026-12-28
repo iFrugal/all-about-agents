@@ -16,10 +16,16 @@ import tools.jackson.databind.JsonNode;
  */
 public interface TraceStore {
 
-    record Row(String id, String source, String externalId, String caseId, java.sql.Timestamp receivedAt) {}
+    /** {@code inEval} is true when an eval run made the call; everything else is real use. */
+    record Row(String id, String source, String externalId, String caseId, java.sql.Timestamp receivedAt, boolean inEval) {}
 
     /** Stores a redacted copy and returns the new trace id. */
     String save(String tenant, String source, String externalId, Trace t, JsonNode raw);
+
+    /** Like {@link #save(String, String, String, Trace, JsonNode)}, and marks a call that an eval run made. */
+    default String save(String tenant, String source, String externalId, Trace t, JsonNode raw, boolean inEval) {
+        return save(tenant, source, externalId, t, raw);
+    }
 
     Optional<Trace> find(String tenant, String id);
 
@@ -32,6 +38,11 @@ public interface TraceStore {
 
     /** Newest first; {@code source} null means every source. */
     List<Row> list(String tenant, String source, int limit);
+
+    /** Like {@link #list(String, String, int)}; {@code inEval} true is only calls made by evals, false only real use, null both. */
+    default List<Row> list(String tenant, String source, Boolean inEval, int limit) {
+        return list(tenant, source, limit).stream().filter(r -> inEval == null || r.inEval() == inEval).toList();
+    }
 
     /** Deletes traces older than the cutoff (retention). Returns how many were removed. */
     int purgeBefore(String tenant, Instant cutoff);

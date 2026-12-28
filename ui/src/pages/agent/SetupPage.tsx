@@ -1,8 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { apiOrigin } from '../../api/client';
+import { q } from '../../api/queries';
 import type { ApiAgentSpec, AgentSpec } from '../../api/types';
+import { useSession } from '../../app/session';
 import { JsonField } from '../../components/JsonField';
 import { ModePicker } from '../../components/ModePicker';
 import {
@@ -11,13 +13,25 @@ import {
   Code,
   CopyButton,
   ErrorNotice,
+  Notice,
   NumberField,
+  Select,
   Table,
   TextArea,
   TextField,
   Toggle,
 } from '../../components/ui';
-import { kindOf, patchShared, retrievalOf, shared, switchKind, VERSION, type Section } from '../../lib/agent';
+import {
+  kindOf,
+  patchShared,
+  retrievalOf,
+  shared,
+  switchKind,
+  unpriced,
+  usableTools,
+  VERSION,
+  type Section,
+} from '../../lib/agent';
 import { plural, when } from '../../lib/format';
 import { inferSchema } from '../../lib/schema';
 import { AgentPage, useAgent } from './workspace';
@@ -53,12 +67,36 @@ export function SetupPage() {
               }
             />
             {kind === 'api' ? (
-              <Toggle
-                label="Callers may add instructions"
-                hint="They go after yours and are labelled as coming from the caller."
-                checked={def.api?.callerInstructions === true}
-                onChange={(callerInstructions) => patchApi(update, { callerInstructions })}
-              />
+              <>
+                <Select
+                  label="How the prompt is sent"
+                  value={def.api?.promptMode ?? 'guarded'}
+                  onChange={(promptMode) =>
+                    patchApi(update, { promptMode: promptMode === 'guarded' ? null : promptMode })
+                  }
+                  options={[
+                    { value: 'guarded', label: 'Guarded: caller data is marked as untrusted (recommended)' },
+                    {
+                      value: 'raw',
+                      label: 'Exactly as written: your instructions and the caller prompt, nothing added',
+                    },
+                  ]}
+                  hint={
+                    def.api?.promptMode === 'raw'
+                      ? 'Nothing is added, so callers cannot send data or use a knowledge base. The answer is still checked against the schema.'
+                      : 'The platform adds a short safety preamble and, with a schema, the schema text.'
+                  }
+                />
+                {def.api?.promptMode === 'raw' ? null : (
+                  <Toggle
+                    label="Callers may add instructions"
+                    hint="They go after yours and are labelled as coming from the caller."
+                    checked={def.api?.callerInstructions === true}
+                    onChange={(callerInstructions) => patchApi(update, { callerInstructions })}
+                  />
+                )}
+                <HooksField />
+              </>
             ) : null}
           </Card>
           {kind === 'api' ? <OutputCard /> : <LimitsCard />}
@@ -188,12 +226,90 @@ function OutputCard() {
           placeholder="Model default"
         />
       </div>
+      {def.api?.hooks?.length ? (
+        <>
+          <JsonField
+            label="Reply schema, when hooks reshape the answer (optional)"
+            rows={8}
+            value={def.api?.replySchema}
+            onChange={(replySchema) => patchApi(update, { replySchema })}
+            hint="What the model must reply with. Your hooks turn it into the output schema above. Leave empty when they keep its shape."
+          />
+          <NumberField
+            label="Model calls hooks may make per request"
+            min={0}
+            hint="The server sets the most allowed (20 unless changed)."
+            value={def.api?.maxHookCalls}
+            onChange={(maxHookCalls) => patchApi(update, { maxHookCalls })}
+            placeholder="2"
+          />
+        </>
+      ) : null}
+      <Toggle
+        label="Use the model's own structured output"
+        hint="Also sends the schema to the provider (OpenAI, Azure OpenAI, Anthropic), so the model is held to it while it writes. The answer is still checked here."
+        disabled={!def.api?.outputSchema}
+        checked={def.api?.structuredOutput === true && !!def.api?.outputSchema}
+        onChange={(structuredOutput) =>
+          patchApi(update, {
+            structuredOutput: structuredOutput || null,
+            jsonMode: structuredOutput ? null : def.api?.jsonMode,
+          })
+        }
+      />
+      <Select
+        label="JSON mode"
+        value={def.api?.jsonMode == null ? '' : def.api.jsonMode ? 'on' : 'off'}
+        disabled={def.api?.structuredOutput === true}
+        onChange={(v) => patchApi(update, { jsonMode: v === '' ? null : v === 'on' })}
+        options={[
+          { value: '', label: 'Automatic: on when there is a schema' },
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ]}
+        hint="Asks OpenAI and Azure OpenAI for valid JSON only, so a reply is never cut short or wrapped in prose. Other providers ignore it."
+      />
+      <Select
+        label="Reasoning effort"
+        value={def.api?.reasoningEffort ?? ''}
+        onChange={(reasoningEffort) => patchApi(update, { reasoningEffort: reasoningEffort || null })}
+        options={[
+          { value: '', label: 'Model default' },
+          ...['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((e) => ({ value: e, label: e })),
+        ]}
+        hint="For reasoning models only. Others reject it, so leave the default unless the model takes it."
+      />
     </Card>
+  );
+}
+
+/** Server-side code that runs around the model call. Listed only when the server has some. */
+function HooksField() {
+  const { def, update } = useAgent();
+  const hooks = useQuery(q.agentHooks);
+  const chosen = def.api?.hooks ?? [];
+  if (!hooks.data?.length) return null;
+  return (
+    <fieldset className="stack">
+      <legend>Hooks</legend>
+      <p className="hint">Code on the server that runs before and after the model call, in this order.</p>
+      {hooks.data.map((h) => (
+        <Toggle
+          key={h}
+          label={h}
+          checked={chosen.includes(h)}
+          onChange={(on) => patchApi(update, { hooks: on ? [...chosen, h] : chosen.filter((x) => x !== h) })}
+        />
+      ))}
+    </fieldset>
   );
 }
 
 function LimitsCard() {
   const { def, update } = useAgent();
+  const { can } = useSession();
+  const providers = useQuery({ ...q.providers, enabled: can('EDITOR') });
+  const free = unpriced(def, providers.data);
   return (
     <Card
       title="Limits per run"
@@ -223,6 +339,12 @@ function LimitsCard() {
           placeholder="2.00"
         />
       </div>
+      {free.length ? (
+        <Notice tone="warn" title="The cost limit cannot stop every run">
+          The price of {free.join(', ')} is not known, so what it costs is not counted. The step and token limits still
+          hold. Add the price to the provider in providers.yaml.
+        </Notice>
+      ) : null}
     </Card>
   );
 }
@@ -232,7 +354,7 @@ function Checklist() {
   const route = shared(def).route;
   const models = new Set([...(route.fallback ?? []), ...(route.rules ?? []).flatMap((r) => r.use)]).size;
   const kb = retrievalOf(def);
-  const tools = def.tools?.length ?? 0;
+  const tools = usableTools(def).length;
   const rows: { section: Section; label: string; state: string }[] = [
     { section: 'setup', label: 'Setup', state: 'Ready' },
     { section: 'routing', label: 'Models and routing', state: plural(models, 'model') },

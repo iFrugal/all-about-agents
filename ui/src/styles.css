@@ -690,7 +690,8 @@ pre {
   background: none;
   color: var(--accent);
   text-align: start;
-  overflow-wrap: anywhere;
+  /* Not "anywhere": a table column would then shrink until names break in the middle of a word. */
+  overflow-wrap: break-word;
   cursor: pointer;
 }
 
@@ -1051,13 +1052,13 @@ td .btn {
   background: var(--code-bg);
   color: var(--code-ink);
   line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .code-light {
   background: var(--page);
   color: var(--ink);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .plain-list,
@@ -1298,6 +1299,26 @@ td .btn {
 
 .signin .card {
   padding: 28px;
+}
+
+.breakable {
+  overflow-wrap: anywhere;
+}
+
+/* Between the two ways to sign in. */
+.signin .or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.signin .or::before,
+.signin .or::after {
+  flex: 1;
+  border-top: 1px solid var(--line);
+  content: '';
 }
 
 @media (max-width: 1080px) {

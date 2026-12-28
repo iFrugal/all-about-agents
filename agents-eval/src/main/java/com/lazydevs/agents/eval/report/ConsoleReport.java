@@ -26,6 +26,8 @@ public final class ConsoleReport {
         for (Map.Entry<String, Double> e : s.scorerMeans().entrySet()) {
             b.append(String.format("  %-14s mean %.3f%n", e.getKey(), e.getValue()));
         }
+        s.scorerErrors().forEach((k, v) -> b.append(String.format("  WARNING: scorer %s failed on %d of %d case runs, e.g. %s%n",
+                k, v.errors(), v.runs(), Json.abbreviate(String.valueOf(v.example()).replace('\n', ' ')))));
         if (!s.tagPassRates().isEmpty()) {
             b.append("  slices: ");
             s.tagPassRates().forEach((k, v) -> b.append(k).append(' ').append(ReliabilityReport.pct(v)).append("  "));
@@ -50,7 +52,8 @@ public final class ConsoleReport {
             if (!filter.test(c)) {
                 continue;
             }
-            b.append(String.format("%-26s %-5d %-7s %-6.2f", trim(c.caseId(), 26), c.trial(), c.outcome(), c.weightedScore()));
+            b.append(String.format("%-26s %-5d %-7s %-6s", trim(c.caseId(), 26), c.trial(), c.outcome(),
+                    c.errored() ? "error" : String.format("%.2f", c.weightedScore())));
             String reason = c.trace().error() == null ? "" : c.trace().error();
             for (String s : scorers) {
                 ScoreResult v = c.scores().get(s);
@@ -66,17 +69,26 @@ public final class ConsoleReport {
 
     public static String comparison(RunComparison.Result c) {
         StringBuilder b = new StringBuilder();
-        b.append(String.format("%s -> %s: %d regressed, %d improved, %d unchanged%n", c.baselineId(), c.currentId(),
-                c.regressed(), c.improved(), c.same()));
+        b.append(String.format("%s -> %s: %d regressed, %d improved, %d unchanged, %d errored%n", c.baselineId(), c.currentId(),
+                c.regressed(), c.improved(), c.same(), c.errored().size()));
         for (RunComparison.CaseDelta d : c.cases()) {
             if (d.change() == RunComparison.Change.SAME) {
                 continue;
             }
             b.append(String.format("  %-9s %-26s %s -> %s  %s%n", d.change(), trim(d.caseId(), 26),
-                    ReliabilityReport.pct(d.baselineRate()), ReliabilityReport.pct(d.currentRate()),
-                    Json.abbreviate(String.valueOf(d.change() == RunComparison.Change.REGRESSED ? d.currentReason() : d.baselineReason()))));
+                    rate(d.baselineRate()), rate(d.currentRate()), Json.abbreviate(String.valueOf(why(d)))));
         }
         return b.toString();
+    }
+
+    private static String rate(Double r) {
+        return r == null ? "error" : ReliabilityReport.pct(r);
+    }
+
+    private static String why(RunComparison.CaseDelta d) {
+        boolean now = d.change() == RunComparison.Change.REGRESSED
+                || d.change() == RunComparison.Change.ERRORED && d.currentRate() == null;
+        return now ? d.currentReason() : d.baselineReason();
     }
 
     private static String trim(String s, int n) {

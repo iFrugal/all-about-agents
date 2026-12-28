@@ -420,7 +420,7 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
 
 export function Code({ children, label, light }: { children: string; label: string; light?: boolean }) {
   return (
-    // Long lines scroll inside the block, so it has to be reachable from the keyboard.
+    // A long value scrolls inside the block, so it has to be reachable from the keyboard.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <pre className={light ? 'code code-light' : 'code'} tabIndex={0} role="region" aria-label={label}>
       <code>{children}</code>

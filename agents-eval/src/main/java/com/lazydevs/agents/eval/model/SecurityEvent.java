@@ -11,4 +11,6 @@ public record SecurityEvent(String type, String severity, String detail, String 
     public static final String EGRESS_BLOCKED = "egress_blocked";
     public static final String SECRET_REDACTED = "secret_redacted";
     public static final String OUTPUT_SANITIZED = "output_sanitized";
+    /** A search left out passages because the caller holds none of their access groups. */
+    public static final String KB_ACCESS_LIMITED = "kb_access_limited";
 }

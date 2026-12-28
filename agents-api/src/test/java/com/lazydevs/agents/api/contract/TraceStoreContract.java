@@ -59,6 +59,22 @@ public abstract class TraceStoreContract {
     }
 
     @Test
+    void tellsEvalTracesFromRealUse() {
+        TraceStore s = newStore();
+        String real = s.save("t1", "agent-a", "r", trace("c", "real"), null);
+        String eval = s.save("t1", "agent-a", "e", trace("c", "eval"), null, true);
+        assertThat(s.list("t1", null, null, 10)).extracting(TraceStore.Row::id).containsExactlyInAnyOrder(real, eval);
+        assertThat(s.list("t1", null, false, 10)).extracting(TraceStore.Row::id).containsExactly(real);
+        assertThat(s.list("t1", "agent-a", true, 10)).singleElement().satisfies(r -> {
+            assertThat(r.id()).isEqualTo(eval);
+            assertThat(r.inEval()).isTrue();
+        });
+        assertThat(s.list("t1", "agent-a", true, 0)).isEmpty();
+        assertThat(s.list("t2", null, true, 10)).isEmpty();
+        assertThat(s.latest("t1", "agent-a", "c")).as("both can be scored and promoted").isPresent();
+    }
+
+    @Test
     void purgesOnlyOlderTraces() {
         TraceStore s = newStore();
         s.save("t1", "otel", "x", trace("c", "old"), null);

@@ -85,10 +85,25 @@ public class ApprovalInbox {
 
     /** The handler for one run: each request waits in the inbox. */
     public ApprovalHandler forRun(String tenant, String runId, String agent, String requestedBy, Cancellation cancel) {
-        return r -> await(tenant, runId, agent, requestedBy, cancel, r);
+        return new ApprovalHandler() {
+            @Override
+            public boolean approve(Request r) {
+                return answer(r) == Answer.APPROVED;
+            }
+
+            @Override
+            public Answer answer(Request r) {
+                return switch (await(tenant, runId, agent, requestedBy, cancel, r)) {
+                    case APPROVED -> Answer.APPROVED;
+                    case EXPIRED -> Answer.EXPIRED;
+                    case CANCELLED -> Answer.CANCELLED;
+                    case DENIED, PENDING -> Answer.REFUSED;
+                };
+            }
+        };
     }
 
-    boolean await(String tenant, String runId, String agent, String requestedBy, Cancellation cancel, ApprovalHandler.Request r) {
+    private Status await(String tenant, String runId, String agent, String requestedBy, Cancellation cancel, ApprovalHandler.Request r) {
         Instant now = clock.instant();
         String id = "apr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         String args = SecretRedactor.global().redact(r.arguments() == null ? "{}" : Json.write(r.arguments()));
@@ -105,11 +120,11 @@ public class ApprovalInbox {
         Status outcome = Status.DENIED;
         try {
             outcome = wait(tenant, id, a.expiresAt(), cancel, decided);
-            return outcome == Status.APPROVED;
+            return outcome;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             outcome = close(tenant, id, Status.CANCELLED);
-            return false;
+            return outcome;
         } finally {
             waiting.remove(id);
             runs.status(runId, RunStatus.RUNNING);
